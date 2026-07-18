@@ -4,6 +4,9 @@ import dotenv from 'dotenv';
 import { supabase } from './db/supabase';
 import { testS3Connection } from './services/storage.service';
 import { testQueueConnection } from './services/queue.service';
+import { errorMiddleware } from './middleware/error.middleware';
+import { authMiddleware } from './middleware/auth.middleware';
+import { requireProjectRole } from './middleware/rbac.middleware';
 
 dotenv.config();
 
@@ -13,15 +16,14 @@ const port = process.env.PORT || 3001;
 app.use(cors());
 app.use(express.json());
 
+// Public routes
 app.get('/health', (req, res) => {
   res.json({ status: 'ok' });
 });
 
-// A temporary route to verify connections (for Phase 0)
 app.get('/test-connections', async (req, res) => {
   const results: Record<string, string> = {};
   
-  // Test Supabase
   try {
     const { data, error } = await supabase.from('projects').select('id').limit(1);
     results.supabase = error ? `Error: ${error.message}` : 'Connected';
@@ -29,7 +31,6 @@ app.get('/test-connections', async (req, res) => {
     results.supabase = `Error: ${err.message}`;
   }
 
-  // Test S3
   try {
     await testS3Connection();
     results.s3 = 'Connected';
@@ -37,7 +38,6 @@ app.get('/test-connections', async (req, res) => {
     results.s3 = `Error: ${err.message}`;
   }
 
-  // Test BullMQ/Redis
   try {
     await testQueueConnection();
     results.redis = 'Connected';
@@ -47,6 +47,24 @@ app.get('/test-connections', async (req, res) => {
 
   res.json(results);
 });
+
+// Protected routes (apply auth middleware to everything below)
+app.use('/api', authMiddleware);
+
+// Test Route for RBAC (Phase 1 Manual Test)
+// Requires the user to have at least 'viewer' role on the project
+app.get('/api/projects/:projectId/data', 
+  requireProjectRole(['admin', 'project_lead', 'researcher', 'viewer']),
+  (req, res) => {
+    res.json({
+      message: 'Access granted to project data',
+      projectId: req.params.projectId
+    });
+  }
+);
+
+// Centralized error handler MUST be the last middleware
+app.use(errorMiddleware);
 
 app.listen(port, () => {
   console.log(`API Gateway listening at http://localhost:${port}`);
