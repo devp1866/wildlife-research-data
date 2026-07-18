@@ -1,0 +1,35 @@
+import { Router } from 'express';
+import { requireProjectRole } from '../middleware/rbac.middleware';
+import * as foldersController from '../controllers/folders.controller';
+import * as tagsController from '../controllers/tags.controller';
+import * as sightingsController from '../controllers/sightings.controller';
+import * as camerasController from '../controllers/cameras.controller';
+
+const router = Router({ mergeParams: true });
+
+// Ensure all these routes require at least 'viewer' role on the project
+router.use(requireProjectRole(['admin', 'project_lead', 'researcher', 'viewer']));
+
+// Folders
+router.get('/folders', foldersController.getFolders);
+router.post('/folders', requireProjectRole(['admin', 'project_lead', 'researcher']), foldersController.createFolder);
+router.put('/folders/:folderId', requireProjectRole(['admin', 'project_lead', 'researcher']), foldersController.updateFolder);
+router.delete('/folders/:folderId', requireProjectRole(['admin', 'project_lead', 'researcher']), foldersController.deleteFolder);
+
+// Tags
+router.get('/tags', tagsController.getTags);
+router.post('/tags', requireProjectRole(['admin', 'project_lead', 'researcher']), tagsController.createTag);
+router.put('/tags/:tagId', requireProjectRole(['admin', 'project_lead', 'researcher']), tagsController.updateTag);
+router.delete('/tags/:tagId', requireProjectRole(['admin', 'project_lead', 'researcher']), tagsController.deleteTag);
+
+// Sightings
+router.get('/sightings', sightingsController.getSightings);
+router.post('/sightings', requireProjectRole(['admin', 'project_lead', 'researcher']), sightingsController.createManualSighting);
+router.post('/sightings/:sightingId/tags', requireProjectRole(['admin', 'project_lead', 'researcher']), sightingsController.assignTag);
+router.delete('/sightings/:sightingId/tags/:tagId', requireProjectRole(['admin', 'project_lead', 'researcher']), sightingsController.removeTag);
+
+// Cameras
+router.get('/cameras', camerasController.getCameras);
+router.post('/cameras', requireProjectRole(['admin', 'project_lead']), camerasController.createCamera);
+
+export default router;

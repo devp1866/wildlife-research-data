@@ -52,7 +52,7 @@ export default function RegisterPage() {
     <div className="flex items-center justify-center min-h-screen bg-base">
       <Card className="w-[400px] shadow-sm">
         <CardHeader>
-          <CardTitle className="font-heading text-2xl text-primary">Wildlife Research</CardTitle>
+          <CardTitle className="font-heading text-2xl text-foreground">Wildlife Research</CardTitle>
           <CardDescription>Create a new account</CardDescription>
         </CardHeader>
         <CardContent>
@@ -102,7 +102,7 @@ export default function RegisterPage() {
           )}
         </CardContent>
         <CardFooter className="flex justify-center">
-          <p className="text-sm text-secondary">
+          <p className="text-sm text-muted-foreground">
             Already have an account? <a href="/login" className="text-accent-forest hover:underline">Sign in</a>
           </p>
         </CardFooter>

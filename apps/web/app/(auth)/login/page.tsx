@@ -32,7 +32,7 @@ export default function LoginPage() {
     <div className="flex items-center justify-center min-h-screen bg-base">
       <Card className="w-[400px] shadow-sm">
         <CardHeader>
-          <CardTitle className="font-heading text-2xl text-primary">Wildlife Research</CardTitle>
+          <CardTitle className="font-heading text-2xl text-foreground">Wildlife Research</CardTitle>
           <CardDescription>Sign in to your account</CardDescription>
         </CardHeader>
         <CardContent>
@@ -65,7 +65,7 @@ export default function LoginPage() {
           </form>
         </CardContent>
         <CardFooter className="flex justify-center">
-          <p className="text-sm text-secondary">
+          <p className="text-sm text-muted-foreground">
             Need an account? <a href="/register" className="text-accent-forest hover:underline">Register here</a>
           </p>
         </CardFooter>

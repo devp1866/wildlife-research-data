@@ -1,10 +1,10 @@
 export default function Home() {
   return (
     <div className="flex flex-col flex-1 items-center justify-center min-h-screen bg-base">
-      <h1 className="font-heading text-4xl text-primary font-bold mb-4">
+      <h1 className="font-heading text-4xl text-foreground font-bold mb-4">
         Wildlife Research Data Management
       </h1>
-      <p className="text-secondary text-lg mb-8">
+      <p className="text-muted-foreground text-lg mb-8">
         Welcome to the research platform.
       </p>
       <div className="flex gap-4">

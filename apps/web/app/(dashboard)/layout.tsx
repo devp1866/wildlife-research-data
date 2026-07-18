@@ -1,0 +1,41 @@
+import { FC } from "react";
+import { FolderOpen, Tag, Settings } from "lucide-react";
+import { Button } from "@/components/ui/button";
+
+export const DashboardLayout: FC<{ children: React.ReactNode }> = ({ children }) => {
+  return (
+    <div className="flex h-screen overflow-hidden">
+      {/* Global Sidebar Navigation */}
+      <div className="w-16 bg-surface border-r border-border-subtle flex flex-col items-center py-4 shrink-0 z-10">
+        <div className="h-10 w-10 bg-accent-forest rounded-md flex items-center justify-center text-white font-heading font-bold mb-8">
+          W
+        </div>
+        
+        <nav className="flex-1 flex flex-col gap-4 w-full px-2">
+          <Button variant="ghost" size="icon" className="w-full h-12 text-muted-foreground hover:text-accent-forest hover:bg-surface-sunken">
+            <FolderOpen className="h-5 w-5" />
+          </Button>
+          <Button variant="ghost" size="icon" className="w-full h-12 text-muted-foreground hover:text-accent-forest hover:bg-surface-sunken">
+            <Tag className="h-5 w-5" />
+          </Button>
+        </nav>
+
+        <div className="mt-auto flex flex-col gap-4 w-full px-2">
+          <Button variant="ghost" size="icon" className="w-full h-12 text-muted-foreground hover:text-foreground">
+            <Settings className="h-5 w-5" />
+          </Button>
+          <div className="h-10 w-10 bg-surface-sunken rounded-full border border-border-subtle overflow-hidden mx-auto">
+            {/* User Avatar Placeholder */}
+          </div>
+        </div>
+      </div>
+
+      {/* Main Content (Changes per route) */}
+      <div className="flex-1 min-w-0">
+        {children}
+      </div>
+    </div>
+  );
+}
+
+export default DashboardLayout;

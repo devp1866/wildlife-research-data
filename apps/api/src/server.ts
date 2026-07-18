@@ -7,6 +7,8 @@ import { testQueueConnection } from './services/queue.service';
 import { errorMiddleware } from './middleware/error.middleware';
 import { authMiddleware } from './middleware/auth.middleware';
 import { requireProjectRole } from './middleware/rbac.middleware';
+import projectRoutes from './routes/project.routes';
+import globalRoutes from './routes/global.routes';
 
 dotenv.config();
 
@@ -62,6 +64,10 @@ app.get('/api/projects/:projectId/data',
     });
   }
 );
+
+// Phase 2 Routes
+app.use('/api', globalRoutes);
+app.use('/api/projects/:projectId', projectRoutes);
 
 // Centralized error handler MUST be the last middleware
 app.use(errorMiddleware);

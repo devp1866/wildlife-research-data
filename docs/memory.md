@@ -13,12 +13,16 @@ The Wildlife Research Data Management Platform is actively being developed. The 
 - Created an automated manual test script (`test-rbac.ts`) to verify cross-project access rejection.
 
 ## Current Phase & Status
-**Current Phase:** Phase 1 — Auth & Core Schema
-**Status:** In Progress (Code Complete). Awaiting the user to execute the SQL migration script in their Supabase dashboard so we can run the `test-rbac.ts` script.
+**Phase 2: Core CRUD + Folder/Tag System**
+- **Status:** Complete. The Frontend Explorer is now wired to the live Express APIs. Recursive folders, dynamic tag filters, and manual sighting entries are working end-to-end. Ready for Phase 3.
 
 ## Key Decisions Log
-- Adopted Next.js (App Router), Express, and FastAPI structure per architecture docs.
-- Ensured specific AWS S3 usage and avoided Supabase storage as dictated by the architecture docs.
+- **Phase 0:** Chose Supabase over separate Postgres + MongoDB to consolidate auth and flexible storage (`JSONB`). Storage remains on AWS S3 for learning value. Next.js App Router for frontend, Express for API Gateway, FastAPI for ML.
+- **Phase 1:** Implemented strict project-level RBAC via custom middleware. Auth flow modified to support email confirmation out of the box. Used raw SQL migrations over ORMs for transparency.
+- **Phase 2:**
+  - Folders use a self-referencing `parent_folder_id` structure. The tree is built in memory (Node.js) rather than via recursive CTEs to keep the API layer simple and performant for typical folder depths.
+  - Sighting tags are returned via an internal join and flattened in the API response so the frontend receives a clean array of tag IDs.
+  - `location` stored as PostGIS `GEOGRAPHY(POINT, 4326)` for future map integration.
 - Followed the light-first theme instructions from `Design.md`.
 - Kept migrations as raw `.sql` files instead of an ORM to follow the library discipline strictly. Enforced `empty_frame_policy` as an ENUM defaulting to `keep`.
 - RBAC is STRICTLY project-scoped: `project_members` table serves as the source of truth for all project permissions, and the API middleware specifically queries this table for every protected route.
