@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { Folder, FolderOpen, Tag, Plus, Image as ImageIcon } from "lucide-react";
+import { Folder, FolderOpen, Tag, Plus, Image as ImageIcon, UploadCloud } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Badge } from "@/components/ui/badge";
@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { fetchProjects, fetchFolders, fetchTags, fetchSightings, createManualSighting } from "../../../lib/api";
+import { UploadDialog } from "../../../components/upload-dialog";
 
 export default function ExplorerPage() {
   const [projectId, setProjectId] = useState<string | null>(null);
@@ -27,8 +28,16 @@ export default function ExplorerPage() {
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
   const [newSightingNotes, setNewSightingNotes] = useState("");
   const [newSightingFolder, setNewSightingFolder] = useState<string>("");
+
+  const refreshSightings = () => {
+    if (!projectId) return;
+    fetchSightings(projectId, activeFolder || undefined, activeTags.join(',') || undefined)
+      .then(res => setSightings(res.data))
+      .catch(console.error);
+  };
 
   useEffect(() => {
     let mounted = true;
@@ -166,8 +175,11 @@ export default function ExplorerPage() {
           </div>
           
           <div className="flex items-center gap-4 ml-4">
+            <Button size="sm" variant="outline" onClick={() => setIsUploadModalOpen(true)} className="border-border-subtle bg-surface-sunken hover:bg-surface">
+              <UploadCloud className="h-4 w-4 mr-2" /> Upload Media
+            </Button>
             <Button size="sm" onClick={() => setIsModalOpen(true)} className="bg-accent-forest text-white hover:opacity-90">
-              <Plus className="h-4 w-4 mr-2" /> New Sighting
+              <Plus className="h-4 w-4 mr-2" /> New Field Note
             </Button>
           </div>
         </div>
@@ -175,24 +187,41 @@ export default function ExplorerPage() {
         {/* Sighting Grid */}
         <ScrollArea className="flex-1 p-6">
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-            {sightings.map(s => (
+            {sightings.map(s => {
+              // Parse metadata to extract filename if available
+              let filename = null;
+              if (s.metadata && typeof s.metadata === 'object' && s.metadata.original_filename) {
+                filename = s.metadata.original_filename;
+              }
+              const title = s.notes || filename || 'Unidentified Media';
+
+              return (
               <div key={s.id} className="border border-border-subtle bg-surface rounded-md overflow-hidden hover:shadow-sm transition group cursor-pointer flex flex-col">
-                <div className="aspect-4/3 bg-surface-sunken flex items-center justify-center relative">
-                  <ImageIcon className="h-8 w-8 text-muted-foreground/30" />
+                <div className="aspect-4/3 bg-surface-sunken flex items-center justify-center relative overflow-hidden">
+                  {s.mediaUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={s.mediaUrl} alt="Sighting Media" className="w-full h-full object-cover" />
+                  ) : (
+                    <div className="flex flex-col items-center justify-center text-muted-foreground/50">
+                      <ImageIcon className="h-8 w-8 mb-2" />
+                      <span className="text-xs font-medium">Field Note (No Media)</span>
+                    </div>
+                  )}
                   {s.status === 'needs_review' && <Badge className="absolute top-2 right-2 bg-warning text-white border-none shadow-none text-[10px] px-1.5 py-0">Needs Review</Badge>}
                   {s.status === 'verified' && <Badge className="absolute top-2 right-2 bg-success text-white border-none shadow-none text-[10px] px-1.5 py-0">Verified</Badge>}
+                  {s.status === 'unprocessed' && <Badge className="absolute top-2 right-2 bg-surface text-muted-foreground border-border-subtle text-[10px] px-1.5 py-0">Processing...</Badge>}
                 </div>
                 <div className="p-3">
                   <div className="flex justify-between items-start mb-1">
-                    <h3 className="font-heading font-medium truncate">{s.notes || 'Unnamed Sighting'}</h3>
-                    {s.confidence && <span className="font-mono text-xs text-muted-foreground bg-surface-sunken px-1 rounded">{s.confidence}</span>}
+                    <h3 className="font-heading font-medium truncate text-sm" title={title}>{title}</h3>
+                    {s.confidence && <span className="font-mono text-xs text-muted-foreground bg-surface-sunken px-1 rounded ml-2 shrink-0">{s.confidence}</span>}
                   </div>
-                  <div className="font-mono text-xs text-muted-foreground flex justify-between items-center">
+                  <div className="font-mono text-[10px] text-muted-foreground flex justify-between items-center mt-2">
                     <span>{new Date(s.created_at).toLocaleString()}</span>
                   </div>
                 </div>
               </div>
-            ))}
+            )})}
             {!loading && sightings.length === 0 && (
               <p className="text-muted-foreground col-span-full">No sightings found for the selected filters.</p>
             )}
@@ -217,6 +246,19 @@ export default function ExplorerPage() {
           </form>
         </DialogContent>
       </Dialog>
+      
+      {projectId && (
+        <UploadDialog 
+          isOpen={isUploadModalOpen} 
+          onClose={() => setIsUploadModalOpen(false)} 
+          projectId={projectId} 
+          folderId={activeFolder || undefined} 
+          onUploadComplete={() => {
+            setIsUploadModalOpen(false);
+            refreshSightings();
+          }} 
+        />
+      )}
     </div>
   );
 }

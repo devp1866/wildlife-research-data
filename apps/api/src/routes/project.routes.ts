@@ -4,6 +4,12 @@ import * as foldersController from '../controllers/folders.controller';
 import * as tagsController from '../controllers/tags.controller';
 import * as sightingsController from '../controllers/sightings.controller';
 import * as camerasController from '../controllers/cameras.controller';
+import multer from 'multer';
+
+const upload = multer({ 
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 50 * 1024 * 1024 } // 50MB max
+});
 
 const router = Router({ mergeParams: true });
 
@@ -25,6 +31,7 @@ router.delete('/tags/:tagId', requireProjectRole(['admin', 'project_lead', 'rese
 // Sightings
 router.get('/sightings', sightingsController.getSightings);
 router.post('/sightings', requireProjectRole(['admin', 'project_lead', 'researcher']), sightingsController.createManualSighting);
+router.post('/sightings/upload', requireProjectRole(['admin', 'project_lead', 'researcher']), (req, res, next) => { console.log('HIT UPLOAD ROUTE', req.headers); next(); }, upload.single('file'), sightingsController.uploadMedia);
 router.post('/sightings/:sightingId/tags', requireProjectRole(['admin', 'project_lead', 'researcher']), sightingsController.assignTag);
 router.delete('/sightings/:sightingId/tags/:tagId', requireProjectRole(['admin', 'project_lead', 'researcher']), sightingsController.removeTag);
 

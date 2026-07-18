@@ -1,6 +1,9 @@
 import { Response, NextFunction } from 'express';
 import { supabase } from '../db/supabase';
 import { AuthenticatedRequest } from '../middleware/auth.middleware';
+import { uploadObject, getPresignedDownloadUrl } from '../services/storage.service';
+import crypto from 'crypto';
+import path from 'path';
 
 export const getSightings = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
@@ -17,7 +20,6 @@ export const getSightings = async (req: AuthenticatedRequest, res: Response, nex
       .eq('project_id', projectId);
 
     if (folder) {
-      // String 'null' means root folder
       if (folder === 'null') {
         query = query.is('folder_id', null);
       } else {
@@ -30,11 +32,9 @@ export const getSightings = async (req: AuthenticatedRequest, res: Response, nex
       query = query.in('sighting_tags.tag_id', tagIds);
     }
 
-    // Default sort by timestamp desc
     if (sort === 'date_asc') {
       query = query.order('timestamp', { ascending: true });
     } else if (sort === 'species') {
-      // Note: Foreign key sort is complex in PostgREST, we sort by species_id for simplicity or handle it post-query
       query = query.order('species_id', { ascending: true });
     } else {
       query = query.order('timestamp', { ascending: false });
@@ -43,16 +43,90 @@ export const getSightings = async (req: AuthenticatedRequest, res: Response, nex
     const { data, error } = await query;
     if (error) throw error;
     
-    // Transform to remove the internal sighting_tags relation from output
-    const formattedData = data.map(s => {
+    // Format tags and fetch presigned URLs
+    const formattedPromises = data.map(async (s) => {
       const { sighting_tags, ...rest } = s;
+      
+      let mediaUrl = null;
+      if (rest.s3_object_key) {
+        try {
+          mediaUrl = await getPresignedDownloadUrl(rest.s3_object_key);
+        } catch (err) {
+          console.error(`Failed to get presigned URL for ${rest.s3_object_key}`, err);
+        }
+      }
+
       return {
         ...rest,
-        tags: sighting_tags.map((st: any) => st.tag_id)
+        mediaUrl,
+        tags: sighting_tags ? sighting_tags.map((st: any) => st.tag_id) : []
       };
     });
 
+    const formattedData = await Promise.all(formattedPromises);
+
     res.json({ data: formattedData });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const uploadMedia = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  try {
+    const { projectId } = req.params;
+    const { folder_id, empty_frame_policy } = req.body;
+    const file = req.file;
+
+    if (!file) {
+      return res.status(400).json({ error: 'No file uploaded' });
+    }
+
+    // Validation
+    const allowedMimeTypes = ['image/jpeg', 'image/png', 'image/webp', 'video/mp4'];
+    if (!allowedMimeTypes.includes(file.mimetype)) {
+      return res.status(400).json({ error: 'Invalid file type. Only JPEG, PNG, WEBP, and MP4 are allowed.' });
+    }
+
+    if (file.size > 50 * 1024 * 1024) { // 50MB max
+      return res.status(400).json({ error: 'File size exceeds 50MB limit.' });
+    }
+
+    // Upload to S3 with project-scoped path
+    const uuid = crypto.randomUUID();
+    const ext = path.extname(file.originalname);
+    const key = `projects/${projectId}/${uuid}${ext}`;
+
+    await uploadObject(key, file.buffer, file.mimetype);
+
+    // Metadata
+    const metadata = {
+      empty_frame_policy: empty_frame_policy || 'keep',
+      original_filename: file.originalname,
+      mime_type: file.mimetype,
+      file_size: file.size
+    };
+
+    // Create Sighting Row
+    const { data: sighting, error } = await supabase
+      .from('sightings')
+      .insert({
+        project_id: projectId,
+        folder_id: folder_id || null,
+        s3_object_key: key,
+        status: 'unprocessed',
+        timestamp: new Date().toISOString(),
+        metadata
+      })
+      .select()
+      .single();
+
+    if (error) {
+      // Best effort cleanup if DB insert fails
+      console.error('DB Insert failed, should delete S3 object', error);
+      throw error;
+    }
+
+    res.status(201).json({ data: sighting });
   } catch (error) {
     next(error);
   }

@@ -1,5 +1,7 @@
-import { S3Client, HeadBucketCommand } from '@aws-sdk/client-s3';
+import { S3Client, HeadBucketCommand, PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import dotenv from 'dotenv';
+import crypto from 'crypto';
 
 dotenv.config();
 
@@ -11,10 +13,46 @@ export const s3Client = new S3Client({
   },
 });
 
+const BUCKET_NAME = process.env.AWS_S3_BUCKET_NAME || '';
+
 export const testS3Connection = async () => {
-  const bucketName = process.env.AWS_S3_BUCKET_NAME;
-  if (!bucketName) throw new Error('AWS_S3_BUCKET_NAME is not set');
+  if (!BUCKET_NAME) throw new Error('AWS_S3_BUCKET_NAME is not set');
+  const command = new HeadBucketCommand({ Bucket: BUCKET_NAME });
+  await s3Client.send(command);
+};
+
+export const uploadObject = async (key: string, buffer: Buffer, mimeType: string): Promise<string> => {
+  if (!BUCKET_NAME) throw new Error('AWS_S3_BUCKET_NAME is not set');
   
-  const command = new HeadBucketCommand({ Bucket: bucketName });
+  const command = new PutObjectCommand({
+    Bucket: BUCKET_NAME,
+    Key: key,
+    Body: buffer,
+    ContentType: mimeType,
+  });
+  
+  await s3Client.send(command);
+  return key;
+};
+
+export const getPresignedDownloadUrl = async (key: string, expiresIn: number = 3600): Promise<string> => {
+  if (!BUCKET_NAME) throw new Error('AWS_S3_BUCKET_NAME is not set');
+  
+  const command = new GetObjectCommand({
+    Bucket: BUCKET_NAME,
+    Key: key,
+  });
+  
+  return getSignedUrl(s3Client, command, { expiresIn });
+};
+
+export const deleteObject = async (key: string): Promise<void> => {
+  if (!BUCKET_NAME) throw new Error('AWS_S3_BUCKET_NAME is not set');
+  
+  const command = new DeleteObjectCommand({
+    Bucket: BUCKET_NAME,
+    Key: key,
+  });
+  
   await s3Client.send(command);
 };

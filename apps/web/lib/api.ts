@@ -2,7 +2,7 @@ import { supabase } from './supabase-client';
 
 const API_URL = 'http://localhost:3001/api';
 
-async function getAuthHeaders() {
+export async function getAuthHeaders() {
   const { data: { session } } = await supabase.auth.getSession();
   if (!session) throw new Error('Not authenticated');
   
@@ -52,7 +52,7 @@ export async function fetchSightings(projectId: string, folderId?: string, tagId
   return res.json();
 }
 
-export async function createManualSighting(projectId: string, data: any) {
+export async function createManualSighting(projectId: string, data: Record<string, unknown>) {
   const headers = await getAuthHeaders();
   const res = await fetch(`${API_URL}/projects/${projectId}/sightings`, {
     method: 'POST',

@@ -22,6 +22,7 @@ export class APIError extends Error {
 
 export const errorMiddleware = (err: any, req: Request, res: Response, next: NextFunction) => {
   console.error(`[Error] ${err.message}`, err.stack);
+  require('fs').appendFileSync('c:/PERSONAL/Working/Wildlife-Research/apps/api/error-log.txt', `[Error] ${err.message}\n${err.stack}\n\n`);
 
   if (err instanceof APIError) {
     return res.status(err.statusCode).json({
