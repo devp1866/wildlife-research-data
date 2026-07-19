@@ -1,5 +1,5 @@
 import { FC } from "react";
-import { FolderOpen, Tag, Settings } from "lucide-react";
+import { FolderOpen, Tag, Settings, CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
 
@@ -14,13 +14,18 @@ export const DashboardLayout: FC<{ children: React.ReactNode }> = ({ children })
         
         <nav className="flex-1 flex flex-col gap-4 w-full px-2">
           <Link href="/explorer" className="w-full">
-            <Button variant="ghost" size="icon" className="w-full h-12 text-muted-foreground hover:text-accent-forest hover:bg-surface-sunken">
+            <Button variant="ghost" size="icon" title="Explorer" className="w-full h-12 text-muted-foreground hover:text-accent-forest hover:bg-surface-sunken">
               <FolderOpen className="h-5 w-5" />
             </Button>
           </Link>
           <Link href="/explorer" className="w-full">
-            <Button variant="ghost" size="icon" className="w-full h-12 text-muted-foreground hover:text-accent-forest hover:bg-surface-sunken">
+            <Button variant="ghost" size="icon" title="Tags" className="w-full h-12 text-muted-foreground hover:text-accent-forest hover:bg-surface-sunken">
               <Tag className="h-5 w-5" />
+            </Button>
+          </Link>
+          <Link href="/review" className="w-full">
+            <Button variant="ghost" size="icon" title="Needs Review" className="w-full h-12 text-muted-foreground hover:text-accent-forest hover:bg-surface-sunken">
+              <CheckCircle2 className="h-5 w-5" />
             </Button>
           </Link>
         </nav>

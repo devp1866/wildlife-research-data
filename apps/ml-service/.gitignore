@@ -1,0 +1,25 @@
+# ml-service virtual environment and model weights
+venv/
+
+# Model weight files (download locally, never commit)
+*.pt
+*.pth
+*.bin
+*.onnx
+app/models/megadetector/
+app/models/classifier/
+
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+
+# Environment
+.env
+
+# Distribution
+dist/
+build/
+*.egg-info/

@@ -9,6 +9,7 @@ import { authMiddleware } from './middleware/auth.middleware';
 import { requireProjectRole } from './middleware/rbac.middleware';
 import projectRoutes from './routes/project.routes';
 import globalRoutes from './routes/global.routes';
+import { startDetectWorker } from './jobs/detect-species.worker';
 
 dotenv.config();
 
@@ -74,4 +75,6 @@ app.use(errorMiddleware);
 
 app.listen(port, () => {
   console.log(`API Gateway listening at http://localhost:${port}`);
+  // Start the ML detection worker alongside the server
+  startDetectWorker();
 });
