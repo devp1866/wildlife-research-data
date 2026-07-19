@@ -2,6 +2,7 @@ import { Response, NextFunction } from 'express';
 import { supabase } from '../db/supabase';
 import { AuthenticatedRequest } from '../middleware/auth.middleware';
 import { uploadObject, getPresignedDownloadUrl } from '../services/storage.service';
+import { detectQueue } from '../services/queue.service';
 import crypto from 'crypto';
 import path from 'path';
 
@@ -126,6 +127,17 @@ export const uploadMedia = async (req: AuthenticatedRequest, res: Response, next
       throw error;
     }
 
+    // Enqueue the ML detection job (non-blocking — upload response doesn't wait for ML)
+    const emptyFramePolicy = (metadata.empty_frame_policy as 'keep' | 'discard') || 'keep';
+    await detectQueue.add('detect-species', {
+      sightingId: sighting.id,
+      s3ObjectKey: key,
+      projectId,
+      emptyFramePolicy,
+      mimeType: file.mimetype,
+      originalFilename: file.originalname,
+    });
+
     res.status(201).json({ data: sighting });
   } catch (error) {
     next(error);
@@ -201,3 +213,77 @@ export const removeTag = async (req: AuthenticatedRequest, res: Response, next: 
     next(error);
   }
 };
+
+export const verifySighting = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  try {
+    const { sightingId } = req.params;
+    const { corrected_species } = req.body; // optional — if user corrects the AI guess
+
+    const updatePayload: Record<string, unknown> = {
+      status: 'verified',
+      verified_by: req.user?.id,
+      verified_at: new Date().toISOString(),
+    };
+
+    // If the user is correcting the species, persist the correction in metadata
+    if (corrected_species) {
+      const { data: current } = await supabase
+        .from('sightings')
+        .select('metadata')
+        .eq('id', sightingId)
+        .single();
+
+      const existingMeta = (current?.metadata as Record<string, unknown>) || {};
+      updatePayload.metadata = {
+        ...existingMeta,
+        verified_species: corrected_species,
+      };
+    }
+
+    const { data, error } = await supabase
+      .from('sightings')
+      .update(updatePayload)
+      .eq('id', sightingId)
+      .select()
+      .single();
+
+    if (error) throw error;
+
+    res.json({ data });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getNeedsReviewSightings = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  try {
+    const { projectId } = req.params;
+
+    const { data, error } = await supabase
+      .from('sightings')
+      .select('*, species ( common_name, scientific_name )')
+      .eq('project_id', projectId)
+      .eq('status', 'needs_review')
+      .order('timestamp', { ascending: false });
+
+    if (error) throw error;
+
+    // Generate presigned URLs for images
+    const formatted = await Promise.all(
+      (data || []).map(async (s) => {
+        let mediaUrl = null;
+        if (s.s3_object_key) {
+          try {
+            mediaUrl = await getPresignedDownloadUrl(s.s3_object_key);
+          } catch { /* skip failed URLs */ }
+        }
+        return { ...s, mediaUrl };
+      })
+    );
+
+    res.json({ data: formatted });
+  } catch (error) {
+    next(error);
+  }
+};
+

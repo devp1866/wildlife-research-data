@@ -65,3 +65,25 @@ export async function createManualSighting(projectId: string, data: Record<strin
   }
   return res.json();
 }
+
+export async function fetchNeedsReview(projectId: string) {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`${API_URL}/projects/${projectId}/sightings/needs-review`, { headers });
+  if (!res.ok) throw new Error('Failed to fetch needs-review sightings');
+  return res.json();
+}
+
+export async function verifySighting(projectId: string, sightingId: string, correctedSpecies?: string) {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`${API_URL}/projects/${projectId}/sightings/${sightingId}/verify`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(correctedSpecies ? { corrected_species: correctedSpecies } : {}),
+  });
+  if (!res.ok) {
+    const err = await res.json();
+    throw new Error(err.error?.message || 'Failed to verify sighting');
+  }
+  return res.json();
+}
+

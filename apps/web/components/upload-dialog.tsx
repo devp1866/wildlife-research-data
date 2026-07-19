@@ -135,12 +135,12 @@ export function UploadDialog({ isOpen, onClose, projectId, folderId, onUploadCom
     }
 
     if (!anyError) {
-      handleClose();
+      handleClose(true);
     }
   };
 
-  const handleClose = () => {
-    if (isUploading) return;
+  const handleClose = (force = false) => {
+    if (isUploading && !force) return;
     setFiles([]);
     onClose();
   };

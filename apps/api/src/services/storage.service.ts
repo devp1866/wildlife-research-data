@@ -56,3 +56,26 @@ export const deleteObject = async (key: string): Promise<void> => {
   
   await s3Client.send(command);
 };
+
+export const getObjectBuffer = async (key: string): Promise<Buffer> => {
+  if (!BUCKET_NAME) throw new Error('AWS_S3_BUCKET_NAME is not set');
+
+  const command = new GetObjectCommand({
+    Bucket: BUCKET_NAME,
+    Key: key,
+  });
+
+  const response = await s3Client.send(command);
+  
+  if (!response.Body) {
+    throw new Error(`Empty S3 response body for key: ${key}`);
+  }
+
+  // Convert the readable stream to a Buffer
+  const chunks: Uint8Array[] = [];
+  for await (const chunk of response.Body as AsyncIterable<Uint8Array>) {
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+};
+

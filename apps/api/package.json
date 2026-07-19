@@ -9,23 +9,26 @@
     "dev": "ts-node src/server.ts"
   },
   "dependencies": {
-    "express": "^4.19.2",
-    "cors": "^2.8.5",
-    "dotenv": "^16.4.5",
-    "@supabase/supabase-js": "^2.42.0",
     "@aws-sdk/client-s3": "^3.556.0",
     "@aws-sdk/s3-request-presigner": "^3.556.0",
-    "bullmq": "^5.7.0",
+    "@supabase/supabase-js": "^2.42.0",
+    "@types/bull": "^3.15.9",
+    "@types/form-data": "^2.2.1",
+    "bull": "^4.16.5",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2",
+    "form-data": "^4.0.6",
     "ioredis": "^5.3.2",
-    "zod": "^3.22.4",
     "multer": "^1.4.5-lts.1",
-    "winston": "^3.13.0"
+    "winston": "^3.13.0",
+    "zod": "^3.22.4"
   },
   "devDependencies": {
-    "@types/express": "^4.17.21",
     "@types/cors": "^2.8.17",
+    "@types/express": "^4.17.21",
     "@types/multer": "^1.4.11",
-    "typescript": "^5.4.5",
-    "ts-node": "^10.9.2"
+    "ts-node": "^10.9.2",
+    "typescript": "^5.4.5"
   }
 }

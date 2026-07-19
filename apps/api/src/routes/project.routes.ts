@@ -30,8 +30,10 @@ router.delete('/tags/:tagId', requireProjectRole(['admin', 'project_lead', 'rese
 
 // Sightings
 router.get('/sightings', sightingsController.getSightings);
+router.get('/sightings/needs-review', sightingsController.getNeedsReviewSightings);
 router.post('/sightings', requireProjectRole(['admin', 'project_lead', 'researcher']), sightingsController.createManualSighting);
-router.post('/sightings/upload', requireProjectRole(['admin', 'project_lead', 'researcher']), (req, res, next) => { console.log('HIT UPLOAD ROUTE', req.headers); next(); }, upload.single('file'), sightingsController.uploadMedia);
+router.post('/sightings/upload', requireProjectRole(['admin', 'project_lead', 'researcher']), upload.single('file'), sightingsController.uploadMedia);
+router.post('/sightings/:sightingId/verify', requireProjectRole(['admin', 'project_lead', 'researcher']), sightingsController.verifySighting);
 router.post('/sightings/:sightingId/tags', requireProjectRole(['admin', 'project_lead', 'researcher']), sightingsController.assignTag);
 router.delete('/sightings/:sightingId/tags/:tagId', requireProjectRole(['admin', 'project_lead', 'researcher']), sightingsController.removeTag);
 

@@ -157,7 +157,7 @@ export default function ExplorerPage() {
       </div>
 
       {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-w-0 bg-base">
+      <div className="flex-1 flex flex-col min-w-0 min-h-0 bg-base">
         {/* Top Bar: Tag Filters & Sort */}
         <div className="h-14 border-b border-border-subtle bg-surface flex items-center justify-between px-4">
           <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
@@ -185,7 +185,7 @@ export default function ExplorerPage() {
         </div>
 
         {/* Sighting Grid */}
-        <ScrollArea className="flex-1 p-6">
+        <ScrollArea className="flex-1 min-h-0 p-6">
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
             {sightings.map(s => {
               // Parse metadata to extract filename if available
