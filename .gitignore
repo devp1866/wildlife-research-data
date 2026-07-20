@@ -1,0 +1,33 @@
+# Local node binaries
+.node-bin/
+
+# Dependency directories
+node_modules/
+**/node_modules/
+
+# Environment files
+.env
+.env.local
+.env.*
+!.env.example
+
+# Next.js and API build output
+.next/
+**/dist/
+.tsbuildinfo
+
+# Python virtual environments and cache
+venv/
+**/venv/
+__pycache__/
+**/*.pyc
+
+# ML Service models and heavy weights
+apps/ml-service/app/models/
+**/*.pt
+
+# OS and IDE files
+.DS_Store
+.vscode/
+.idea/
+*.log
