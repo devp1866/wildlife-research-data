@@ -103,6 +103,37 @@ async function processJob(job: Job<DetectSpeciesJobData>): Promise<void> {
     );
     console.log(`[Worker] Classification: species=${classification.species}, confidence=${classification.confidence}`);
 
+    // ── Step 4.5: Map to database species record ────────────────────────────
+    let speciesId: string | null = null;
+    if (classification.species && classification.species !== 'unknown') {
+      try {
+        const { data: existingSpecies } = await supabase
+          .from('species')
+          .select('id')
+          .ilike('common_name', classification.species)
+          .maybeSingle();
+
+        if (existingSpecies) {
+          speciesId = existingSpecies.id;
+        } else {
+          const { data: newSpecies } = await supabase
+            .from('species')
+            .insert({
+              common_name: classification.species,
+              scientific_name: 'Unknown (Auto-generated)',
+            })
+            .select('id')
+            .single();
+          if (newSpecies) {
+            speciesId = newSpecies.id;
+          }
+        }
+      } catch (err) {
+        console.error(`[Worker] Failed to map species to DB for ${classification.species}:`, err);
+        // Continue anyway so we don't fail the job just because species lookup failed
+      }
+    }
+
     // ── Step 5: Determine final status ────────────────────────────────────────
     const finalStatus =
       classification.confidence >= CONFIDENCE_THRESHOLD ? 'auto_tagged' : 'needs_review';
@@ -128,6 +159,7 @@ async function processJob(job: Job<DetectSpeciesJobData>): Promise<void> {
       .update({
         status: finalStatus,
         metadata,
+        species_id: speciesId,
       })
       .eq('id', sightingId);
 
@@ -149,7 +181,7 @@ async function processJob(job: Job<DetectSpeciesJobData>): Promise<void> {
 }
 
 export function startDetectWorker() {
-  detectQueue.process('detect-species', 2, processJob);
+  detectQueue.process('detect-species', 5, processJob);
 
   detectQueue.on('completed', (job) => {
     console.log(`[Worker] Job ${job.id} completed.`);

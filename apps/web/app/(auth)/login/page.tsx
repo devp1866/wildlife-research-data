@@ -24,7 +24,7 @@ export default function LoginPage() {
       setError(error.message);
       setLoading(false);
     } else {
-      router.push("/dashboard");
+      router.push("/explorer");
     }
   };
 
@@ -37,7 +37,7 @@ export default function LoginPage() {
         </CardHeader>
         <CardContent>
           <form onSubmit={handleLogin} className="space-y-4">
-            <div className="space-y-2">
+            <div className="space-y-2 text-left">
               <Label htmlFor="email">Email</Label>
               <Input
                 id="email"
@@ -48,7 +48,7 @@ export default function LoginPage() {
                 required
               />
             </div>
-            <div className="space-y-2">
+            <div className="space-y-2 text-left">
               <Label htmlFor="password">Password</Label>
               <Input
                 id="password"
@@ -58,15 +58,15 @@ export default function LoginPage() {
                 required
               />
             </div>
-            {error && <p className="text-sm text-error">{error}</p>}
-            <Button type="submit" className="w-full bg-accent-forest text-white hover:opacity-90" disabled={loading}>
+            {error && <p className="text-sm text-error text-left">{error}</p>}
+            <Button type="submit" className="w-full bg-accent-forest text-white hover:bg-accent-forest/90 h-11" disabled={loading}>
               {loading ? "Signing In..." : "Sign In"}
             </Button>
           </form>
         </CardContent>
-        <CardFooter className="flex justify-center">
+        <CardFooter className="flex justify-center border-t border-border-subtle pt-6">
           <p className="text-sm text-muted-foreground">
-            Need an account? <a href="/register" className="text-accent-forest hover:underline">Register here</a>
+            Need an account? <a href="/register" className="text-accent-forest font-medium hover:underline">Register here</a>
           </p>
         </CardFooter>
       </Card>

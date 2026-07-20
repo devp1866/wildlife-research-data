@@ -23,20 +23,27 @@ export async function fetchProjects() {
   return res.json();
 }
 
-export async function fetchFolders(projectId: string) {
+export async function createProject(data: { name: string, description?: string }) {
   const headers = await getAuthHeaders();
-  const res = await fetch(`${API_URL}/projects/${projectId}/folders`, { headers });
-  if (!res.ok) throw new Error('Failed to fetch folders');
+  const res = await fetch(`${API_URL}/projects`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(data)
+  });
+  if (!res.ok) {
+    let errMessage = 'Failed to create project';
+    const text = await res.text();
+    try {
+      const err = JSON.parse(text);
+      errMessage = err.error?.message || errMessage;
+    } catch {
+      // Not JSON, might be HTML
+      console.error('Non-JSON error response:', text.substring(0, 500));
+    }
+    throw new Error(errMessage);
+  }
   return res.json();
 }
-
-export async function fetchTags(projectId: string) {
-  const headers = await getAuthHeaders();
-  const res = await fetch(`${API_URL}/projects/${projectId}/tags`, { headers });
-  if (!res.ok) throw new Error('Failed to fetch tags');
-  return res.json();
-}
-
 export async function fetchSightings(projectId: string, folderId?: string, tagId?: string) {
   const headers = await getAuthHeaders();
   
@@ -87,3 +94,156 @@ export async function verifySighting(projectId: string, sightingId: string, corr
   return res.json();
 }
 
+export async function fetchFolders(projectId: string) {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`${API_URL}/projects/${projectId}/folders`, { headers });
+  if (!res.ok) throw new Error('Failed to fetch folders');
+  return res.json();
+}
+
+export async function createFolder(projectId: string, name: string, parent_id?: string | null) {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`${API_URL}/projects/${projectId}/folders`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ name, parent_id })
+  });
+  if (!res.ok) throw new Error('Failed to create folder');
+  return res.json();
+}
+
+export async function updateFolder(projectId: string, folderId: string, name: string) {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`${API_URL}/projects/${projectId}/folders/${folderId}`, {
+    method: 'PUT',
+    headers,
+    body: JSON.stringify({ name })
+  });
+  if (!res.ok) throw new Error('Failed to update folder');
+  return res.json();
+}
+
+export async function deleteFolder(projectId: string, folderId: string) {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`${API_URL}/projects/${projectId}/folders/${folderId}`, {
+    method: 'DELETE',
+    headers
+  });
+  if (!res.ok) throw new Error('Failed to delete folder');
+  return true;
+}
+
+export async function fetchTags(projectId: string) {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`${API_URL}/projects/${projectId}/tags`, { headers });
+  if (!res.ok) throw new Error('Failed to fetch tags');
+  return res.json();
+}
+
+export async function createTag(projectId: string, name: string, type: string) {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`${API_URL}/projects/${projectId}/tags`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ name, type })
+  });
+  if (!res.ok) throw new Error('Failed to create tag');
+  return res.json();
+}
+
+export async function updateTag(projectId: string, tagId: string, name: string) {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`${API_URL}/projects/${projectId}/tags/${tagId}`, {
+    method: 'PUT',
+    headers,
+    body: JSON.stringify({ name })
+  });
+  if (!res.ok) throw new Error('Failed to update tag');
+  return res.json();
+}
+
+export async function deleteTag(projectId: string, tagId: string) {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`${API_URL}/projects/${projectId}/tags/${tagId}`, {
+    method: 'DELETE',
+    headers
+  });
+  if (!res.ok) throw new Error('Failed to delete tag');
+  return true;
+}
+
+export async function updateSighting(projectId: string, sightingId: string, data: { notes?: string, folder_id?: string | null }) {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`${API_URL}/projects/${projectId}/sightings/${sightingId}`, {
+    method: 'PATCH',
+    headers,
+    body: JSON.stringify(data)
+  });
+  if (!res.ok) throw new Error('Failed to update sighting');
+  return res.json();
+}
+
+export async function deleteSighting(projectId: string, sightingId: string) {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`${API_URL}/projects/${projectId}/sightings/${sightingId}`, {
+    method: 'DELETE',
+    headers
+  });
+  if (!res.ok) throw new Error('Failed to delete sighting');
+  return true;
+}
+
+// On-demand presigned URL for a single sighting's media
+export async function getMediaUrl(projectId: string, sightingId: string): Promise<string> {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`${API_URL}/projects/${projectId}/sightings/${sightingId}/media-url`, { headers });
+  if (!res.ok) throw new Error('Failed to get media URL');
+  const data = await res.json();
+  return data.url;
+}
+
+// Bulk move multiple sightings to a folder (or root if folder_id is null)
+export async function bulkMoveSightings(projectId: string, sightingIds: string[], folderId: string | null) {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`${API_URL}/projects/${projectId}/sightings/bulk-move`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ sighting_ids: sightingIds, folder_id: folderId })
+  });
+  if (!res.ok) throw new Error('Failed to move sightings');
+  return res.json();
+}
+
+// Copy a sighting to a target folder (same S3 key, new DB record)
+export async function copySighting(projectId: string, sightingId: string, folderId?: string | null) {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`${API_URL}/projects/${projectId}/sightings/${sightingId}/copy`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ folder_id: folderId })
+  });
+  if (!res.ok) throw new Error('Failed to copy sighting');
+  return res.json();
+}
+
+// Tag management for individual sightings
+export async function assignTagToSighting(projectId: string, sightingId: string, tagId: string) {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`${API_URL}/projects/${projectId}/sightings/${sightingId}/tags`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ tag_id: tagId })
+  });
+  if (!res.ok) throw new Error('Failed to assign tag');
+  return res.json();
+}
+
+export async function removeTagFromSighting(projectId: string, sightingId: string, tagId: string) {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`${API_URL}/projects/${projectId}/sightings/${sightingId}/tags/${tagId}`, {
+    method: 'DELETE',
+    headers
+  });
+  if (!res.ok) throw new Error('Failed to remove tag');
+  return true;
+}

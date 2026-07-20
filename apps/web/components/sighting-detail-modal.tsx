@@ -1,0 +1,513 @@
+'use client';
+
+import { Dialog, DialogContent } from '@/components/ui/dialog';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { ScrollArea } from '@/components/ui/scroll-area';
+import { useState, useEffect } from 'react';
+import { updateSighting, deleteSighting, assignTagToSighting, removeTagFromSighting, getMediaUrl } from '@/lib/api';
+import { useRouter } from 'next/navigation';
+import { 
+  X, Trash2, Edit3, Check, ExternalLink, Tag, Plus, Info,
+  BarChart2, FileText, AlertTriangle, Calendar, Hash
+} from 'lucide-react';
+
+interface TagItem { id: string; name: string; type?: string; }
+
+interface Sighting {
+  id: string;
+  created_at: string;
+  notes?: string;
+  status: string;
+  mediaUrl?: string;
+  s3_object_key?: string;
+  metadata?: {
+    classification?: {
+      species?: string;
+      confidence?: number;
+      top5?: Array<{ label: string; confidence: number }>;
+    };
+    detection?: {
+      animal_detected?: boolean;
+      max_confidence?: number;
+      boxes?: Array<{ x1: number; y1: number; x2: number; y2: number; confidence: number }>;
+    };
+    original_filename?: string;
+  };
+  tags?: string[]; // array of tag IDs
+}
+
+const STATUS_CONFIG: Record<string, { label: string; color: string }> = {
+  needs_review: { label: 'Needs Review', color: 'bg-warning text-white' },
+  auto_tagged:  { label: 'Auto Tagged',  color: 'bg-accent-forest text-white' },
+  verified:     { label: 'Verified',     color: 'bg-success text-white' },
+  empty:        { label: 'Empty Frame',  color: 'bg-muted text-muted-foreground' },
+  ml_failed:    { label: 'ML Failed',    color: 'bg-error text-white' },
+  processing:   { label: 'Processing',   color: 'bg-surface-sunken text-muted-foreground' },
+  unprocessed:  { label: 'Processing',   color: 'bg-surface-sunken text-muted-foreground' },
+};
+
+export function SightingDetailModal({ 
+  sighting, projectId, isOpen, onClose, onUpdated, onDelete, projectTags = []
+}: { 
+  sighting: Sighting | null; 
+  projectId: string;
+  isOpen: boolean; 
+  onClose: () => void;
+  onUpdated?: () => void;
+  onDelete?: () => void;
+  projectTags?: TagItem[];
+}) {
+  const router = useRouter();
+  const [isEditing, setIsEditing] = useState(false);
+  const [notes, setNotes] = useState(sighting?.notes || '');
+  const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [mediaUrl, setMediaUrl] = useState<string | null>(sighting?.mediaUrl || null);
+  const [imageLoaded, setImageLoaded] = useState(false);
+  const [sightingTags, setSightingTags] = useState<string[]>(sighting?.tags || []);
+  const [addingTag, setAddingTag] = useState(false);
+  const [tagLoading, setTagLoading] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<'ai' | 'notes' | 'tags'>('ai');
+
+  const [prevSightingId, setPrevSightingId] = useState<string | null>(null);
+  if (sighting && sighting.id !== prevSightingId) {
+    setPrevSightingId(sighting.id);
+    setNotes(sighting.notes || '');
+    setSightingTags(sighting.tags || []);
+    setMediaUrl(sighting.mediaUrl || null);
+    setImageLoaded(false);
+    setIsEditing(false);
+    setShowDeleteConfirm(false);
+  }
+
+  // Lazily fetch media URL if not already available
+  useEffect(() => {
+    if (!isOpen || mediaUrl || !sighting?.s3_object_key) return;
+    getMediaUrl(projectId, sighting.id)
+      .then(url => setMediaUrl(url))
+      .catch(console.error);
+  }, [isOpen, mediaUrl, sighting, projectId]);
+
+  if (!sighting) return null;
+
+  const metadata = sighting.metadata || {};
+  const cls = metadata.classification || {};
+  const detection = metadata.detection || {};
+  const filename = metadata.original_filename || sighting.id.slice(0, 16);
+  const aiSpecies = cls.species || null;
+  const confidence = cls.confidence != null ? (cls.confidence * 100).toFixed(1) : null;
+  const top5 = cls.top5 || [];
+  const statusCfg = STATUS_CONFIG[sighting.status] || { label: sighting.status, color: 'bg-surface' };
+  const needsReview = sighting.status === 'needs_review';
+
+  const handleSave = async () => {
+    setSaving(true);
+    try {
+      await updateSighting(projectId, sighting.id, { notes });
+      setIsEditing(false);
+      onUpdated?.();
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    setDeleting(true);
+    try {
+      await deleteSighting(projectId, sighting.id);
+      onClose();
+      onDelete?.();
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const handleAddTag = async (tagId: string) => {
+    if (sightingTags.includes(tagId)) return;
+    setTagLoading(tagId);
+    try {
+      await assignTagToSighting(projectId, sighting.id, tagId);
+      setSightingTags(prev => [...prev, tagId]);
+    } catch (err) { console.error(err); }
+    finally { setTagLoading(null); setAddingTag(false); }
+  };
+
+  const handleRemoveTag = async (tagId: string) => {
+    setTagLoading(tagId);
+    try {
+      await removeTagFromSighting(projectId, sighting.id, tagId);
+      setSightingTags(prev => prev.filter(t => t !== tagId));
+    } catch (err) { console.error(err); }
+    finally { setTagLoading(null); }
+  };
+
+  const availableTags = projectTags.filter(t => !sightingTags.includes(t.id));
+
+  return (
+    <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent
+        showCloseButton={false}
+        style={{ maxWidth: '64rem', width: '90vw' }}
+        className="block! p-0! bg-base! ring-0! overflow-hidden border border-border-subtle rounded-xl"
+      >
+        <div className="flex w-full h-[88vh] max-h-[820px]">
+
+          {/* ── Image Panel ── */}
+          <div className="flex-1 bg-[#0a0a0a] relative overflow-hidden min-w-0">
+            {mediaUrl ? (
+              <>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={mediaUrl}
+                  alt={filename}
+                  onLoad={() => setImageLoaded(true)}
+                  className={`absolute inset-0 w-full h-full object-contain transition-opacity duration-300 ${imageLoaded ? 'opacity-100' : 'opacity-0'}`}
+                />
+                {!imageLoaded && (
+                  <div className="absolute inset-0 flex items-center justify-center">
+                    <div className="h-8 w-8 rounded-full border-2 border-white/20 border-t-white animate-spin" />
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="absolute inset-0 flex items-center justify-center text-white/30 flex-col gap-2">
+                <Info className="h-10 w-10" />
+                <span className="text-sm">No Image Available</span>
+              </div>
+            )}
+
+            {/* Status badge overlay */}
+            <div className="absolute top-4 left-4">
+              <Badge className={`${statusCfg.color} border-none shadow-lg text-xs`}>
+                {statusCfg.label}
+              </Badge>
+            </div>
+
+            {/* Close button */}
+            <button
+              onClick={onClose}
+              className="absolute top-4 right-4 h-8 w-8 rounded-full bg-black/50 hover:bg-black/70 text-white flex items-center justify-center transition-colors backdrop-blur-sm"
+            >
+              <X className="h-4 w-4" />
+            </button>
+
+            {/* Needs Review CTA */}
+            {needsReview && (
+              <button
+                onClick={() => { onClose(); router.push('/review'); }}
+                className="absolute bottom-4 right-4 flex items-center gap-2 px-4 py-2 bg-warning text-white rounded-lg text-sm font-medium shadow-lg hover:bg-warning/90 transition-colors"
+              >
+                <ExternalLink className="h-4 w-4" /> Review This Image
+              </button>
+            )}
+          </div>
+
+          {/* ── Details Panel ── */}
+          <div className="w-80 shrink-0 flex flex-col bg-surface border-l border-border-subtle">
+            {/* Header */}
+            <div className="p-4 border-b border-border-subtle">
+              <h2 className="font-heading font-semibold text-sm truncate mb-1" title={filename}>{filename}</h2>
+              <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <Calendar className="h-3 w-3" />
+                {new Date(sighting.created_at).toLocaleString()}
+              </div>
+              {aiSpecies && (
+                <div className="mt-2 flex items-center gap-2">
+                  <span className="text-sm font-medium text-accent-forest capitalize">{aiSpecies}</span>
+                  {confidence && (
+                    <span className="text-xs font-mono bg-accent-forest/10 text-accent-forest px-1.5 py-0.5 rounded">
+                      {confidence}%
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Tabs */}
+            <div className="flex border-b border-border-subtle">
+              {([
+                { key: 'ai', label: 'AI', icon: BarChart2 },
+                { key: 'notes', label: 'Notes', icon: FileText },
+                { key: 'tags', label: 'Tags', icon: Tag },
+              ] as const).map(({ key, label, icon: Icon }) => (
+                <button
+                  key={key}
+                  onClick={() => setActiveTab(key)}
+                  className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 text-xs font-medium transition-colors border-b-2 ${
+                    activeTab === key 
+                      ? 'border-accent-forest text-accent-forest' 
+                      : 'border-transparent text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {/* Tab content */}
+            <ScrollArea className="flex-1">
+              <div className="p-4 space-y-4">
+
+                {/* AI Classification Tab */}
+                {activeTab === 'ai' && (
+                  <div className="space-y-4">
+                    {aiSpecies ? (
+                      <>
+                        <div>
+                          <p className="text-xs font-semibold uppercase text-muted-foreground tracking-wider mb-3">Top Classification</p>
+                          <div className="p-3 bg-accent-forest/5 border border-accent-forest/20 rounded-lg">
+                            <div className="flex items-center justify-between mb-2">
+                              <span className="font-semibold text-sm capitalize text-accent-forest">{aiSpecies}</span>
+                              <span className="text-xs font-mono bg-accent-forest/15 text-accent-forest px-2 py-0.5 rounded-full">
+                                {confidence}%
+                              </span>
+                            </div>
+                            {/* Confidence bar */}
+                            <div className="w-full bg-surface-sunken rounded-full h-1.5 overflow-hidden">
+                              <div 
+                                className="h-1.5 bg-accent-forest rounded-full transition-all"
+                                style={{ width: `${cls.confidence ? cls.confidence * 100 : 0}%` }}
+                              />
+                            </div>
+                          </div>
+                        </div>
+
+                        {top5.length > 1 && (
+                          <div>
+                            <p className="text-xs font-semibold uppercase text-muted-foreground tracking-wider mb-3">All Predictions</p>
+                            <div className="space-y-2">
+                              {top5.map((item, i) => (
+                                <div key={i} className="space-y-1">
+                                  <div className="flex justify-between items-center">
+                                    <span className="text-xs capitalize">{item.label}</span>
+                                    <span className="text-xs font-mono text-muted-foreground">{(item.confidence * 100).toFixed(1)}%</span>
+                                  </div>
+                                  <div className="w-full bg-surface-sunken rounded-full h-1 overflow-hidden">
+                                    <div 
+                                      className={`h-1 rounded-full ${i === 0 ? 'bg-accent-forest' : 'bg-border-subtle'}`}
+                                      style={{ width: `${item.confidence * 100}%` }}
+                                    />
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        {detection.animal_detected && (
+                          <div>
+                            <p className="text-xs font-semibold uppercase text-muted-foreground tracking-wider mb-2">Detection</p>
+                            <div className="text-xs text-muted-foreground space-y-1">
+                              <div className="flex justify-between">
+                                <span>Animal Detected</span>
+                                <span className="text-success font-medium">Yes</span>
+                              </div>
+                              <div className="flex justify-between">
+                                <span>Detection Confidence</span>
+                                <span className="font-mono">{detection.max_confidence ? (detection.max_confidence * 100).toFixed(1) : 0}%</span>
+                              </div>
+                              <div className="flex justify-between">
+                                <span>Bounding Boxes</span>
+                                <span className="font-mono">{detection.boxes?.length || 0}</span>
+                              </div>
+                            </div>
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      <div className="text-center py-8 text-muted-foreground">
+                        <BarChart2 className="h-8 w-8 mx-auto mb-2 opacity-30" />
+                        <p className="text-sm">No AI classification available</p>
+                        <p className="text-xs mt-1">
+                          {sighting.status === 'empty' ? 'No animal detected in this frame' : 'Still processing or classification failed'}
+                        </p>
+                      </div>
+                    )}
+
+                    {/* Metadata */}
+                    <div>
+                      <p className="text-xs font-semibold uppercase text-muted-foreground tracking-wider mb-2">Metadata</p>
+                      <div className="space-y-1 text-xs text-muted-foreground">
+                        <div className="flex items-center gap-1.5">
+                          <Hash className="h-3 w-3 shrink-0" />
+                          <span className="font-mono truncate text-[10px]">{sighting.id}</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Notes Tab */}
+                {activeTab === 'notes' && (
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <p className="text-xs font-semibold uppercase text-muted-foreground tracking-wider">Field Notes</p>
+                      {!isEditing && (
+                        <Button variant="ghost" size="sm" className="h-6 text-xs px-2" onClick={() => setIsEditing(true)}>
+                          <Edit3 className="h-3 w-3 mr-1" /> Edit
+                        </Button>
+                      )}
+                    </div>
+                    {isEditing ? (
+                      <div className="space-y-2">
+                        <textarea
+                          className="w-full min-h-[120px] p-3 text-sm rounded-lg border border-input bg-surface-sunken resize-none focus:outline-none focus:ring-1 focus:ring-accent-forest"
+                          value={notes}
+                          onChange={e => setNotes(e.target.value)}
+                          placeholder="Add observational notes..."
+                          autoFocus
+                        />
+                        <div className="flex gap-2">
+                          <Button size="sm" onClick={handleSave} disabled={saving} className="h-7 text-xs bg-accent-forest text-white hover:opacity-90">
+                            <Check className="h-3 w-3 mr-1" /> {saving ? 'Saving...' : 'Save'}
+                          </Button>
+                          <Button size="sm" variant="ghost" onClick={() => { setIsEditing(false); setNotes(sighting.notes || ''); }} className="h-7 text-xs">
+                            Cancel
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="min-h-[80px] p-3 rounded-lg bg-surface-sunken border border-border-subtle">
+                        {notes ? (
+                          <p className="text-sm whitespace-pre-wrap leading-relaxed">{notes}</p>
+                        ) : (
+                          <p className="text-sm text-muted-foreground italic">No notes added. Click Edit to add observations.</p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Tags Tab */}
+                {activeTab === 'tags' && (
+                  <div className="space-y-3">
+                    <p className="text-xs font-semibold uppercase text-muted-foreground tracking-wider">Applied Tags</p>
+                    
+                    {sightingTags.length > 0 ? (
+                      <div className="flex flex-wrap gap-2">
+                        {sightingTags.map(tagId => {
+                          const tag = projectTags.find(t => t.id === tagId);
+                          if (!tag) return null;
+                          return (
+                            <div key={tagId} className="flex items-center gap-1 bg-accent-forest/10 text-accent-forest border border-accent-forest/20 rounded-full px-2.5 py-1 text-xs">
+                              <span>{tag.name}</span>
+                              <button
+                                onClick={() => handleRemoveTag(tagId)}
+                                disabled={tagLoading === tagId}
+                                className="ml-0.5 text-accent-forest/60 hover:text-error transition-colors"
+                              >
+                                <X className="h-3 w-3" />
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <p className="text-sm text-muted-foreground italic">No tags applied yet.</p>
+                    )}
+
+                    {/* Add tag */}
+                    {availableTags.length > 0 && (
+                      <>
+                        {addingTag ? (
+                          <div className="space-y-2">
+                            <p className="text-xs text-muted-foreground">Select a tag to add:</p>
+                            <div className="flex flex-wrap gap-1.5">
+                              {availableTags.map(tag => (
+                                <button
+                                  key={tag.id}
+                                  onClick={() => handleAddTag(tag.id)}
+                                  disabled={tagLoading === tag.id}
+                                  className="flex items-center gap-1 bg-surface-sunken hover:bg-accent-forest/10 border border-border-subtle hover:border-accent-forest/30 rounded-full px-2.5 py-1 text-xs transition-colors text-muted-foreground hover:text-accent-forest"
+                                >
+                                  {tagLoading === tag.id ? '...' : tag.name}
+                                </button>
+                              ))}
+                            </div>
+                            <Button variant="ghost" size="sm" className="h-6 text-xs" onClick={() => setAddingTag(false)}>
+                              Cancel
+                            </Button>
+                          </div>
+                        ) : (
+                          <Button 
+                            variant="outline" 
+                            size="sm" 
+                            className="h-7 text-xs border-dashed border-border-subtle w-full"
+                            onClick={() => setAddingTag(true)}
+                          >
+                            <Plus className="h-3 w-3 mr-1" /> Add Tag
+                          </Button>
+                        )}
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+            </ScrollArea>
+
+            {/* Footer Actions */}
+            <div className="p-4 border-t border-border-subtle space-y-2">
+              {needsReview && (
+                <Button
+                  className="w-full bg-warning text-white hover:bg-warning/90 h-9 text-sm"
+                  onClick={() => { onClose(); router.push('/review'); }}
+                >
+                  <ExternalLink className="h-4 w-4 mr-2" /> Review This Sighting
+                </Button>
+              )}
+
+              {!showDeleteConfirm ? (
+                <div className="flex gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="flex-1 h-8 text-xs border-error/30 text-error hover:bg-error/5"
+                    onClick={() => setShowDeleteConfirm(true)}
+                  >
+                    <Trash2 className="h-3.5 w-3.5 mr-1" /> Delete
+                  </Button>
+                  <Button variant="outline" size="sm" className="flex-1 h-8 text-xs" onClick={onClose}>
+                    Close
+                  </Button>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <div className="flex items-center gap-2 p-2 bg-error/5 border border-error/20 rounded-lg">
+                    <AlertTriangle className="h-4 w-4 text-error shrink-0" />
+                    <p className="text-xs text-muted-foreground">This will delete the image from S3. Are you sure?</p>
+                  </div>
+                  <div className="flex gap-2">
+                    <Button
+                      variant="destructive"
+                      size="sm"
+                      className="flex-1 h-8 text-xs"
+                      onClick={handleDelete}
+                      disabled={deleting}
+                    >
+                      {deleting ? 'Deleting...' : 'Yes, Delete'}
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="flex-1 h-8 text-xs"
+                      onClick={() => setShowDeleteConfirm(false)}
+                    >
+                      Cancel
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

@@ -8,6 +8,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { UploadCloud, X, FileImage, FileVideo, CheckCircle2, AlertCircle } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { getAuthHeaders } from "@/lib/api";
+import { toast } from 'sonner';
 
 interface UploadDialogProps {
   isOpen: boolean;
@@ -131,7 +132,10 @@ export function UploadDialog({ isOpen, onClose, projectId, folderId, onUploadCom
     setIsUploading(false);
     
     if (anySuccess) {
+      toast.success('Upload complete! Images are being processed in the background.');
       onUploadComplete();
+    } else if (anyError) {
+      toast.error('Some uploads failed. Please check the list.');
     }
 
     if (!anyError) {
@@ -227,7 +231,7 @@ export function UploadDialog({ isOpen, onClose, projectId, folderId, onUploadCom
         </div>
 
         <DialogFooter>
-          <Button variant="outline" onClick={handleClose} disabled={isUploading}>
+          <Button variant="outline" onClick={() => handleClose()} disabled={isUploading}>
             Cancel
           </Button>
           <Button 

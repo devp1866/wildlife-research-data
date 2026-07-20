@@ -39,7 +39,7 @@ export default function RegisterPage() {
     } else {
       if (data.session) {
         // Email confirmation is disabled on the Supabase project
-        router.push("/dashboard");
+        router.push("/explorer");
       } else {
         // Email confirmation is enabled
         setSuccess("Registration successful! Please check your email to verify your account.");
@@ -57,12 +57,12 @@ export default function RegisterPage() {
         </CardHeader>
         <CardContent>
           {success ? (
-            <div className="p-4 mb-4 text-sm text-green-800 bg-green-50 rounded-lg">
+            <div className="p-4 mb-4 text-sm text-accent-forest bg-accent-forest/10 border border-accent-forest/20 rounded-lg">
               {success}
             </div>
           ) : (
             <form onSubmit={handleRegister} className="space-y-4">
-              <div className="space-y-2">
+              <div className="space-y-2 text-left">
                 <Label htmlFor="fullName">Full Name</Label>
                 <Input
                   id="fullName"
@@ -73,7 +73,7 @@ export default function RegisterPage() {
                   required
                 />
               </div>
-              <div className="space-y-2">
+              <div className="space-y-2 text-left">
                 <Label htmlFor="email">Email</Label>
                 <Input
                   id="email"
@@ -84,7 +84,7 @@ export default function RegisterPage() {
                   required
                 />
               </div>
-              <div className="space-y-2">
+              <div className="space-y-2 text-left">
                 <Label htmlFor="password">Password</Label>
                 <Input
                   id="password"
@@ -94,16 +94,16 @@ export default function RegisterPage() {
                   required
                 />
               </div>
-              {error && <p className="text-sm text-error">{error}</p>}
-              <Button type="submit" className="w-full bg-accent-forest text-white hover:opacity-90" disabled={loading}>
+              {error && <p className="text-sm text-error text-left">{error}</p>}
+              <Button type="submit" className="w-full bg-accent-forest text-white hover:bg-accent-forest/90 h-11" disabled={loading}>
                 {loading ? "Creating Account..." : "Create Account"}
               </Button>
             </form>
           )}
         </CardContent>
-        <CardFooter className="flex justify-center">
+        <CardFooter className="flex justify-center border-t border-border-subtle pt-6">
           <p className="text-sm text-muted-foreground">
-            Already have an account? <a href="/login" className="text-accent-forest hover:underline">Sign in</a>
+            Already have an account? <a href="/login" className="text-accent-forest font-medium hover:underline">Sign in</a>
           </p>
         </CardFooter>
       </Card>

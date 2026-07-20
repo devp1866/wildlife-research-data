@@ -1,93 +1,382 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { Folder, FolderOpen, Tag, Plus, Image as ImageIcon, UploadCloud } from "lucide-react";
+import { useState, useEffect, useCallback, useRef } from "react";
+import { 
+  Folder, FolderOpen, Tag, Plus, Image as ImageIcon, UploadCloud, 
+  MoreHorizontal, Edit, Trash, FolderPlus, ChevronRight, ChevronDown,
+  CheckSquare, Move, Copy, X, AlertTriangle, ExternalLink
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
-import { fetchProjects, fetchFolders, fetchTags, fetchSightings, createManualSighting } from "../../../lib/api";
+import { Checkbox } from "@/components/ui/checkbox";
+import { 
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator,
+  DropdownMenuTrigger, DropdownMenuLabel
+} from "@/components/ui/dropdown-menu";
+import { 
+  fetchFolders, fetchTags, fetchSightings, createManualSighting, createFolder, 
+  updateFolder, deleteFolder, updateSighting, deleteSighting, bulkMoveSightings,
+  copySighting, getMediaUrl
+} from "../../../lib/api";
 import { UploadDialog } from "../../../components/upload-dialog";
+import { SightingDetailModal } from "../../../components/sighting-detail-modal";
+import { useProject } from "../../../contexts/ProjectContext";
+import { useRouter } from "next/navigation";
+
+interface FolderItem {
+  id: string;
+  name: string;
+  parent_folder_id?: string | null;
+  children?: FolderItem[];
+}
+
+interface SightingItem {
+  id: string;
+  created_at: string;
+  status: string;
+  mediaUrl?: string;
+  s3_object_key?: string;
+  metadata?: {
+    original_filename?: string;
+    classification?: {
+      species?: string;
+      confidence?: number;
+      top5?: Array<{ label: string; confidence: number }>;
+    };
+    detection?: {
+      animal_detected?: boolean;
+      max_confidence?: number;
+      boxes?: Array<{ x1: number; y1: number; x2: number; y2: number; confidence: number }>;
+    };
+  };
+}
+
+interface TagItem {
+  id: string;
+  name: string;
+  type?: string;
+}
+
+// Lazy image component using on-demand presigned URL
+function LazyImage({ projectId, sighting }: { projectId: string; sighting: SightingItem }) {
+  const [url, setUrl] = useState<string | null>(sighting.mediaUrl || null);
+  const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!sighting.s3_object_key || url) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0].isIntersecting) {
+          observer.disconnect();
+          getMediaUrl(projectId, sighting.id)
+            .then(setUrl)
+            .catch(() => setError(true));
+        }
+      },
+      { threshold: 0.1 }
+    );
+    if (ref.current) observer.observe(ref.current);
+    return () => observer.disconnect();
+  }, [projectId, sighting.id, sighting.s3_object_key, url]);
+
+  return (
+    <div ref={ref} className="w-full h-full bg-surface-sunken flex items-center justify-center overflow-hidden">
+      {url && !error ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img 
+          src={url} 
+          alt="Sighting Media" 
+          loading="lazy"
+          onLoad={() => setLoaded(true)}
+          onError={() => setError(true)}
+          className={`w-full h-full object-cover transition-opacity duration-300 ${loaded ? 'opacity-100' : 'opacity-0'}`}
+        />
+      ) : null}
+      {!loaded && !error && (
+        <div className="absolute inset-0 bg-surface-sunken animate-pulse" />
+      )}
+      {(!sighting.s3_object_key || error) && (
+        <div className="flex flex-col items-center justify-center text-muted-foreground/50">
+          <ImageIcon className="h-8 w-8 mb-2" />
+          <span className="text-xs font-medium">Field Note</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Folder tree node
+function FolderNode({ 
+  folder, activeFolder, expandedFolders, onSelect, onToggleExpand, onCreateSubfolder,
+  onRename, onDelete, onDragOver, onDrop, isDragOver
+}: {
+  folder: FolderItem;
+  activeFolder: string | null;
+  expandedFolders: Set<string>;
+  onSelect: (id: string) => void;
+  onToggleExpand: (id: string) => void;
+  onCreateSubfolder: (parentId: string) => void;
+  onRename: (folder: { id: string; name: string }) => void;
+  onDelete: (folderId: string, folderName: string) => void;
+  onDragOver: (e: React.DragEvent, folderId: string) => void;
+  onDrop: (e: React.DragEvent, folderId: string) => void;
+  isDragOver: boolean;
+}) {
+  const isActive = activeFolder === folder.id;
+  const isExpanded = expandedFolders.has(folder.id);
+  const hasChildren = folder.children && folder.children.length > 0;
+
+  return (
+    <div className="select-none">
+      <div
+        className={`flex items-center w-full rounded-md transition-colors group ${
+          isDragOver ? 'bg-accent-forest/10 ring-1 ring-accent-forest/30' : ''
+        }`}
+        onDragOver={(e) => onDragOver(e, folder.id)}
+        onDrop={(e) => onDrop(e, folder.id)}
+      >
+        {/* Expand/collapse toggle */}
+        <button
+          onClick={() => onToggleExpand(folder.id)}
+          className="h-6 w-5 flex items-center justify-center shrink-0 text-muted-foreground hover:text-foreground"
+        >
+          {hasChildren ? (
+            isExpanded ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />
+          ) : (
+            <span className="h-3 w-3" />
+          )}
+        </button>
+
+        {/* Folder button */}
+        <button
+          className={`flex-1 text-left flex items-center gap-1.5 px-2 py-1.5 rounded-md text-sm transition-colors ${
+            isActive 
+              ? 'bg-accent-forest/15 font-medium text-accent-forest' 
+              : 'hover:bg-surface-sunken text-muted-foreground hover:text-foreground'
+          }`}
+          onClick={() => onSelect(folder.id)}
+        >
+          {isActive ? (
+            <FolderOpen className="h-4 w-4 shrink-0 text-accent-amber" />
+          ) : (
+            <Folder className="h-4 w-4 shrink-0 text-accent-amber" />
+          )}
+          <span className="truncate">{folder.name}</span>
+          {folder.children && folder.children.length > 0 && (
+            <span className="ml-auto text-[10px] text-muted-foreground/60 font-mono">{folder.children.length}</span>
+          )}
+        </button>
+
+        {/* Context menu */}
+        <DropdownMenu>
+          <DropdownMenuTrigger className="h-6 w-6 opacity-0 group-hover:opacity-100 transition-opacity shrink-0 inline-flex items-center justify-center rounded hover:bg-accent hover:text-accent-foreground text-muted-foreground mr-1">
+            <MoreHorizontal className="h-3.5 w-3.5" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-44">
+            <DropdownMenuItem onClick={() => onCreateSubfolder(folder.id)}>
+              <FolderPlus className="h-4 w-4 mr-2" /> New Subfolder
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => onRename(folder)}>
+              <Edit className="h-4 w-4 mr-2" /> Rename
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem className="text-error focus:bg-error/10" onClick={() => onDelete(folder.id, folder.name)}>
+              <Trash className="h-4 w-4 mr-2" /> Delete Folder
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+
+      {/* Children */}
+      {hasChildren && isExpanded && (
+        <div className="ml-5 border-l border-border-subtle pl-1 mt-0.5 space-y-0.5">
+          {folder.children?.map((child: FolderItem) => (
+            <FolderNode
+              key={child.id}
+              folder={child}
+              activeFolder={activeFolder}
+              expandedFolders={expandedFolders}
+              onSelect={onSelect}
+              onToggleExpand={onToggleExpand}
+              onCreateSubfolder={onCreateSubfolder}
+              onRename={onRename}
+              onDelete={onDelete}
+              onDragOver={onDragOver}
+              onDrop={onDrop}
+              isDragOver={false}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function ExplorerPage() {
-  const [projectId, setProjectId] = useState<string | null>(null);
+  const router = useRouter();
+  const { activeProjectId: projectId } = useProject();
   
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const [folders, setFolders] = useState<any[]>([]);
+  const [folders, setFolders] = useState<FolderItem[]>([]);
+  const [flatFolders, setFlatFolders] = useState<FolderItem[]>([]);
   const [activeFolder, setActiveFolder] = useState<string | null>(null);
-  
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const [tags, setTags] = useState<any[]>([]);
+  const [tags, setTags] = useState<TagItem[]>([]);
   const [activeTags, setActiveTags] = useState<string[]>([]);
-  
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const [sightings, setSightings] = useState<any[]>([]);
+  const [sightings, setSightings] = useState<SightingItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set());
+  const [dragOverFolder, setDragOverFolder] = useState<string | null>(null);
 
-  // Modal State
+  // Selection
+  const [isSelectionMode, setIsSelectionMode] = useState(false);
+  const [selectedSightings, setSelectedSightings] = useState<string[]>([]);
+  
+  // Modals
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
   const [newSightingNotes, setNewSightingNotes] = useState("");
-  const [newSightingFolder, setNewSightingFolder] = useState<string>("");
+  const [isCreateFolderOpen, setIsCreateFolderOpen] = useState(false);
+  const [newFolderName, setNewFolderName] = useState("");
+  const [parentFolderId, setParentFolderId] = useState<string | null>(null);
+  const [folderToEdit, setFolderToEdit] = useState<{id: string, name: string} | null>(null);
+  const [selectedSighting, setSelectedSighting] = useState<SightingItem | null>(null);
 
-  const refreshSightings = () => {
+  // Delete folder caution dialog
+  const [deleteFolderDialog, setDeleteFolderDialog] = useState<{id: string, name: string} | null>(null);
+  const [isDeletingFolder, setIsDeletingFolder] = useState(false);
+
+  const refreshFolders = useCallback(async () => {
+    if (!projectId) return;
+    const res = await fetchFolders(projectId);
+    setFolders(res.data);
+    setFlatFolders(res.flatList || res.data);
+  }, [projectId]);
+
+  const refreshSightings = useCallback(() => {
     if (!projectId) return;
     fetchSightings(projectId, activeFolder || undefined, activeTags.join(',') || undefined)
       .then(res => setSightings(res.data))
       .catch(console.error);
-  };
-
-  useEffect(() => {
-    let mounted = true;
-    fetchProjects().then(data => {
-      if (!mounted) return;
-      if (data.length > 0) {
-        setProjectId(data[0].id);
-      } else {
-        setLoading(false);
-      }
-    }).catch(err => {
-      console.error(err);
-      if (mounted) setLoading(false);
-    });
-    return () => { mounted = false; };
-  }, []);
+  }, [projectId, activeFolder, activeTags]);
 
   useEffect(() => {
     if (!projectId) return;
-    
     let mounted = true;
-    Promise.all([
-      fetchFolders(projectId),
-      fetchTags(projectId)
-    ]).then(([foldersRes, tagsRes]) => {
-      if (!mounted) return;
-      setFolders(foldersRes.data);
-      setTags(tagsRes.data);
-      setLoading(false);
-    }).catch(console.error);
+    
+    const loadInitialData = async () => {
+      try {
+        const [foldersRes, tagsRes, sightingsRes] = await Promise.all([
+          fetchFolders(projectId),
+          fetchTags(projectId),
+          fetchSightings(projectId)
+        ]);
+        if (!mounted) return;
+        setFolders(foldersRes.data);
+        setFlatFolders(foldersRes.flatList || foldersRes.data);
+        setTags(tagsRes.data);
+        setSightings(sightingsRes.data);
+      } catch (err) {
+        console.error(err);
+      } finally {
+        if (mounted) setLoading(false);
+      }
+    };
+
+    loadInitialData();
 
     return () => { mounted = false; };
   }, [projectId]);
 
   useEffect(() => {
-    if (!projectId) return;
-    let mounted = true;
-    fetchSightings(projectId, activeFolder || undefined, activeTags.join(',') || undefined)
-      .then(res => {
-        if (mounted) setSightings(res.data);
-      })
-      .catch(console.error);
-    
-    return () => { mounted = false; };
-  }, [projectId, activeFolder, activeTags]);
+    refreshSightings();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeFolder, activeTags]);
 
-  const toggleTag = (tagId: string) => {
-    setActiveTags(prev => 
-      prev.includes(tagId) ? prev.filter(id => id !== tagId) : [...prev, tagId]
-    );
+  const toggleTag = (id: string) => {
+    setActiveTags(prev => prev.includes(id) ? prev.filter(t => t !== id) : [...prev, id]);
+  };
+
+  const toggleSelection = (id: string) => {
+    setSelectedSightings(prev => prev.includes(id) ? prev.filter(s => s !== id) : [...prev, id]);
+  };
+
+  const toggleExpand = (folderId: string) => {
+    setExpandedFolders(prev => {
+      const next = new Set(prev);
+      if (next.has(folderId)) next.delete(folderId);
+      else next.add(folderId);
+      return next;
+    });
+  };
+
+  // Drag and drop handlers
+  const handleDragStart = (e: React.DragEvent, sightingId: string) => {
+    e.dataTransfer.setData('sightingId', sightingId);
+    e.dataTransfer.effectAllowed = 'move';
+  };
+
+  const handleDragOver = (e: React.DragEvent, folderId: string) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    setDragOverFolder(folderId);
+  };
+
+  const handleDragLeave = () => {
+    setDragOverFolder(null);
+  };
+
+  const handleDropToFolder = async (e: React.DragEvent, targetFolderId: string) => {
+    e.preventDefault();
+    setDragOverFolder(null);
+    const sightingId = e.dataTransfer.getData('sightingId');
+    if (!sightingId || !projectId) return;
+    try {
+      await updateSighting(projectId, sightingId, { folder_id: targetFolderId || null });
+      refreshSightings();
+    } catch (err) {
+      console.error('Drop failed:', err);
+    }
+  };
+
+  const handleCreateFolder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!projectId || !newFolderName.trim()) return;
+    try {
+      if (folderToEdit) {
+        await updateFolder(projectId, folderToEdit.id, newFolderName.trim());
+      } else {
+        await createFolder(projectId, newFolderName.trim(), parentFolderId);
+      }
+      setIsCreateFolderOpen(false);
+      setNewFolderName("");
+      setParentFolderId(null);
+      setFolderToEdit(null);
+      await refreshFolders();
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const handleDeleteFolderConfirm = async () => {
+    if (!projectId || !deleteFolderDialog) return;
+    setIsDeletingFolder(true);
+    try {
+      await deleteFolder(projectId, deleteFolderDialog.id);
+      if (activeFolder === deleteFolderDialog.id) setActiveFolder(null);
+      await refreshFolders();
+      refreshSightings();
+      setDeleteFolderDialog(null);
+    } catch (err) {
+      console.error(err);
+      alert('Failed to delete folder');
+    } finally {
+      setIsDeletingFolder(false);
+    }
   };
 
   const handleCreateSighting = async (e: React.FormEvent) => {
@@ -96,169 +385,476 @@ export default function ExplorerPage() {
     try {
       await createManualSighting(projectId, {
         notes: newSightingNotes,
-        folder_id: newSightingFolder || null
+        folder_id: activeFolder || null
       });
       setIsModalOpen(false);
       setNewSightingNotes("");
-      setNewSightingFolder("");
-      // Refresh sightings
-      const res = await fetchSightings(projectId, activeFolder || undefined, activeTags.join(',') || undefined);
-      setSightings(res.data);
+      refreshSightings();
     } catch (err) {
       console.error(err);
     }
   };
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const renderFolderTree = (folderList: any[], level = 0) => {
-    return folderList.map(f => (
-      <div key={f.id} className="space-y-1">
-        <button 
-          className={`w-full text-left flex items-center gap-2 px-2 py-1.5 rounded-md text-sm ${activeFolder === f.id ? 'bg-surface-sunken font-medium text-accent-forest' : 'hover:bg-surface-sunken text-muted-foreground'}`}
-          onClick={() => setActiveFolder(f.id)}
-        >
-          <Folder className="h-4 w-4 text-accent-amber" />
-          {f.name}
-        </button>
-        {f.children && f.children.length > 0 && (
-          <div className="ml-4 border-l border-border-subtle pl-2 space-y-1">
-            {renderFolderTree(f.children, level + 1)}
-          </div>
-        )}
-      </div>
-    ));
+  const handleBatchDelete = async () => {
+    if (!projectId || !window.confirm(`Delete ${selectedSightings.length} sighting(s)? This cannot be undone.`)) return;
+    await Promise.allSettled(selectedSightings.map(id => deleteSighting(projectId, id)));
+    setSelectedSightings([]);
+    setIsSelectionMode(false);
+    refreshSightings();
   };
+
+  const handleBulkMove = async (targetFolderId: string | null) => {
+    if (!projectId || selectedSightings.length === 0) return;
+    try {
+      await bulkMoveSightings(projectId, selectedSightings, targetFolderId);
+      setSelectedSightings([]);
+      setIsSelectionMode(false);
+      refreshSightings();
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const handleBulkCopy = async (targetFolderId: string | null) => {
+    if (!projectId || selectedSightings.length === 0) return;
+    try {
+      await Promise.all(selectedSightings.map(id => copySighting(projectId, id, targetFolderId)));
+      setSelectedSightings([]);
+      setIsSelectionMode(false);
+      refreshSightings();
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const selectAll = () => {
+    if (selectedSightings.length === sightings.length) {
+      setSelectedSightings([]);
+    } else {
+      setSelectedSightings(sightings.map(s => s.id));
+    }
+  };
+
+  if (!projectId) {
+    return (
+      <div className="flex h-screen items-center justify-center bg-base text-foreground">
+        <div className="text-center space-y-3">
+          <FolderOpen className="h-16 w-16 text-muted-foreground/30 mx-auto" />
+          <p className="text-lg font-heading font-semibold">No Project Selected</p>
+          <p className="text-sm text-muted-foreground">Select a project from the sidebar to explore sightings</p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-screen overflow-hidden bg-base text-foreground">
-      {/* Left Rail: Folder Tree */}
-      <div className="w-64 shrink-0 border-r border-border-subtle bg-surface flex flex-col">
-        <div className="p-4 border-b border-border-subtle flex justify-between items-center">
-          <h2 className="font-heading font-medium">Folders</h2>
+      {/* ── Left Rail: Folder Tree ── */}
+      <div className="w-60 shrink-0 border-r border-border-subtle bg-surface flex flex-col">
+        <div className="p-3 border-b border-border-subtle flex items-center justify-between">
+          <h2 className="font-heading font-semibold text-sm text-foreground">Folders</h2>
+          <Button
+            variant="ghost"
+            size="icon"
+            title="New Root Folder"
+            onClick={() => {
+              setFolderToEdit(null);
+              setParentFolderId(null);
+              setNewFolderName("");
+              setIsCreateFolderOpen(true);
+            }}
+            className="h-7 w-7 text-muted-foreground hover:text-accent-forest hover:bg-accent-forest/10 transition-colors"
+          >
+            <FolderPlus className="h-4 w-4" />
+          </Button>
         </div>
+
         <ScrollArea className="flex-1 p-2">
-          {loading ? (
-            <p className="text-sm text-muted-foreground p-2">Loading...</p>
-          ) : (
-            <div className="space-y-1">
-              <button 
-                className={`w-full text-left flex items-center gap-2 px-2 py-1.5 rounded-md text-sm ${!activeFolder ? 'bg-surface-sunken font-medium text-accent-forest' : 'hover:bg-surface-sunken text-muted-foreground'}`}
-                onClick={() => setActiveFolder(null)}
-              >
-                <FolderOpen className="h-4 w-4 text-accent-amber" />
-                All Sightings
-              </button>
-              <div className="ml-4 border-l border-border-subtle pl-2 space-y-1">
-                {renderFolderTree(folders)}
-              </div>
+          <div className="space-y-0.5">
+            {/* All Sightings root item */}
+            <div
+              className={`flex items-center gap-1.5 px-2 py-1.5 rounded-md text-sm cursor-pointer transition-colors ${
+                !activeFolder
+                  ? 'bg-accent-forest/15 font-medium text-accent-forest'
+                  : 'hover:bg-surface-sunken text-muted-foreground hover:text-foreground'
+              }`}
+              onClick={() => setActiveFolder(null)}
+              onDragOver={(e) => { e.preventDefault(); setDragOverFolder('root'); }}
+              onDragLeave={handleDragLeave}
+              onDrop={(e) => handleDropToFolder(e, '')}
+            >
+              <FolderOpen className="h-4 w-4 shrink-0 text-accent-amber" />
+              <span>All Sightings</span>
+              <span className="ml-auto text-[10px] text-muted-foreground/60 font-mono">{sightings.length}</span>
             </div>
-          )}
-        </ScrollArea>
-      </div>
 
-      {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-w-0 min-h-0 bg-base">
-        {/* Top Bar: Tag Filters & Sort */}
-        <div className="h-14 border-b border-border-subtle bg-surface flex items-center justify-between px-4">
-          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
-            <Tag className="h-4 w-4 text-muted-foreground shrink-0 mr-2" />
-            {tags.map(tag => (
-              <Badge 
-                key={tag.id}
-                variant="outline" 
-                className={`cursor-pointer ${activeTags.includes(tag.id) ? 'bg-accent-forest text-white' : 'bg-surface-sunken border-border-subtle hover:bg-surface-sunken'}`}
-                onClick={() => toggleTag(tag.id)}
-              >
-                {tag.name}
-              </Badge>
-            ))}
-          </div>
-          
-          <div className="flex items-center gap-4 ml-4">
-            <Button size="sm" variant="outline" onClick={() => setIsUploadModalOpen(true)} className="border-border-subtle bg-surface-sunken hover:bg-surface">
-              <UploadCloud className="h-4 w-4 mr-2" /> Upload Media
-            </Button>
-            <Button size="sm" onClick={() => setIsModalOpen(true)} className="bg-accent-forest text-white hover:opacity-90">
-              <Plus className="h-4 w-4 mr-2" /> New Field Note
-            </Button>
-          </div>
-        </div>
-
-        {/* Sighting Grid */}
-        <ScrollArea className="flex-1 min-h-0 p-6">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-            {sightings.map(s => {
-              // Parse metadata to extract filename if available
-              let filename = null;
-              if (s.metadata && typeof s.metadata === 'object' && s.metadata.original_filename) {
-                filename = s.metadata.original_filename;
-              }
-              const title = s.notes || filename || 'Unidentified Media';
-
-              return (
-              <div key={s.id} className="border border-border-subtle bg-surface rounded-md overflow-hidden hover:shadow-sm transition group cursor-pointer flex flex-col">
-                <div className="aspect-4/3 bg-surface-sunken flex items-center justify-center relative overflow-hidden">
-                  {s.mediaUrl ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={s.mediaUrl} alt="Sighting Media" className="w-full h-full object-cover" />
-                  ) : (
-                    <div className="flex flex-col items-center justify-center text-muted-foreground/50">
-                      <ImageIcon className="h-8 w-8 mb-2" />
-                      <span className="text-xs font-medium">Field Note (No Media)</span>
-                    </div>
-                  )}
-                  {s.status === 'needs_review' && <Badge className="absolute top-2 right-2 bg-warning text-white border-none shadow-none text-[10px] px-1.5 py-0">Needs Review</Badge>}
-                  {s.status === 'verified' && <Badge className="absolute top-2 right-2 bg-success text-white border-none shadow-none text-[10px] px-1.5 py-0">Verified</Badge>}
-                  {s.status === 'unprocessed' && <Badge className="absolute top-2 right-2 bg-surface text-muted-foreground border-border-subtle text-[10px] px-1.5 py-0">Processing...</Badge>}
-                </div>
-                <div className="p-3">
-                  <div className="flex justify-between items-start mb-1">
-                    <h3 className="font-heading font-medium truncate text-sm" title={title}>{title}</h3>
-                    {s.confidence && <span className="font-mono text-xs text-muted-foreground bg-surface-sunken px-1 rounded ml-2 shrink-0">{s.confidence}</span>}
-                  </div>
-                  <div className="font-mono text-[10px] text-muted-foreground flex justify-between items-center mt-2">
-                    <span>{new Date(s.created_at).toLocaleString()}</span>
-                  </div>
-                </div>
+            {/* Folder tree */}
+            {loading ? (
+              <div className="space-y-1 px-2 pt-1">
+                {[1,2,3].map(i => <div key={i} className="h-7 bg-surface-sunken rounded-md animate-pulse" />)}
               </div>
-            )})}
-            {!loading && sightings.length === 0 && (
-              <p className="text-muted-foreground col-span-full">No sightings found for the selected filters.</p>
+            ) : (
+              folders.map(folder => (
+                <FolderNode
+                  key={folder.id}
+                  folder={folder}
+                  activeFolder={activeFolder}
+                  expandedFolders={expandedFolders}
+                  onSelect={setActiveFolder}
+                  onToggleExpand={toggleExpand}
+                  onCreateSubfolder={(parentId) => {
+                    setFolderToEdit(null);
+                    setNewFolderName("");
+                    setParentFolderId(parentId);
+                    setIsCreateFolderOpen(true);
+                  }}
+                  onRename={(f) => {
+                    setFolderToEdit(f);
+                    setNewFolderName(f.name);
+                    setParentFolderId(null);
+                    setIsCreateFolderOpen(true);
+                  }}
+                  onDelete={(id, name) => setDeleteFolderDialog({ id, name })}
+                  onDragOver={(e, folderId) => handleDragOver(e, folderId)}
+                  onDrop={(e, folderId) => handleDropToFolder(e, folderId)}
+                  isDragOver={dragOverFolder === folder.id}
+                />
+              ))
             )}
           </div>
         </ScrollArea>
       </div>
 
+      {/* ── Main Content ── */}
+      <div className="flex-1 flex flex-col min-w-0 min-h-0 bg-base">
+        {/* Top Bar */}
+        <div className="h-14 border-b border-border-subtle bg-surface flex items-center gap-3 px-4 shrink-0">
+          {/* Tag filters */}
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar flex-1 min-w-0">
+            <Tag className="h-4 w-4 text-muted-foreground shrink-0" />
+            {tags.map(tag => (
+              <Badge
+                key={tag.id}
+                variant="outline"
+                className={`cursor-pointer shrink-0 transition-colors ${
+                  activeTags.includes(tag.id)
+                    ? 'bg-accent-forest text-white border-accent-forest'
+                    : 'bg-surface-sunken border-border-subtle hover:border-accent-forest/40'
+                }`}
+                onClick={() => toggleTag(tag.id)}
+              >
+                {tag.name}
+              </Badge>
+            ))}
+            {tags.length === 0 && (
+              <span className="text-xs text-muted-foreground">No tags yet</span>
+            )}
+          </div>
+
+          {/* Actions */}
+          <div className="flex items-center gap-2 shrink-0">
+            {isSelectionMode && selectedSightings.length > 0 && (
+              <>
+                {/* Select All */}
+                <Button size="sm" variant="ghost" className="h-8 text-xs" onClick={selectAll}>
+                  {selectedSightings.length === sightings.length ? 'Deselect All' : 'Select All'}
+                </Button>
+                {/* Move */}
+                <DropdownMenu>
+                  <DropdownMenuTrigger className="inline-flex items-center gap-1.5 h-8 px-3 text-xs border border-border-subtle rounded-md bg-surface-sunken hover:bg-surface transition-colors text-foreground">
+                    <Move className="h-3.5 w-3.5" /> Move ({selectedSightings.length})
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-52 max-h-64 overflow-y-auto">
+                    <DropdownMenuLabel>Move to folder</DropdownMenuLabel>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem onClick={() => handleBulkMove(null)}>
+                      <FolderOpen className="h-4 w-4 mr-2 text-accent-amber" /> Root (All Sightings)
+                    </DropdownMenuItem>
+                    {flatFolders.map(f => (
+                      <DropdownMenuItem key={f.id} onClick={() => handleBulkMove(f.id)}>
+                        <Folder className="h-4 w-4 mr-2 text-accent-amber" /> {f.name}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+                {/* Copy */}
+                <DropdownMenu>
+                  <DropdownMenuTrigger className="inline-flex items-center gap-1.5 h-8 px-3 text-xs border border-border-subtle rounded-md bg-surface-sunken hover:bg-surface transition-colors text-foreground">
+                    <Copy className="h-3.5 w-3.5" /> Copy
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-52 max-h-64 overflow-y-auto">
+                    <DropdownMenuLabel>Copy to folder</DropdownMenuLabel>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem onClick={() => handleBulkCopy(null)}>
+                      <FolderOpen className="h-4 w-4 mr-2 text-accent-amber" /> Root
+                    </DropdownMenuItem>
+                    {flatFolders.map(f => (
+                      <DropdownMenuItem key={f.id} onClick={() => handleBulkCopy(f.id)}>
+                        <Folder className="h-4 w-4 mr-2 text-accent-amber" /> {f.name}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+                {/* Delete */}
+                <Button size="sm" variant="destructive" onClick={handleBatchDelete} className="h-8 text-xs">
+                  <Trash className="h-3.5 w-3.5 mr-1" /> Delete ({selectedSightings.length})
+                </Button>
+              </>
+            )}
+
+            <Button
+              size="sm"
+              variant={isSelectionMode ? "default" : "outline"}
+              onClick={() => {
+                setIsSelectionMode(!isSelectionMode);
+                if (isSelectionMode) setSelectedSightings([]);
+              }}
+              className={`h-8 text-xs ${isSelectionMode ? "bg-accent-forest text-white hover:bg-accent-forest/90" : "border-border-subtle"}`}
+            >
+              <CheckSquare className="h-3.5 w-3.5 mr-1" />
+              {isSelectionMode ? <><X className="h-3 w-3 mr-1" />Exit</>  : 'Select'}
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => setIsUploadModalOpen(true)} className="h-8 text-xs border-border-subtle">
+              <UploadCloud className="h-3.5 w-3.5 mr-1" /> Upload
+            </Button>
+            <Button size="sm" onClick={() => setIsModalOpen(true)} className="h-8 text-xs bg-accent-forest text-white hover:opacity-90">
+              <Plus className="h-3.5 w-3.5 mr-1" /> New Note
+            </Button>
+          </div>
+        </div>
+
+        {/* Sighting Grid */}
+        <ScrollArea className="flex-1 min-h-0">
+          <div className="p-5">
+            {loading ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                {Array.from({length: 8}).map((_, i) => (
+                  <div key={i} className="rounded-xl border border-border-subtle overflow-hidden">
+                    <div className="aspect-4/3 bg-surface-sunken animate-pulse" />
+                    <div className="p-3 space-y-2">
+                      <div className="h-3 bg-surface-sunken rounded animate-pulse w-3/4" />
+                      <div className="h-2 bg-surface-sunken rounded animate-pulse w-1/2" />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : sightings.length === 0 ? (
+              <div className="flex flex-col items-center justify-center p-16 mt-8 bg-surface/50 border border-dashed border-border-subtle rounded-2xl">
+                <div className="h-16 w-16 bg-accent-forest/10 text-accent-forest rounded-2xl flex items-center justify-center mb-4">
+                  <ImageIcon className="h-8 w-8" />
+                </div>
+                <h3 className="text-lg font-heading font-semibold mb-2">No sightings found</h3>
+                <p className="text-muted-foreground text-center max-w-sm mb-6 text-sm">
+                  {activeFolder 
+                    ? "This folder is empty. Upload images or drag sightings here."
+                    : "Your project is empty. Upload trail camera images to get started."}
+                </p>
+                <Button onClick={() => setIsUploadModalOpen(true)} className="bg-accent-forest text-white hover:opacity-90">
+                  <UploadCloud className="h-4 w-4 mr-2" /> Upload Images
+                </Button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                {sightings.map(s => {
+                  const metadata = s.metadata || {};
+                  const title = metadata.original_filename || s.id.slice(0, 8);
+                  const cls = metadata.classification;
+                  const isSelected = selectedSightings.includes(s.id);
+                  const needsReview = s.status === 'needs_review';
+
+                  return (
+                    <div
+                      key={s.id}
+                      draggable={!isSelectionMode}
+                      onDragStart={(e) => handleDragStart(e, s.id)}
+                      onClick={() => {
+                        if (isSelectionMode) toggleSelection(s.id);
+                        else setSelectedSighting(s);
+                      }}
+                      className={`border rounded-xl overflow-hidden transition-all cursor-pointer group relative bg-surface
+                        ${isSelected ? 'border-accent-forest ring-2 ring-accent-forest/30 shadow-md' : 'border-border-subtle hover:border-accent-forest/40 hover:shadow-md'}
+                        ${isSelectionMode ? '' : 'hover:-translate-y-0.5'}
+                      `}
+                      style={{ transition: 'transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease' }}
+                    >
+                      {/* Selection checkbox */}
+                      {isSelectionMode && (
+                        <div className="absolute top-2 left-2 z-10">
+                          <Checkbox
+                            checked={isSelected}
+                            onCheckedChange={() => toggleSelection(s.id)}
+                            className=" data-[state=checked]:border-accent-forest data-[state=unchecked]:bg-surface/80 backdrop-blur-sm"
+                          />
+                        </div>
+                      )}
+
+                      {/* Image */}
+                      <div className="aspect-4/3 relative">
+                        <LazyImage projectId={projectId} sighting={s} />
+
+                        {/* Status badges */}
+                        <div className="absolute top-2 right-2 flex flex-col gap-1 items-end">
+                          {s.status === 'needs_review' && (
+                            <Badge className="bg-warning/90 text-white border-none shadow text-[10px] px-1.5 py-0 backdrop-blur-sm">
+                              Needs Review
+                            </Badge>
+                          )}
+                          {s.status === 'auto_tagged' && (
+                            <Badge className="bg-accent-forest/90 text-white border-none shadow text-[10px] px-1.5 py-0 backdrop-blur-sm">
+                              Auto Tagged
+                            </Badge>
+                          )}
+                          {s.status === 'verified' && (
+                            <Badge className="bg-success/90 text-white border-none shadow text-[10px] px-1.5 py-0 backdrop-blur-sm">
+                              Verified
+                            </Badge>
+                          )}
+                          {(s.status === 'unprocessed' || s.status === 'processing') && (
+                            <Badge className="bg-surface/80 text-muted-foreground border-border-subtle text-[10px] px-1.5 py-0 backdrop-blur-sm">
+                              Processing...
+                            </Badge>
+                          )}
+                        </div>
+
+                        {/* Review shortcut on needs_review */}
+                        {needsReview && !isSelectionMode && (
+                          <button
+                            className="absolute bottom-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity bg-warning/90 hover:bg-warning text-white text-[10px] px-2 py-0.5 rounded-full flex items-center gap-1 backdrop-blur-sm"
+                            onClick={(e) => { e.stopPropagation(); router.push('/review'); }}
+                          >
+                            <ExternalLink className="h-3 w-3" /> Review
+                          </button>
+                        )}
+                      </div>
+
+                      {/* Card info */}
+                      <div className="p-3">
+                        <div className="flex items-start justify-between gap-2 mb-1">
+                          <h3 className="font-heading font-medium truncate text-sm flex-1" title={title}>{title}</h3>
+                          {cls?.confidence && (
+                            <span className="font-mono text-[10px] text-muted-foreground bg-surface-sunken px-1.5 py-0.5 rounded shrink-0">
+                              {(cls.confidence * 100).toFixed(0)}%
+                            </span>
+                          )}
+                        </div>
+                        {cls?.species && (
+                          <p className="text-xs text-accent-forest font-medium capitalize mb-1 truncate">{cls.species}</p>
+                        )}
+                        <p className="font-mono text-[10px] text-muted-foreground">
+                          {new Date(s.created_at).toLocaleDateString()}
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </ScrollArea>
+      </div>
+
+      {/* ── New Manual Sighting Dialog ── */}
       <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
         <DialogContent>
-          <DialogHeader>
-            <DialogTitle>New Manual Sighting</DialogTitle>
-          </DialogHeader>
+          <DialogHeader><DialogTitle>New Field Note</DialogTitle></DialogHeader>
           <form onSubmit={handleCreateSighting} className="space-y-4">
             <div className="space-y-2">
-              <Label>Notes / Observation</Label>
-              <Input value={newSightingNotes} onChange={e => setNewSightingNotes(e.target.value)} required />
+              <Label>Observation Notes</Label>
+              <Input value={newSightingNotes} onChange={e => setNewSightingNotes(e.target.value)} placeholder="Describe your observation..." required />
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setIsModalOpen(false)}>Cancel</Button>
-              <Button type="submit" className="bg-accent-forest text-white">Save Sighting</Button>
+              <Button type="submit" className="bg-accent-forest text-white">Save</Button>
             </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
-      
+
+      {/* ── Upload Dialog ── */}
       {projectId && (
-        <UploadDialog 
-          isOpen={isUploadModalOpen} 
-          onClose={() => setIsUploadModalOpen(false)} 
-          projectId={projectId} 
-          folderId={activeFolder || undefined} 
-          onUploadComplete={() => {
-            setIsUploadModalOpen(false);
-            refreshSightings();
-          }} 
+        <UploadDialog
+          isOpen={isUploadModalOpen}
+          onClose={() => setIsUploadModalOpen(false)}
+          projectId={projectId}
+          folderId={activeFolder || undefined}
+          onUploadComplete={() => { setIsUploadModalOpen(false); refreshSightings(); }}
         />
       )}
+
+      {/* ── Sighting Detail Modal ── */}
+      {projectId && selectedSighting && (
+        <SightingDetailModal
+          isOpen={!!selectedSighting}
+          onClose={() => setSelectedSighting(null)}
+          sighting={selectedSighting}
+          projectId={projectId}
+          projectTags={tags}
+          onUpdated={() => { refreshSightings(); setSelectedSighting(null); }}
+          onDelete={() => { refreshSightings(); setSelectedSighting(null); }}
+        />
+      )}
+
+      {/* ── Create / Rename Folder Dialog ── */}
+      <Dialog open={isCreateFolderOpen} onOpenChange={setIsCreateFolderOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{folderToEdit ? 'Rename Folder' : parentFolderId ? 'Create Subfolder' : 'New Folder'}</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={handleCreateFolder}>
+            <div className="space-y-4 py-4">
+              <div className="space-y-2">
+                <Label htmlFor="folderName">Folder Name</Label>
+                <Input
+                  id="folderName"
+                  value={newFolderName}
+                  onChange={(e) => setNewFolderName(e.target.value)}
+                  placeholder="e.g. Camera Trap A"
+                  autoFocus
+                />
+              </div>
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setIsCreateFolderOpen(false)}>Cancel</Button>
+              <Button type="submit" className="bg-accent-forest text-white">{folderToEdit ? 'Save' : 'Create'}</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* ── Delete Folder Caution Dialog ── */}
+      <Dialog open={!!deleteFolderDialog} onOpenChange={(open) => !open && setDeleteFolderDialog(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-error">
+              <AlertTriangle className="h-5 w-5" /> Delete Folder
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <div className="p-4 bg-error/5 border border-error/20 rounded-lg space-y-2">
+              <p className="font-medium text-sm">⚠️ This action is permanent and cannot be undone.</p>
+              <p className="text-sm text-muted-foreground">
+                Deleting <strong className="text-foreground">&quot;{deleteFolderDialog?.name}&quot;</strong> will permanently remove:
+              </p>
+              <ul className="text-sm text-muted-foreground list-disc list-inside space-y-1">
+                <li>The folder and all sub-folders</li>
+                <li>All sightings contained within</li>
+                <li>All associated images from cloud storage (S3)</li>
+              </ul>
+            </div>
+            <p className="text-sm text-muted-foreground">
+              Images that have been deleted from S3 <strong>cannot be recovered</strong>. Make sure you have a backup if needed.
+            </p>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setDeleteFolderDialog(null)} disabled={isDeletingFolder}>
+              Cancel
+            </Button>
+            <Button variant="destructive" onClick={handleDeleteFolderConfirm} disabled={isDeletingFolder}>
+              {isDeletingFolder ? 'Deleting...' : 'Delete Everything'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

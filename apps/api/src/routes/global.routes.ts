@@ -1,9 +1,13 @@
 import { Router } from 'express';
 import { getSpecies } from '../controllers/species.controller';
+import { createProject } from '../controllers/projects.controller';
 import { authMiddleware, AuthenticatedRequest } from '../middleware/auth.middleware';
 import { supabase } from '../db/supabase';
 
 const router = Router();
+
+// Projects
+router.post('/projects', authMiddleware, createProject);
 
 // Get all projects the user is a member of
 router.get('/projects', authMiddleware, async (req: AuthenticatedRequest, res) => {

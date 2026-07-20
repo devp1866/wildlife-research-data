@@ -1,190 +1,329 @@
 'use client';
 
-/**
- * /review — Needs Review queue
- *
- * Functional-only page (Phase 4). No styling pass — visual polish is
- * deferred to the parallel UI/UX track per Phase 4 coordination note.
- *
- * Shows sightings with status='needs_review', lets the researcher
- * confirm the AI guess (→ status='verified') or correct it.
- */
-
-import { useEffect, useState } from 'react';
-import { fetchNeedsReview, verifySighting, fetchProjects } from '@/lib/api';
+import { useEffect, useState, useRef } from 'react';
+import { fetchNeedsReview, verifySighting } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
+import { useProject } from '@/contexts/ProjectContext';
+import { CheckCircle2, XCircle, AlertTriangle, Image as ImageIcon, BarChart2 } from 'lucide-react';
 
 interface Sighting {
   id: string;
   created_at: string;
   mediaUrl?: string;
+  s3_object_key?: string;
   metadata?: {
     classification?: {
       species?: string;
       confidence?: number;
       top5?: Array<{ label: string; confidence: number }>;
     };
-    detection?: {
-      max_confidence?: number;
-    };
+    detection?: { max_confidence?: number };
     original_filename?: string;
   };
 }
 
+// Lazy-loading review card component
+function ReviewCard({ 
+  sighting, 
+  onConfirm, 
+  onCorrect, 
+  processing 
+}: { 
+  sighting: Sighting; 
+  onConfirm: () => void; 
+  onCorrect: (species: string) => void;
+  processing: boolean;
+}) {
+  const [correction, setCorrection] = useState('');
+  const [imgLoaded, setImgLoaded] = useState(false);
+  const [showTop5, setShowTop5] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  const cls = sighting.metadata?.classification;
+  const filename = sighting.metadata?.original_filename || sighting.id.slice(0, 12);
+  const aiSpecies = cls?.species || 'Unknown';
+  const confidence = cls?.confidence != null ? (cls.confidence * 100).toFixed(1) : '—';
+  const top5 = cls?.top5 || [];
+  const confidenceNum = cls?.confidence ? cls.confidence * 100 : 0;
+
+  const confidenceColor = confidenceNum >= 60 
+    ? 'text-success' 
+    : confidenceNum >= 30 ? 'text-warning' : 'text-error';
+
+  return (
+    <div 
+      ref={ref}
+      className="bg-surface border border-border-subtle rounded-xl overflow-hidden transition-all hover:border-border-subtle/60 hover:shadow-md"
+    >
+      <div className="flex flex-col md:flex-row">
+        {/* Image */}
+        <div className="w-full md:w-72 shrink-0 aspect-video md:aspect-auto md:h-auto bg-[#0d0d0d] relative overflow-hidden">
+          {sighting.mediaUrl ? (
+            <>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={sighting.mediaUrl}
+                alt={filename}
+                loading="lazy"
+                onLoad={() => setImgLoaded(true)}
+                className={`w-full h-full object-cover transition-opacity duration-300 ${imgLoaded ? 'opacity-100' : 'opacity-0'}`}
+              />
+              {!imgLoaded && (
+                <div className="absolute inset-0 bg-surface-sunken animate-pulse" />
+              )}
+            </>
+          ) : (
+            <div className="w-full h-full flex items-center justify-center text-white/20">
+              <ImageIcon className="h-10 w-10" />
+            </div>
+          )}
+          <div className="absolute bottom-0 left-0 right-0 bg-lineaar-to-t from-black/60 to-transparent p-3">
+            <p className="text-white/90 text-xs font-medium truncate">{filename}</p>
+            <p className="text-white/50 text-[10px]">{new Date(sighting.created_at).toLocaleString()}</p>
+          </div>
+        </div>
+
+        {/* Details */}
+        <div className="flex-1 p-5 flex flex-col gap-4 min-w-0">
+          {/* AI Prediction */}
+          <div>
+            <div className="flex items-center gap-2 mb-3">
+              <BarChart2 className="h-4 w-4 text-muted-foreground" />
+              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">AI Classification</span>
+            </div>
+
+            <div className="flex items-center gap-3 mb-3">
+              <span className="text-xl font-heading font-bold capitalize">{aiSpecies}</span>
+              <span className={`text-sm font-mono font-medium ${confidenceColor}`}>{confidence}%</span>
+            </div>
+
+            {/* Confidence bar */}
+            <div className="w-full bg-surface-sunken rounded-full h-1.5 mb-3">
+              <div 
+                className={`h-1.5 rounded-full transition-all ${
+                  confidenceNum >= 60 ? 'bg-success' : confidenceNum >= 30 ? 'bg-warning' : 'bg-error'
+                }`}
+                style={{ width: `${confidenceNum}%` }}
+              />
+            </div>
+
+            {/* Top 5 */}
+            {top5.length > 1 && (
+              <div>
+                <button
+                  className="text-xs text-muted-foreground hover:text-foreground transition-colors"
+                  onClick={() => setShowTop5(!showTop5)}
+                >
+                  {showTop5 ? '▾' : '▸'} {top5.length} AI guesses
+                </button>
+                {showTop5 && (
+                  <div className="mt-2 space-y-1.5">
+                    {top5.map((item, i) => (
+                      <div key={i} className="flex items-center gap-2">
+                        <span className="text-[10px] text-muted-foreground w-4 font-mono">{i + 1}.</span>
+                        <span className="text-xs capitalize flex-1">{item.label}</span>
+                        <span className="text-[10px] font-mono text-muted-foreground">
+                          {(item.confidence * 100).toFixed(1)}%
+                        </span>
+                        <div className="w-16 bg-surface-sunken rounded-full h-1">
+                          <div className="h-1 bg-border-subtle rounded-full" style={{ width: `${item.confidence * 100}%` }} />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Actions */}
+          <div className="space-y-3 mt-auto">
+            {/* Confirm AI guess */}
+            <Button
+              className="w-full bg-accent-forest text-white hover:opacity-90 h-9"
+              onClick={onConfirm}
+              disabled={processing}
+            >
+              <CheckCircle2 className="h-4 w-4 mr-2" />
+              Confirm: <span className="capitalize ml-1">{aiSpecies}</span>
+            </Button>
+
+            {/* Correct with different species */}
+            <div className="flex gap-2">
+              <Input
+                placeholder="Enter correct species..."
+                value={correction}
+                onChange={e => setCorrection(e.target.value)}
+                onKeyDown={e => { if (e.key === 'Enter' && correction.trim()) onCorrect(correction.trim()); }}
+                className="flex-1 h-9 text-sm"
+                disabled={processing}
+              />
+              <Button
+                variant="outline"
+                className="h-9 shrink-0 border-border-subtle"
+                onClick={() => { if (correction.trim()) onCorrect(correction.trim()); }}
+                disabled={processing || !correction.trim()}
+              >
+                <XCircle className="h-4 w-4 mr-1.5 text-muted-foreground" />
+                Correct
+              </Button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function ReviewPage() {
+  const { activeProjectId: projectId, projects, activeProject } = useProject();
+  
   const [sightings, setSightings] = useState<Sighting[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [projectId, setProjectId] = useState<string | null>(null);
-  const [corrections, setCorrections] = useState<Record<string, string>>({});
   const [processing, setProcessing] = useState<Record<string, boolean>>({});
 
-  // Load the first project (same as Explorer — no project switcher in MVP)
   useEffect(() => {
-    fetchProjects()
-      .then((res) => {
-        const pid = Array.isArray(res) && res.length > 0 ? res[0].id : null;
-        setProjectId(pid);
-      })
-      .catch(() => setError('Could not load projects.'));
-  }, []);
-
-  useEffect(() => {
-    if (!projectId) return;
+    if (!projectId) { setLoading(false); return; }
     setLoading(true);
+    setError(null);
     fetchNeedsReview(projectId)
       .then((res) => setSightings(res.data || []))
-      .catch(() => setError('Failed to load needs-review sightings.'))
+      .catch(() => setError('Failed to load review queue.'))
       .finally(() => setLoading(false));
   }, [projectId]);
 
   const handleConfirm = async (sighting: Sighting) => {
     if (!projectId) return;
-    setProcessing((p) => ({ ...p, [sighting.id]: true }));
+    setProcessing(p => ({ ...p, [sighting.id]: true }));
     try {
       await verifySighting(projectId, sighting.id);
-      setSightings((prev) => prev.filter((s) => s.id !== sighting.id));
+      setSightings(prev => prev.filter(s => s.id !== sighting.id));
     } catch {
       alert('Failed to confirm sighting.');
     } finally {
-      setProcessing((p) => ({ ...p, [sighting.id]: false }));
+      setProcessing(p => ({ ...p, [sighting.id]: false }));
     }
   };
 
-  const handleCorrect = async (sighting: Sighting) => {
+  const handleCorrect = async (sighting: Sighting, corrected: string) => {
     if (!projectId) return;
-    const corrected = corrections[sighting.id]?.trim();
-    if (!corrected) {
-      alert('Please enter a species name to correct.');
-      return;
-    }
-    setProcessing((p) => ({ ...p, [sighting.id]: true }));
+    setProcessing(p => ({ ...p, [sighting.id]: true }));
     try {
       await verifySighting(projectId, sighting.id, corrected);
-      setSightings((prev) => prev.filter((s) => s.id !== sighting.id));
+      setSightings(prev => prev.filter(s => s.id !== sighting.id));
     } catch {
       alert('Failed to correct sighting.');
     } finally {
-      setProcessing((p) => ({ ...p, [sighting.id]: false }));
+      setProcessing(p => ({ ...p, [sighting.id]: false }));
     }
   };
 
-  if (loading) return <div className="p-8 text-muted-foreground">Loading needs-review queue…</div>;
-  if (error) return <div className="p-8 text-warning">{error}</div>;
-
   return (
-    <div className="p-8 bg-base h-full overflow-y-auto">
-      <h1 className="font-heading text-2xl font-bold mb-2">Needs Review</h1>
-      <p className="text-muted-foreground text-sm mb-6">
-        {sightings.length} sighting{sightings.length !== 1 ? 's' : ''} awaiting human verification.
-        Confirm the AI species guess or enter the correct species.
-      </p>
-
-      {sightings.length === 0 && (
-        <p className="text-muted-foreground">No sightings need review right now.</p>
-      )}
-
-      <div className="space-y-4">
-        {sightings.map((s) => {
-          const cls = s.metadata?.classification;
-          const filename = s.metadata?.original_filename || 'Unknown file';
-          const aiSpecies = cls?.species || 'Unknown';
-          const confidence = cls?.confidence != null ? (cls.confidence * 100).toFixed(1) : '—';
-
-          return (
-            <div
-              key={s.id}
-              className="border border-border-subtle bg-surface rounded-md p-4 flex gap-4 items-start"
-            >
-              {/* Thumbnail */}
-              <div className="w-40 h-28 shrink-0 bg-surface-sunken rounded overflow-hidden flex items-center justify-center">
-                {s.mediaUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={s.mediaUrl} alt={filename} className="w-full h-full object-cover" />
-                ) : (
-                  <span className="text-xs text-muted-foreground">No image</span>
-                )}
-              </div>
-
-              {/* Details */}
-              <div className="flex-1 min-w-0">
-                <p className="font-medium truncate text-sm mb-1" title={filename}>{filename}</p>
-                <p className="text-xs text-muted-foreground mb-2">
-                  Uploaded {new Date(s.created_at).toLocaleString()}
+    <div className="min-h-screen bg-base text-foreground">
+      {/* Header */}
+      <div className="border-b border-border-subtle bg-surface sticky top-0 z-10">
+        <div className="max-w-5xl mx-auto px-6 py-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <h1 className="font-heading text-xl font-bold flex items-center gap-2">
+                <AlertTriangle className="h-5 w-5 text-warning" />
+                Needs Review
+              </h1>
+              {activeProject && (
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Project: <span className="font-medium text-foreground">{activeProject.name}</span>
                 </p>
+              )}
+            </div>
+            {!loading && (
+              <Badge 
+                className={`text-sm px-3 py-1 ${
+                  sightings.length > 0 
+                    ? 'bg-warning/15 text-warning border-warning/30' 
+                    : 'bg-success/15 text-success border-success/30'
+                }`}
+                variant="outline"
+              >
+                {sightings.length} {sightings.length === 1 ? 'sighting' : 'sightings'} pending
+              </Badge>
+            )}
+          </div>
+        </div>
+      </div>
 
-                <div className="flex items-center gap-2 mb-3">
-                  <span className="text-xs text-muted-foreground">AI guess:</span>
-                  <Badge variant="outline" className="text-xs font-mono">{aiSpecies}</Badge>
-                  <span className="text-xs text-muted-foreground">({confidence}% confidence)</span>
-                </div>
+      <div className="max-w-5xl mx-auto px-6 py-8">
+        {/* No project selected */}
+        {!projectId && !loading && (
+          <div className="flex flex-col items-center justify-center p-16 bg-surface/50 border border-dashed border-border-subtle rounded-2xl text-center">
+            <AlertTriangle className="h-12 w-12 text-muted-foreground/30 mb-4" />
+            <h3 className="text-lg font-heading font-semibold mb-2">No Project Selected</h3>
+            <p className="text-sm text-muted-foreground max-w-sm">
+              Select a project from the sidebar to see its review queue.
+            </p>
+          </div>
+        )}
 
-                {/* Top-5 (for transparency) */}
-                {cls?.top5 && cls.top5.length > 1 && (
-                  <details className="mb-3">
-                    <summary className="text-xs text-muted-foreground cursor-pointer">Top-5 guesses</summary>
-                    <ul className="text-xs mt-1 space-y-0.5 ml-2">
-                      {cls.top5.map((item, i) => (
-                        <li key={i} className="font-mono text-muted-foreground">
-                          {i + 1}. {item.label} — {(item.confidence * 100).toFixed(1)}%
-                        </li>
-                      ))}
-                    </ul>
-                  </details>
-                )}
-
-                {/* Actions */}
-                <div className="flex gap-2 items-center flex-wrap">
-                  <Button
-                    size="sm"
-                    className="bg-accent-forest text-white"
-                    onClick={() => handleConfirm(s)}
-                    disabled={processing[s.id]}
-                  >
-                    ✓ Confirm: {aiSpecies}
-                  </Button>
-
-                  <Input
-                    placeholder="Correct species…"
-                    value={corrections[s.id] || ''}
-                    onChange={(e) => setCorrections((c) => ({ ...c, [s.id]: e.target.value }))}
-                    className="w-40 h-8 text-xs"
-                  />
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => handleCorrect(s)}
-                    disabled={processing[s.id] || !corrections[s.id]?.trim()}
-                  >
-                    Correct &amp; Verify
-                  </Button>
+        {/* Loading */}
+        {loading && (
+          <div className="space-y-4">
+            {[1, 2, 3].map(i => (
+              <div key={i} className="bg-surface border border-border-subtle rounded-xl overflow-hidden animate-pulse">
+                <div className="flex flex-col md:flex-row">
+                  <div className="w-full md:w-72 h-48 bg-surface-sunken" />
+                  <div className="flex-1 p-5 space-y-4">
+                    <div className="h-4 bg-surface-sunken rounded w-1/2" />
+                    <div className="h-8 bg-surface-sunken rounded w-3/4" />
+                    <div className="h-2 bg-surface-sunken rounded w-full" />
+                    <div className="h-9 bg-surface-sunken rounded" />
+                    <div className="h-9 bg-surface-sunken rounded" />
+                  </div>
                 </div>
               </div>
+            ))}
+          </div>
+        )}
+
+        {/* Error */}
+        {error && !loading && (
+          <div className="p-4 bg-error/10 border border-error/30 rounded-xl text-error text-sm">
+            {error}
+          </div>
+        )}
+
+        {/* Empty state */}
+        {!loading && !error && projectId && sightings.length === 0 && (
+          <div className="flex flex-col items-center justify-center p-16 bg-surface/50 border border-dashed border-border-subtle rounded-2xl text-center">
+            <div className="h-16 w-16 bg-success/10 text-success rounded-2xl flex items-center justify-center mb-4">
+              <CheckCircle2 className="h-8 w-8" />
             </div>
-          );
-        })}
+            <h3 className="text-lg font-heading font-semibold mb-2">All caught up!</h3>
+            <p className="text-sm text-muted-foreground max-w-sm">
+              No sightings are waiting for review in <strong>{activeProject?.name}</strong>. 
+              New images will appear here after AI processing when confidence is below threshold.
+            </p>
+          </div>
+        )}
+
+        {/* Review cards */}
+        {!loading && !error && sightings.length > 0 && (
+          <div className="space-y-4">
+            <p className="text-xs text-muted-foreground">
+              Review AI classifications below. Confirm if correct, or enter the right species name and click Correct.
+            </p>
+            {sightings.map(s => (
+              <ReviewCard
+                key={s.id}
+                sighting={s}
+                processing={!!processing[s.id]}
+                onConfirm={() => handleConfirm(s)}
+                onCorrect={(corrected) => handleCorrect(s, corrected)}
+              />
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

@@ -33,9 +33,14 @@ router.get('/sightings', sightingsController.getSightings);
 router.get('/sightings/needs-review', sightingsController.getNeedsReviewSightings);
 router.post('/sightings', requireProjectRole(['admin', 'project_lead', 'researcher']), sightingsController.createManualSighting);
 router.post('/sightings/upload', requireProjectRole(['admin', 'project_lead', 'researcher']), upload.single('file'), sightingsController.uploadMedia);
+router.post('/sightings/bulk-move', requireProjectRole(['admin', 'project_lead', 'researcher']), sightingsController.bulkMoveSightings);
+router.get('/sightings/:sightingId/media-url', sightingsController.getMediaUrl);
 router.post('/sightings/:sightingId/verify', requireProjectRole(['admin', 'project_lead', 'researcher']), sightingsController.verifySighting);
 router.post('/sightings/:sightingId/tags', requireProjectRole(['admin', 'project_lead', 'researcher']), sightingsController.assignTag);
 router.delete('/sightings/:sightingId/tags/:tagId', requireProjectRole(['admin', 'project_lead', 'researcher']), sightingsController.removeTag);
+router.post('/sightings/:sightingId/copy', requireProjectRole(['admin', 'project_lead', 'researcher']), sightingsController.copySighting);
+router.patch('/sightings/:sightingId', requireProjectRole(['admin', 'project_lead', 'researcher']), sightingsController.updateSighting);
+router.delete('/sightings/:sightingId', requireProjectRole(['admin', 'project_lead', 'researcher']), sightingsController.deleteSighting);
 
 // Cameras
 router.get('/cameras', camerasController.getCameras);

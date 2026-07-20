@@ -1,7 +1,7 @@
 import { Response, NextFunction } from 'express';
 import { supabase } from '../db/supabase';
 import { AuthenticatedRequest } from '../middleware/auth.middleware';
-import { uploadObject, getPresignedDownloadUrl } from '../services/storage.service';
+import { uploadObject, getPresignedDownloadUrl, deleteFile } from '../services/storage.service';
 import { detectQueue } from '../services/queue.service';
 import crypto from 'crypto';
 import path from 'path';
@@ -30,7 +30,18 @@ export const getSightings = async (req: AuthenticatedRequest, res: Response, nex
 
     if (tags) {
       const tagIds = (tags as string).split(',');
-      query = query.in('sighting_tags.tag_id', tagIds);
+      const { data: sightingTagsData } = await supabase
+        .from('sighting_tags')
+        .select('sighting_id')
+        .in('tag_id', tagIds);
+      
+      const ids = sightingTagsData?.map(st => st.sighting_id) || [];
+      if (ids.length > 0) {
+        query = query.in('id', ids);
+      } else {
+        // No sightings match these tags
+        query = query.eq('id', '00000000-0000-0000-0000-000000000000');
+      }
     }
 
     if (sort === 'date_asc') {
@@ -225,7 +236,7 @@ export const verifySighting = async (req: AuthenticatedRequest, res: Response, n
       verified_at: new Date().toISOString(),
     };
 
-    // If the user is correcting the species, persist the correction in metadata
+    // If the user is correcting the species, persist the correction in metadata and map to species_id
     if (corrected_species) {
       const { data: current } = await supabase
         .from('sightings')
@@ -238,6 +249,33 @@ export const verifySighting = async (req: AuthenticatedRequest, res: Response, n
         ...existingMeta,
         verified_species: corrected_species,
       };
+
+      // Map to DB species record
+      try {
+        const { data: existingSpecies } = await supabase
+          .from('species')
+          .select('id')
+          .ilike('common_name', corrected_species)
+          .maybeSingle();
+
+        if (existingSpecies) {
+          updatePayload.species_id = existingSpecies.id;
+        } else {
+          const { data: newSpecies } = await supabase
+            .from('species')
+            .insert({
+              common_name: corrected_species,
+              scientific_name: 'Unknown (Manual correction)',
+            })
+            .select('id')
+            .single();
+          if (newSpecies) {
+            updatePayload.species_id = newSpecies.id;
+          }
+        }
+      } catch (err) {
+        console.error(`[Verify] Failed to map corrected species to DB:`, err);
+      }
     }
 
     const { data, error } = await supabase
@@ -287,3 +325,149 @@ export const getNeedsReviewSightings = async (req: AuthenticatedRequest, res: Re
   }
 };
 
+export const updateSighting = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  try {
+    const { sightingId } = req.params;
+    const { notes, folder_id } = req.body;
+
+    const { data, error } = await supabase
+      .from('sightings')
+      .update({ notes, folder_id: folder_id || null })
+      .eq('id', sightingId)
+      .select()
+      .single();
+
+    if (error) throw error;
+    res.json({ data });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const deleteSighting = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  try {
+    const { sightingId } = req.params;
+
+    // 1. Fetch sighting to get S3 key
+    const { data: sighting, error: fetchError } = await supabase
+      .from('sightings')
+      .select('s3_object_key')
+      .eq('id', sightingId)
+      .single();
+
+    if (fetchError) throw fetchError;
+
+    // 2. Delete from S3 if key exists
+    if (sighting?.s3_object_key) {
+      try {
+        await deleteFile(sighting.s3_object_key);
+      } catch (err) {
+        console.error(`Failed to delete S3 object ${sighting.s3_object_key}:`, err);
+        // We log the error but still proceed to delete the DB record
+      }
+    }
+
+    // 3. Delete from database
+    const { error } = await supabase
+      .from('sightings')
+      .delete()
+      .eq('id', sightingId);
+
+    if (error) throw error;
+    res.status(204).send();
+  } catch (error) {
+    next(error);
+  }
+};
+
+// On-demand presigned URL — generated per image as needed by frontend
+// AWS presigned URLs are production-grade: HMAC-SHA256 signed, time-limited (1hr)
+export const getMediaUrl = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  try {
+    const { sightingId } = req.params;
+    const { projectId } = req.params;
+
+    // Verify sighting belongs to this project (security check)
+    const { data: sighting, error } = await supabase
+      .from('sightings')
+      .select('s3_object_key')
+      .eq('id', sightingId)
+      .eq('project_id', projectId)
+      .single();
+
+    if (error || !sighting) {
+      return res.status(404).json({ error: { message: 'Sighting not found' } });
+    }
+
+    if (!sighting.s3_object_key) {
+      return res.status(404).json({ error: { message: 'No media attached to this sighting' } });
+    }
+
+    const url = await getPresignedDownloadUrl(sighting.s3_object_key);
+    // Cache-control: presigned URLs are valid 1hr, tell browser to cache for 50min
+    res.setHeader('Cache-Control', 'private, max-age=3000');
+    res.json({ url });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// Bulk move selected sightings to a different folder
+export const bulkMoveSightings = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  try {
+    const { projectId } = req.params;
+    const { sighting_ids, folder_id } = req.body;
+
+    if (!sighting_ids || !Array.isArray(sighting_ids) || sighting_ids.length === 0) {
+      return res.status(400).json({ error: { message: 'sighting_ids array is required' } });
+    }
+
+    const { error } = await supabase
+      .from('sightings')
+      .update({ folder_id: folder_id || null })
+      .in('id', sighting_ids)
+      .eq('project_id', projectId); // security scope
+
+    if (error) throw error;
+    res.json({ success: true, moved: sighting_ids.length });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// Copy a sighting (new DB record pointing to same S3 key — no storage duplication)
+export const copySighting = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  try {
+    const { projectId, sightingId } = req.params;
+    const { folder_id } = req.body;
+
+    const { data: source, error: fetchError } = await supabase
+      .from('sightings')
+      .select('*')
+      .eq('id', sightingId)
+      .eq('project_id', projectId)
+      .single();
+
+    if (fetchError || !source) {
+      return res.status(404).json({ error: { message: 'Source sighting not found' } });
+    }
+
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const { id, created_at, updated_at, timestamp, ...rest } = source;
+    const { data: copy, error: copyError } = await supabase
+      .from('sightings')
+      .insert({
+        ...rest,
+        folder_id: folder_id || source.folder_id,
+        notes: source.notes ? `[Copy] ${source.notes}` : '[Copy]',
+        status: 'unprocessed', // reset status for the copy
+      })
+      .select()
+      .single();
+
+    if (copyError) throw copyError;
+    res.status(201).json({ data: copy });
+  } catch (error) {
+    next(error);
+  }
+};

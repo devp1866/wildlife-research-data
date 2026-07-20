@@ -79,3 +79,13 @@ export const getObjectBuffer = async (key: string): Promise<Buffer> => {
   return Buffer.concat(chunks);
 };
 
+export const deleteFile = async (key: string): Promise<void> => {
+  if (!BUCKET_NAME) throw new Error('AWS_S3_BUCKET_NAME is not set');
+
+  const command = new DeleteObjectCommand({
+    Bucket: BUCKET_NAME,
+    Key: key,
+  });
+
+  await s3Client.send(command);
+};
