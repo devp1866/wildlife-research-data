@@ -18,8 +18,19 @@ const fontMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Wildlife Research Data Management",
-  description: "Platform for managing wildlife research data",
+  title: {
+    default: "Wildlife Research Data Platform",
+    template: "%s | Wildlife Research Data Platform",
+  },
+  description: "Centralized workspace for ingest, folder organization, and review of camera-trap datasets.",
+  keywords: ["wildlife research", "camera trap", "biodiversity database", "megadetector", "species classification"],
+  authors: [{ name: "Devkumar" }],
+  openGraph: {
+    title: "Wildlife Research Data Platform",
+    description: "Centralized field instrumentation workspace for managing camera trap images, folders, and classification review.",
+    type: "website",
+    locale: "en_IN",
+  },
 };
 
 export default function RootLayout({
