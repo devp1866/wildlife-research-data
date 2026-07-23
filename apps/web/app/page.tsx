@@ -2,6 +2,8 @@ import Link from "next/link";
 import { ArrowRight, Camera, Brain, Map as MapIcon, Database } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
+import { AuthNavigation } from "@/components/auth-navigation";
+
 export default function Home() {
   return (
     <div className="flex flex-col min-h-screen bg-base selection:bg-accent-forest/20">
@@ -14,14 +16,7 @@ export default function Home() {
             </div>
             <span className="font-heading font-semibold text-lg tracking-tight">WildlifeData</span>
           </div>
-          <nav className="flex items-center gap-4">
-            <Link href="/login">
-              <Button variant="ghost" className="text-muted-foreground hover:text-foreground">Log in</Button>
-            </Link>
-            <Link href="/register">
-              <Button className="bg-accent-forest text-white hover:bg-accent-forest/90">Get Started</Button>
-            </Link>
-          </nav>
+          <AuthNavigation />
         </div>
       </header>
 
@@ -86,11 +81,62 @@ export default function Home() {
             </div>
           </div>
         </section>
+        {/* Bottom CTA */}
+        <section className="py-24 bg-base">
+          <div className="container mx-auto px-6 text-center max-w-3xl">
+            <h2 className="text-4xl font-heading font-bold mb-6 tracking-tight">Ready to streamline your research?</h2>
+            <p className="text-xl text-muted-foreground mb-10">
+              Join wildlife researchers worldwide using AI to process camera trap data faster than ever before.
+            </p>
+            <Link href="/register">
+              <Button size="lg" className="h-14 px-10 bg-foreground hover:bg-foreground/90 text-base rounded-full shadow-lg hover:shadow-xl transition-all">
+                Create Free Account
+              </Button>
+            </Link>
+          </div>
+        </section>
       </main>
 
-      <footer className="border-t border-border-subtle bg-surface py-12">
-        <div className="container mx-auto px-6 text-center text-muted-foreground text-sm">
-          <p>© {new Date().getFullYear()} Wildlife Research Platform. Open Source Research Tools.</p>
+      <footer className="border-t border-border-subtle bg-surface pt-16 pb-8">
+        <div className="container mx-auto px-6">
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-12 mb-12">
+            <div className="md:col-span-2">
+              <div className="flex items-center gap-2 mb-4">
+                <div className="h-8 w-8 bg-accent-forest rounded-md flex items-center justify-center text-white font-heading font-bold text-sm">
+                  W
+                </div>
+                <span className="font-heading font-semibold text-lg tracking-tight">WildlifeData</span>
+              </div>
+              <p className="text-sm text-muted-foreground max-w-sm leading-relaxed">
+                Open-source camera trap data management platform powered by advanced computer vision to accelerate ecological research.
+              </p>
+            </div>
+            
+            <div>
+              <h4 className="font-semibold mb-4 text-sm tracking-wider uppercase">Platform</h4>
+              <ul className="space-y-3 text-sm text-muted-foreground">
+                <li><Link href="#features" className="hover:text-accent-forest transition-colors">Features</Link></li>
+                <li><Link href="/about-us" className="hover:text-accent-forest transition-colors">About Us</Link></li>
+                <li><Link href="/support" className="hover:text-accent-forest transition-colors">Support & FAQ</Link></li>
+              </ul>
+            </div>
+            
+            <div>
+              <h4 className="font-semibold mb-4 text-sm tracking-wider uppercase">Legal</h4>
+              <ul className="space-y-3 text-sm text-muted-foreground">
+                <li><Link href="/privacy" className="hover:text-accent-forest transition-colors">Privacy Policy</Link></li>
+                <li><Link href="/terms" className="hover:text-accent-forest transition-colors">Terms of Service</Link></li>
+              </ul>
+            </div>
+          </div>
+          
+          <div className="pt-8 border-t border-border-subtle flex flex-col md:flex-row items-center justify-between gap-4 text-sm text-muted-foreground">
+            <p>© {new Date().getFullYear()} Wildlife Research Platform. Open Source Research Tools.</p>
+            <div className="flex gap-4">
+              <Link href="https://github.com" target="_blank" rel="noreferrer" className="hover:text-foreground transition-colors">GitHub</Link>
+              <Link href="https://twitter.com" target="_blank" rel="noreferrer" className="hover:text-foreground transition-colors">Twitter</Link>
+            </div>
+          </div>
         </div>
       </footer>
     </div>

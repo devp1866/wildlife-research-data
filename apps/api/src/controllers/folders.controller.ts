@@ -28,6 +28,36 @@ export const getFolders = async (req: AuthenticatedRequest, res: Response, next:
   }
 };
 
+export const getFolderCounts = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  try {
+    const { projectId } = req.params;
+    
+    // Fetch only folder_id and status to calculate counts efficiently
+    const { data, error } = await supabase
+      .from('sightings')
+      .select('folder_id, status')
+      .eq('project_id', projectId);
+      
+    if (error) throw error;
+
+    const counts: Record<string, { total: number, needs_review: number, verified: number }> = {};
+    
+    data?.forEach(s => {
+      const fId = s.folder_id || 'root';
+      if (!counts[fId]) {
+        counts[fId] = { total: 0, needs_review: 0, verified: 0 };
+      }
+      counts[fId].total++;
+      if (s.status === 'needs_review') counts[fId].needs_review++;
+      if (s.status === 'verified') counts[fId].verified++;
+    });
+
+    res.json({ data: counts });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const createFolder = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
     const { projectId } = req.params;

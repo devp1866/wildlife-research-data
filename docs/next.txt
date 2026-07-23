@@ -1,9 +1,0 @@
-There are simple changes need to make.
-1) Tags are not assigned to image, please fix that.
-2) Is there any how we can reduce the scrolling gitter when i upload more images at once. they processed simultaneously and when i scroll in explore page, it lags and gitters sometime. 
-3) after all the jobs completed and classified, it must be refreshed like i am waiting for long time to complete and when i check in terminal then it completed long ago. but the screen shows processing all the images.
-4) for some images, ml pipeline failed, please check that, also in terminal of ml.
-5) Scrolling gitter is too much when all images are processed.
-6) When I reload the app, it change the project directory to default. solve that.
-
-7) And the main problem, what if someone upload same images in different folders. How to deal with it. 

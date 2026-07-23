@@ -16,8 +16,16 @@ const router = Router({ mergeParams: true });
 // Ensure all these routes require at least 'viewer' role on the project
 router.use(requireProjectRole(['admin', 'project_lead', 'researcher', 'viewer']));
 
+import * as projectsController from '../controllers/projects.controller';
+import * as analyticsController from '../controllers/analytics.controller';
+
+router.put('/', requireProjectRole(['admin', 'project_lead']), projectsController.updateProject);
+router.delete('/', requireProjectRole(['admin']), projectsController.deleteProject);
+router.get('/analytics', analyticsController.getProjectAnalytics);
+
 // Folders
 router.get('/folders', foldersController.getFolders);
+router.get('/folders/counts', foldersController.getFolderCounts);
 router.post('/folders', requireProjectRole(['admin', 'project_lead', 'researcher']), foldersController.createFolder);
 router.put('/folders/:folderId', requireProjectRole(['admin', 'project_lead', 'researcher']), foldersController.updateFolder);
 router.delete('/folders/:folderId', requireProjectRole(['admin', 'project_lead', 'researcher']), foldersController.deleteFolder);

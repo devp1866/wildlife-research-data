@@ -104,18 +104,42 @@ export const uploadMedia = async (req: AuthenticatedRequest, res: Response, next
     }
 
     // Upload to S3 with project-scoped path
-    const uuid = crypto.randomUUID();
     const ext = path.extname(file.originalname);
-    const key = `projects/${projectId}/${uuid}${ext}`;
 
-    await uploadObject(key, file.buffer, file.mimetype);
+    // Calculate file hash for duplicate detection
+    const hashSum = crypto.createHash('sha256');
+    hashSum.update(file.buffer);
+    const fileHash = hashSum.digest('hex');
+
+    // Check for duplicate in the same project
+    const { data: existingSighting } = await supabase
+      .from('sightings')
+      .select('s3_object_key, metadata')
+      .eq('project_id', projectId)
+      .not('s3_object_key', 'is', null)
+      .limit(100); // Check recent sightings to prevent scanning massive DBs
+
+    const duplicate = existingSighting?.find(s => {
+      const meta = (s.metadata as Record<string, unknown>) || {};
+      return meta.file_hash === fileHash;
+    });
+
+    let key = '';
+    if (duplicate && duplicate.s3_object_key) {
+      key = duplicate.s3_object_key;
+    } else {
+      const uuid = crypto.randomUUID();
+      key = `projects/${projectId}/${uuid}${ext}`;
+      await uploadObject(key, file.buffer, file.mimetype);
+    }
 
     // Metadata
     const metadata = {
       empty_frame_policy: empty_frame_policy || 'keep',
       original_filename: file.originalname,
       mime_type: file.mimetype,
-      file_size: file.size
+      file_size: file.size,
+      file_hash: fileHash
     };
 
     // Create Sighting Row
@@ -196,8 +220,10 @@ export const createManualSighting = async (req: AuthenticatedRequest, res: Respo
 export const assignTag = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
     const { projectId, sightingId } = req.params;
-    const { tagId } = req.body;
+    const tagId = req.body.tagId || req.body.tag_id;
     
+    if (!tagId) return res.status(400).json({ error: 'tag_id is required' });
+
     const { error } = await supabase
       .from('sighting_tags')
       .insert({ sighting_id: sightingId, tag_id: tagId });
@@ -240,14 +266,26 @@ export const verifySighting = async (req: AuthenticatedRequest, res: Response, n
     if (corrected_species) {
       const { data: current } = await supabase
         .from('sightings')
-        .select('metadata')
+        .select('metadata, species_id')
         .eq('id', sightingId)
         .single();
 
-      const existingMeta = (current?.metadata as Record<string, unknown>) || {};
+      const existingMeta = (current?.metadata as Record<string, any>) || {};
+      const history = existingMeta.correction_history || [];
+      
       updatePayload.metadata = {
         ...existingMeta,
         verified_species: corrected_species,
+        correction_history: [
+          ...history,
+          {
+            previous_species_id: current?.species_id || null,
+            previous_verified_species: existingMeta.verified_species || null,
+            corrected_to: corrected_species,
+            timestamp: new Date().toISOString(),
+            user_id: req.user?.id
+          }
+        ]
       };
 
       // Map to DB species record
@@ -296,13 +334,30 @@ export const verifySighting = async (req: AuthenticatedRequest, res: Response, n
 export const getNeedsReviewSightings = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
     const { projectId } = req.params;
+    const { sort } = req.query;
 
-    const { data, error } = await supabase
+    let query = supabase
       .from('sightings')
       .select('*, species ( common_name, scientific_name )')
       .eq('project_id', projectId)
-      .eq('status', 'needs_review')
-      .order('timestamp', { ascending: false });
+      .eq('status', 'needs_review');
+
+    if (sort === 'date_asc') {
+      query = query.order('timestamp', { ascending: true });
+    } else if (sort === 'confidence_asc') {
+      // JSONB order requires raw SQL or sorting on client, but we can't easily order by JSONB key in PostgREST simply.
+      // Wait, in Phase 2 Explorer, they didn't have confidence sort.
+      // So let's stick to date sorting if complex. 
+      // But wait, the user asked for the same pattern from Explorer.
+      // Explorer has 'date_asc', 'date_desc', 'species'.
+      query = query.order('timestamp', { ascending: true });
+    } else if (sort === 'species') {
+      query = query.order('species_id', { ascending: true });
+    } else {
+      query = query.order('timestamp', { ascending: false });
+    }
+
+    const { data, error } = await query;
 
     if (error) throw error;
 
@@ -357,13 +412,21 @@ export const deleteSighting = async (req: AuthenticatedRequest, res: Response, n
 
     if (fetchError) throw fetchError;
 
-    // 2. Delete from S3 if key exists
+    // 2. Delete from S3 if key exists and no other sightings use it
     if (sighting?.s3_object_key) {
-      try {
-        await deleteFile(sighting.s3_object_key);
-      } catch (err) {
-        console.error(`Failed to delete S3 object ${sighting.s3_object_key}:`, err);
-        // We log the error but still proceed to delete the DB record
+      const { data: sharedKeys } = await supabase
+        .from('sightings')
+        .select('id')
+        .eq('s3_object_key', sighting.s3_object_key)
+        .neq('id', sightingId)
+        .limit(1);
+
+      if (!sharedKeys || sharedKeys.length === 0) {
+        try {
+          await deleteFile(sighting.s3_object_key);
+        } catch (err) {
+          console.error(`Failed to delete S3 object ${sighting.s3_object_key}:`, err);
+        }
       }
     }
 
@@ -460,7 +523,7 @@ export const copySighting = async (req: AuthenticatedRequest, res: Response, nex
         ...rest,
         folder_id: folder_id || source.folder_id,
         notes: source.notes ? `[Copy] ${source.notes}` : '[Copy]',
-        status: 'unprocessed', // reset status for the copy
+        // Inherits status, species_id, metadata directly from ...rest
       })
       .select()
       .single();

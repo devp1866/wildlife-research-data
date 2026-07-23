@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { 
   Folder, FolderOpen, Tag, Plus, Image as ImageIcon, UploadCloud, 
   MoreHorizontal, Edit, Trash, FolderPlus, ChevronRight, ChevronDown,
-  CheckSquare, Move, Copy, X, AlertTriangle, ExternalLink
+  CheckSquare, Move, Copy, X, AlertTriangle, ExternalLink, Settings
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -18,14 +18,16 @@ import {
   DropdownMenuTrigger, DropdownMenuLabel
 } from "@/components/ui/dropdown-menu";
 import { 
-  fetchFolders, fetchTags, fetchSightings, createManualSighting, createFolder, 
+  fetchFolders, fetchFolderCounts, fetchTags, fetchSightings, createManualSighting, createFolder, 
   updateFolder, deleteFolder, updateSighting, deleteSighting, bulkMoveSightings,
   copySighting, getMediaUrl
 } from "../../../lib/api";
 import { UploadDialog } from "../../../components/upload-dialog";
 import { SightingDetailModal } from "../../../components/sighting-detail-modal";
+import { ProjectSettingsPanel } from "../../../components/project-settings-panel";
 import { useProject } from "../../../contexts/ProjectContext";
 import { useRouter } from "next/navigation";
+import { useVirtualizer } from "@tanstack/react-virtual";
 
 interface FolderItem {
   id: string;
@@ -61,60 +63,12 @@ interface TagItem {
   type?: string;
 }
 
-// Lazy image component using on-demand presigned URL
-function LazyImage({ projectId, sighting }: { projectId: string; sighting: SightingItem }) {
-  const [url, setUrl] = useState<string | null>(sighting.mediaUrl || null);
-  const [loaded, setLoaded] = useState(false);
-  const [error, setError] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!sighting.s3_object_key || url) return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries[0].isIntersecting) {
-          observer.disconnect();
-          getMediaUrl(projectId, sighting.id)
-            .then(setUrl)
-            .catch(() => setError(true));
-        }
-      },
-      { threshold: 0.1 }
-    );
-    if (ref.current) observer.observe(ref.current);
-    return () => observer.disconnect();
-  }, [projectId, sighting.id, sighting.s3_object_key, url]);
-
-  return (
-    <div ref={ref} className="w-full h-full bg-surface-sunken flex items-center justify-center overflow-hidden">
-      {url && !error ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img 
-          src={url} 
-          alt="Sighting Media" 
-          loading="lazy"
-          onLoad={() => setLoaded(true)}
-          onError={() => setError(true)}
-          className={`w-full h-full object-cover transition-opacity duration-300 ${loaded ? 'opacity-100' : 'opacity-0'}`}
-        />
-      ) : null}
-      {!loaded && !error && (
-        <div className="absolute inset-0 bg-surface-sunken animate-pulse" />
-      )}
-      {(!sighting.s3_object_key || error) && (
-        <div className="flex flex-col items-center justify-center text-muted-foreground/50">
-          <ImageIcon className="h-8 w-8 mb-2" />
-          <span className="text-xs font-medium">Field Note</span>
-        </div>
-      )}
-    </div>
-  );
-}
+import { LazyImage } from "../../../components/lazy-image";
 
 // Folder tree node
 function FolderNode({ 
   folder, activeFolder, expandedFolders, onSelect, onToggleExpand, onCreateSubfolder,
-  onRename, onDelete, onDragOver, onDrop, isDragOver
+  onRename, onDelete, onDragOver, onDrop, isDragOver, folderCounts
 }: {
   folder: FolderItem;
   activeFolder: string | null;
@@ -127,6 +81,7 @@ function FolderNode({
   onDragOver: (e: React.DragEvent, folderId: string) => void;
   onDrop: (e: React.DragEvent, folderId: string) => void;
   isDragOver: boolean;
+  folderCounts: Record<string, { total: number, needs_review: number, verified: number }>;
 }) {
   const isActive = activeFolder === folder.id;
   const isExpanded = expandedFolders.has(folder.id);
@@ -168,8 +123,8 @@ function FolderNode({
             <Folder className="h-4 w-4 shrink-0 text-accent-amber" />
           )}
           <span className="truncate">{folder.name}</span>
-          {folder.children && folder.children.length > 0 && (
-            <span className="ml-auto text-[10px] text-muted-foreground/60 font-mono">{folder.children.length}</span>
+          {folderCounts[folder.id]?.total > 0 && (
+            <span className="ml-auto text-[10px] text-muted-foreground/60 font-mono">{folderCounts[folder.id].total}</span>
           )}
         </button>
 
@@ -227,10 +182,12 @@ export default function ExplorerPage() {
   const [activeFolder, setActiveFolder] = useState<string | null>(null);
   const [tags, setTags] = useState<TagItem[]>([]);
   const [activeTags, setActiveTags] = useState<string[]>([]);
+  const [leftRailTab, setLeftRailTab] = useState<'folders' | 'settings'>('folders');
   const [sightings, setSightings] = useState<SightingItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set());
   const [dragOverFolder, setDragOverFolder] = useState<string | null>(null);
+  const [folderCounts, setFolderCounts] = useState<Record<string, { total: number, needs_review: number, verified: number }>>({});
 
   // Selection
   const [isSelectionMode, setIsSelectionMode] = useState(false);
@@ -250,11 +207,47 @@ export default function ExplorerPage() {
   const [deleteFolderDialog, setDeleteFolderDialog] = useState<{id: string, name: string} | null>(null);
   const [isDeletingFolder, setIsDeletingFolder] = useState(false);
 
+  // Virtualization
+  const gridContainerRef = useRef<HTMLDivElement>(null);
+  const [gridCols, setGridCols] = useState(4); // Default to xl
+
+  useEffect(() => {
+    if (!gridContainerRef.current) return;
+    const resizeObserver = new ResizeObserver(entries => {
+      const width = entries[0].contentRect.width;
+      if (width >= 1280) setGridCols(4);
+      else if (width >= 1024) setGridCols(3);
+      else if (width >= 640) setGridCols(2);
+      else setGridCols(1);
+    });
+    resizeObserver.observe(gridContainerRef.current);
+    return () => resizeObserver.disconnect();
+  }, []);
+
+  const scrollElementRef = useRef<HTMLDivElement>(null);
+
+  const rowCount = Math.ceil(sightings.length / gridCols);
+  
+  const rowVirtualizer = useVirtualizer({
+    count: rowCount,
+    getScrollElement: () => scrollElementRef.current,
+    estimateSize: () => {
+      if (!gridContainerRef.current) return 300;
+      const colWidth = gridContainerRef.current.clientWidth / gridCols;
+      return (colWidth * 0.75) + 100; // aspect 4/3 + card content padding
+    },
+    overscan: 2,
+  });
+
   const refreshFolders = useCallback(async () => {
     if (!projectId) return;
-    const res = await fetchFolders(projectId);
+    const [res, countsRes] = await Promise.all([
+      fetchFolders(projectId),
+      fetchFolderCounts(projectId).catch(() => ({ data: {} }))
+    ]);
     setFolders(res.data);
     setFlatFolders(res.flatList || res.data);
+    if (countsRes.data) setFolderCounts(countsRes.data);
   }, [projectId]);
 
   const refreshSightings = useCallback(() => {
@@ -263,6 +256,20 @@ export default function ExplorerPage() {
       .then(res => setSightings(res.data))
       .catch(console.error);
   }, [projectId, activeFolder, activeTags]);
+
+  // Auto-refresh processing sightings every 5 seconds
+  useEffect(() => {
+    const hasProcessing = sightings.some(s => s.status === 'processing' || s.status === 'unprocessed');
+    if (!hasProcessing || !projectId) return;
+
+    const intervalId = setInterval(() => {
+      fetchSightings(projectId, activeFolder || undefined, activeTags.join(',') || undefined)
+        .then(res => setSightings(res.data))
+        .catch(console.error);
+    }, 5000);
+
+    return () => clearInterval(intervalId);
+  }, [sightings, projectId, activeFolder, activeTags]);
 
   useEffect(() => {
     if (!projectId) return;
@@ -449,79 +456,107 @@ export default function ExplorerPage() {
 
   return (
     <div className="flex h-screen overflow-hidden bg-base text-foreground">
-      {/* ── Left Rail: Folder Tree ── */}
-      <div className="w-60 shrink-0 border-r border-border-subtle bg-surface flex flex-col">
-        <div className="p-3 border-b border-border-subtle flex items-center justify-between">
-          <h2 className="font-heading font-semibold text-sm text-foreground">Folders</h2>
-          <Button
-            variant="ghost"
-            size="icon"
-            title="New Root Folder"
-            onClick={() => {
-              setFolderToEdit(null);
-              setParentFolderId(null);
-              setNewFolderName("");
-              setIsCreateFolderOpen(true);
-            }}
-            className="h-7 w-7 text-muted-foreground hover:text-accent-forest hover:bg-accent-forest/10 transition-colors"
+      {/* ── Left Rail: Folder Tree / Settings ── */}
+      <div className="w-64 shrink-0 border-r border-border-subtle bg-surface flex flex-col">
+        <div className="flex border-b border-border-subtle h-12">
+          <button
+            onClick={() => setLeftRailTab('folders')}
+            className={`flex-1 flex items-center justify-center gap-2 text-sm font-medium transition-colors ${
+              leftRailTab === 'folders' 
+                ? 'border-b-2 border-accent-forest text-foreground' 
+                : 'text-muted-foreground hover:bg-surface-sunken hover:text-foreground'
+            }`}
           >
-            <FolderPlus className="h-4 w-4" />
-          </Button>
+            <Folder className="h-4 w-4" /> Folders
+          </button>
+          <button
+            onClick={() => setLeftRailTab('settings')}
+            className={`flex-1 flex items-center justify-center gap-2 text-sm font-medium transition-colors ${
+              leftRailTab === 'settings' 
+                ? 'border-b-2 border-accent-forest text-foreground' 
+                : 'text-muted-foreground hover:bg-surface-sunken hover:text-foreground'
+            }`}
+          >
+            <Settings className="h-4 w-4" /> Settings
+          </button>
         </div>
 
-        <ScrollArea className="flex-1 p-2">
-          <div className="space-y-0.5">
-            {/* All Sightings root item */}
-            <div
-              className={`flex items-center gap-1.5 px-2 py-1.5 rounded-md text-sm cursor-pointer transition-colors ${
-                !activeFolder
-                  ? 'bg-accent-forest/15 font-medium text-accent-forest'
-                  : 'hover:bg-surface-sunken text-muted-foreground hover:text-foreground'
-              }`}
-              onClick={() => setActiveFolder(null)}
-              onDragOver={(e) => { e.preventDefault(); setDragOverFolder('root'); }}
-              onDragLeave={handleDragLeave}
-              onDrop={(e) => handleDropToFolder(e, '')}
-            >
-              <FolderOpen className="h-4 w-4 shrink-0 text-accent-amber" />
-              <span>All Sightings</span>
-              <span className="ml-auto text-[10px] text-muted-foreground/60 font-mono">{sightings.length}</span>
-            </div>
-
-            {/* Folder tree */}
-            {loading ? (
-              <div className="space-y-1 px-2 pt-1">
-                {[1,2,3].map(i => <div key={i} className="h-7 bg-surface-sunken rounded-md animate-pulse" />)}
-              </div>
-            ) : (
-              folders.map(folder => (
-                <FolderNode
-                  key={folder.id}
-                  folder={folder}
-                  activeFolder={activeFolder}
-                  expandedFolders={expandedFolders}
-                  onSelect={setActiveFolder}
-                  onToggleExpand={toggleExpand}
-                  onCreateSubfolder={(parentId) => {
+        <ScrollArea className="flex-1">
+          {leftRailTab === 'folders' ? (
+            <div className="p-2 space-y-0.5">
+              <div className="flex items-center justify-between px-2 mb-2">
+                <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Folders</span>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  title="New Root Folder"
+                  onClick={() => {
                     setFolderToEdit(null);
-                    setNewFolderName("");
-                    setParentFolderId(parentId);
-                    setIsCreateFolderOpen(true);
-                  }}
-                  onRename={(f) => {
-                    setFolderToEdit(f);
-                    setNewFolderName(f.name);
                     setParentFolderId(null);
+                    setNewFolderName("");
                     setIsCreateFolderOpen(true);
                   }}
-                  onDelete={(id, name) => setDeleteFolderDialog({ id, name })}
-                  onDragOver={(e, folderId) => handleDragOver(e, folderId)}
-                  onDrop={(e, folderId) => handleDropToFolder(e, folderId)}
-                  isDragOver={dragOverFolder === folder.id}
-                />
-              ))
-            )}
-          </div>
+                  className="h-6 w-6 text-muted-foreground hover:text-accent-forest hover:bg-accent-forest/10"
+                >
+                  <FolderPlus className="h-4 w-4" />
+                </Button>
+              </div>
+
+              {/* All Sightings root item */}
+              <div
+                className={`flex items-center gap-1.5 px-2 py-1.5 rounded-md text-sm cursor-pointer transition-colors ${
+                  !activeFolder
+                    ? 'bg-accent-forest/15 font-medium text-accent-forest'
+                    : 'hover:bg-surface-sunken text-muted-foreground hover:text-foreground'
+                }`}
+                onClick={() => setActiveFolder(null)}
+                onDragOver={(e) => { e.preventDefault(); setDragOverFolder('root'); }}
+                onDragLeave={handleDragLeave}
+                onDrop={(e) => handleDropToFolder(e, '')}
+              >
+                <FolderOpen className="h-4 w-4 shrink-0 text-accent-amber" />
+                <span>All Sightings</span>
+                <span className="ml-auto text-[10px] text-muted-foreground/60 font-mono">{sightings.length}</span>
+              </div>
+
+              {/* Folder tree */}
+              {loading ? (
+                <div className="space-y-1 px-2 pt-1">
+                  {[1,2,3].map(i => <div key={i} className="h-7 bg-surface-sunken rounded-md animate-pulse" />)}
+                </div>
+              ) : (
+                folders.map(folder => (
+                  <FolderNode
+                    key={folder.id}
+                    folder={folder}
+                    activeFolder={activeFolder}
+                    expandedFolders={expandedFolders}
+                    onSelect={setActiveFolder}
+                    onToggleExpand={toggleExpand}
+                    onCreateSubfolder={(parentId) => {
+                      setFolderToEdit(null);
+                      setNewFolderName("");
+                      setParentFolderId(parentId);
+                      setIsCreateFolderOpen(true);
+                    }}
+                    onRename={(f) => {
+                      setFolderToEdit(f);
+                      setNewFolderName(f.name);
+                      setParentFolderId(null);
+                      setIsCreateFolderOpen(true);
+                    }}
+                    onDelete={(id, name) => setDeleteFolderDialog({ id, name })}
+                    onDragOver={(e, folderId) => handleDragOver(e, folderId)}
+                    onDrop={(e, folderId) => handleDropToFolder(e, folderId)}
+                    isDragOver={dragOverFolder === folder.id}
+                    folderCounts={folderCounts}
+                  />
+                ))
+              )}
+            </div>
+          ) : (
+            <ProjectSettingsPanel />
+          )}
         </ScrollArea>
       </div>
 
@@ -561,7 +596,7 @@ export default function ExplorerPage() {
                 </Button>
                 {/* Move */}
                 <DropdownMenu>
-                  <DropdownMenuTrigger className="inline-flex items-center gap-1.5 h-8 px-3 text-xs border border-border-subtle rounded-md bg-surface-sunken hover:bg-surface transition-colors text-foreground">
+                  <DropdownMenuTrigger title="Move selected" className="inline-flex items-center gap-1.5 h-8 px-3 text-xs border border-border-subtle rounded-md bg-surface-sunken hover:bg-surface transition-colors text-foreground">
                     <Move className="h-3.5 w-3.5" /> Move ({selectedSightings.length})
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" className="w-52 max-h-64 overflow-y-auto">
@@ -579,7 +614,7 @@ export default function ExplorerPage() {
                 </DropdownMenu>
                 {/* Copy */}
                 <DropdownMenu>
-                  <DropdownMenuTrigger className="inline-flex items-center gap-1.5 h-8 px-3 text-xs border border-border-subtle rounded-md bg-surface-sunken hover:bg-surface transition-colors text-foreground">
+                  <DropdownMenuTrigger title="Copy selected" className="inline-flex items-center gap-1.5 h-8 px-3 text-xs border border-border-subtle rounded-md bg-surface-sunken hover:bg-surface transition-colors text-foreground">
                     <Copy className="h-3.5 w-3.5" /> Copy
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" className="w-52 max-h-64 overflow-y-auto">
@@ -624,7 +659,7 @@ export default function ExplorerPage() {
         </div>
 
         {/* Sighting Grid */}
-        <ScrollArea className="flex-1 min-h-0">
+        <div className="flex-1 min-h-0 overflow-y-auto scroll-smooth" ref={scrollElementRef} style={{ overflowAnchor: 'none' }}>
           <div className="p-5">
             {loading ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
@@ -654,103 +689,122 @@ export default function ExplorerPage() {
                 </Button>
               </div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-                {sightings.map(s => {
-                  const metadata = s.metadata || {};
-                  const title = metadata.original_filename || s.id.slice(0, 8);
-                  const cls = metadata.classification;
-                  const isSelected = selectedSightings.includes(s.id);
-                  const needsReview = s.status === 'needs_review';
-
+              <div ref={gridContainerRef} style={{ height: `${rowVirtualizer.getTotalSize()}px`, width: '100%', position: 'relative' }}>
+                {rowVirtualizer.getVirtualItems().map((virtualRow) => {
+                  const itemsInRow = sightings.slice(virtualRow.index * gridCols, virtualRow.index * gridCols + gridCols);
                   return (
                     <div
-                      key={s.id}
-                      draggable={!isSelectionMode}
-                      onDragStart={(e) => handleDragStart(e, s.id)}
-                      onClick={() => {
-                        if (isSelectionMode) toggleSelection(s.id);
-                        else setSelectedSighting(s);
+                      key={virtualRow.index}
+                      data-index={virtualRow.index}
+                      ref={rowVirtualizer.measureElement}
+                      style={{
+                        position: 'absolute',
+                        top: 0,
+                        left: 0,
+                        width: '100%',
+                        transform: `translateY(${virtualRow.start}px)`,
                       }}
-                      className={`border rounded-xl overflow-hidden transition-all cursor-pointer group relative bg-surface
-                        ${isSelected ? 'border-accent-forest ring-2 ring-accent-forest/30 shadow-md' : 'border-border-subtle hover:border-accent-forest/40 hover:shadow-md'}
-                        ${isSelectionMode ? '' : 'hover:-translate-y-0.5'}
-                      `}
-                      style={{ transition: 'transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease' }}
+                      className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 pb-4"
                     >
-                      {/* Selection checkbox */}
-                      {isSelectionMode && (
-                        <div className="absolute top-2 left-2 z-10">
-                          <Checkbox
-                            checked={isSelected}
-                            onCheckedChange={() => toggleSelection(s.id)}
-                            className=" data-[state=checked]:border-accent-forest data-[state=unchecked]:bg-surface/80 backdrop-blur-sm"
-                          />
-                        </div>
-                      )}
+                      {itemsInRow.map(s => {
+                        const metadata = s.metadata || {};
+                        const title = metadata.original_filename || s.id.slice(0, 8);
+                        const cls = metadata.classification;
+                        const isSelected = selectedSightings.includes(s.id);
+                        const needsReview = s.status === 'needs_review';
 
-                      {/* Image */}
-                      <div className="aspect-4/3 relative">
-                        <LazyImage projectId={projectId} sighting={s} />
-
-                        {/* Status badges */}
-                        <div className="absolute top-2 right-2 flex flex-col gap-1 items-end">
-                          {s.status === 'needs_review' && (
-                            <Badge className="bg-warning/90 text-white border-none shadow text-[10px] px-1.5 py-0 backdrop-blur-sm">
-                              Needs Review
-                            </Badge>
-                          )}
-                          {s.status === 'auto_tagged' && (
-                            <Badge className="bg-accent-forest/90 text-white border-none shadow text-[10px] px-1.5 py-0 backdrop-blur-sm">
-                              Auto Tagged
-                            </Badge>
-                          )}
-                          {s.status === 'verified' && (
-                            <Badge className="bg-success/90 text-white border-none shadow text-[10px] px-1.5 py-0 backdrop-blur-sm">
-                              Verified
-                            </Badge>
-                          )}
-                          {(s.status === 'unprocessed' || s.status === 'processing') && (
-                            <Badge className="bg-surface/80 text-muted-foreground border-border-subtle text-[10px] px-1.5 py-0 backdrop-blur-sm">
-                              Processing...
-                            </Badge>
-                          )}
-                        </div>
-
-                        {/* Review shortcut on needs_review */}
-                        {needsReview && !isSelectionMode && (
-                          <button
-                            className="absolute bottom-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity bg-warning/90 hover:bg-warning text-white text-[10px] px-2 py-0.5 rounded-full flex items-center gap-1 backdrop-blur-sm"
-                            onClick={(e) => { e.stopPropagation(); router.push('/review'); }}
+                        return (
+                          <div
+                            key={s.id}
+                            draggable={!isSelectionMode}
+                            onDragStart={(e) => handleDragStart(e, s.id)}
+                            onClick={() => {
+                              if (isSelectionMode) toggleSelection(s.id);
+                              else setSelectedSighting(s);
+                            }}
+                            className={`border rounded-xl overflow-hidden transition-all cursor-pointer group relative bg-surface
+                              ${isSelected ? 'border-accent-forest ring-2 ring-accent-forest/30 shadow-md' : 'border-border-subtle hover:border-accent-forest/40 hover:shadow-md'}
+                              ${isSelectionMode ? '' : 'hover:-translate-y-0.5'}
+                            `}
+                            style={{ transition: 'transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease' }}
                           >
-                            <ExternalLink className="h-3 w-3" /> Review
-                          </button>
-                        )}
-                      </div>
+                            {/* Selection checkbox */}
+                            {isSelectionMode && (
+                              <div className="absolute top-2 left-2 z-10">
+                                <Checkbox
+                                  checked={isSelected}
+                                  onCheckedChange={() => toggleSelection(s.id)}
+                                  className=" data-[state=checked]:border-accent-forest data-[state=unchecked]:bg-surface/80 backdrop-blur-sm"
+                                />
+                              </div>
+                            )}
 
-                      {/* Card info */}
-                      <div className="p-3">
-                        <div className="flex items-start justify-between gap-2 mb-1">
-                          <h3 className="font-heading font-medium truncate text-sm flex-1" title={title}>{title}</h3>
-                          {cls?.confidence && (
-                            <span className="font-mono text-[10px] text-muted-foreground bg-surface-sunken px-1.5 py-0.5 rounded shrink-0">
-                              {(cls.confidence * 100).toFixed(0)}%
-                            </span>
-                          )}
-                        </div>
-                        {cls?.species && (
-                          <p className="text-xs text-accent-forest font-medium capitalize mb-1 truncate">{cls.species}</p>
-                        )}
-                        <p className="font-mono text-[10px] text-muted-foreground">
-                          {new Date(s.created_at).toLocaleDateString()}
-                        </p>
-                      </div>
+                            {/* Image */}
+                            <div className="aspect-4/3 relative">
+                              <LazyImage projectId={projectId} sighting={s} />
+
+                              {/* Status badges */}
+                              <div className="absolute top-2 right-2 flex flex-col gap-1 items-end">
+                                {s.status === 'needs_review' && (
+                                  <Badge className="bg-warning/90 text-white border-none shadow text-[10px] px-1.5 py-0 backdrop-blur-sm">
+                                    Needs Review
+                                  </Badge>
+                                )}
+                                {s.status === 'auto_tagged' && (
+                                  <Badge className="bg-accent-forest/90 text-white border-none shadow text-[10px] px-1.5 py-0 backdrop-blur-sm">
+                                    Auto Tagged
+                                  </Badge>
+                                )}
+                                {s.status === 'verified' && (
+                                  <Badge className="bg-success/90 text-white border-none shadow text-[10px] px-1.5 py-0 backdrop-blur-sm">
+                                    Verified
+                                  </Badge>
+                                )}
+                                {(s.status === 'unprocessed' || s.status === 'processing') && (
+                                  <Badge className="bg-surface/80 text-muted-foreground border-border-subtle text-[10px] px-1.5 py-0 backdrop-blur-sm">
+                                    Processing...
+                                  </Badge>
+                                )}
+                              </div>
+
+                              {/* Review shortcut on needs_review */}
+                              {needsReview && !isSelectionMode && (
+                                <button
+                                  className="absolute bottom-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity bg-warning/90 hover:bg-warning text-white text-[10px] px-2 py-0.5 rounded-full flex items-center gap-1 backdrop-blur-sm"
+                                  onClick={(e) => { e.stopPropagation(); router.push('/review'); }}
+                                >
+                                  <ExternalLink className="h-3 w-3" /> Review
+                                </button>
+                              )}
+                            </div>
+
+                            {/* Card info */}
+                            <div className="p-3">
+                              <div className="flex items-start justify-between gap-2 mb-1">
+                                <h3 className="font-heading font-medium truncate text-sm flex-1" title={title}>{title}</h3>
+                                {cls?.confidence && (
+                                  <span className="font-mono text-[10px] text-muted-foreground bg-surface-sunken px-1.5 py-0.5 rounded shrink-0">
+                                    {(cls.confidence * 100).toFixed(0)}%
+                                  </span>
+                                )}
+                              </div>
+                              {cls?.species && (
+                                <p className="text-xs text-accent-forest font-medium capitalize mb-1 truncate">{cls.species}</p>
+                              )}
+                              <p className="font-mono text-[10px] text-muted-foreground">
+                                {new Date(s.created_at).toLocaleDateString()}
+                              </p>
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   );
                 })}
               </div>
             )}
           </div>
-        </ScrollArea>
+        </div>
       </div>
 
       {/* ── New Manual Sighting Dialog ── */}

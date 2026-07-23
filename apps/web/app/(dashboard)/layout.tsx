@@ -4,17 +4,18 @@ import { Button } from "@/components/ui/button";
 import Link from "next/link";
 import { ProjectProvider } from "@/contexts/ProjectContext";
 import ProjectSwitcher from "@/components/project-switcher";
+import { AuthGuard } from "@/components/auth-guard";
 
 export const DashboardLayout: FC<{ children: React.ReactNode }> = ({ children }) => {
   return (
-    <ProjectProvider>
-      <div className="flex h-screen overflow-hidden">
+    <AuthGuard>
+      <ProjectProvider>
+        <div className="flex h-screen overflow-hidden">
         {/* Global Sidebar Navigation */}
         <div className="w-16 bg-surface border-r border-border-subtle flex flex-col items-center py-4 shrink-0 z-10">
-          <div className="h-10 w-10 bg-accent-forest rounded-md flex items-center justify-center text-white font-heading font-bold mb-4">
+          <Link href="/dashboard" className="h-10 w-10 bg-accent-forest hover:bg-accent-forest/90 transition-colors rounded-md flex items-center justify-center text-white font-heading font-bold mb-4 shadow-sm">
             W
-          </div>
-          
+          </Link>
           <div className="w-full px-2 mb-6">
             <ProjectSwitcher />
           </div>
@@ -39,7 +40,7 @@ export const DashboardLayout: FC<{ children: React.ReactNode }> = ({ children })
 
         <div className="mt-auto flex flex-col gap-4 w-full px-2">
           <Link href="/settings" className="w-full">
-            <Button variant="ghost" size="icon" className="w-full h-12 text-muted-foreground hover:text-foreground">
+            <Button variant="ghost" size="icon" title="Settings" className="w-full h-12 text-muted-foreground hover:text-foreground">
               <Settings className="h-5 w-5" />
             </Button>
           </Link>
@@ -50,11 +51,12 @@ export const DashboardLayout: FC<{ children: React.ReactNode }> = ({ children })
       </div>
 
       {/* Main Content (Changes per route) */}
-      <div className="flex-1 min-w-0 overflow-y-auto">
+      <div className="flex-1 min-w-0 overflow-y-auto scroll-smooth">
         {children}
         </div>
-      </div>
-    </ProjectProvider>
+        </div>
+      </ProjectProvider>
+    </AuthGuard>
   );
 }
 

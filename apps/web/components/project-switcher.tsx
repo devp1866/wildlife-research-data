@@ -47,13 +47,12 @@ export default function ProjectSwitcher() {
   return (
     <>
       <DropdownMenu>
-        <DropdownMenuTrigger className="w-full flex items-center justify-between px-2 text-xs h-8 text-muted-foreground hover:text-foreground hover:bg-accent/5 rounded-md transition-colors focus:outline-none focus:ring-1 focus:ring-ring">
-          <span className="truncate flex-1 text-left font-medium">
-            {activeProject ? activeProject.name : 'Select Project'}
-          </span>
-          <ChevronDown className="h-3 w-3 ml-1 shrink-0" />
+        <DropdownMenuTrigger className="w-full flex items-center justify-center h-12 text-muted-foreground hover:text-foreground hover:bg-surface-sunken rounded-md transition-colors focus:outline-none focus:ring-1 focus:ring-ring group relative" title={activeProject ? activeProject.name : 'Select Project'}>
+          <div className="h-8 w-8 rounded-full bg-accent-forest/10 text-accent-forest flex items-center justify-center font-heading font-bold text-sm">
+            {activeProject ? activeProject.name.charAt(0).toUpperCase() : '?'}
+          </div>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="w-48">
+        <DropdownMenuContent align="start" side="right" sideOffset={16} className="w-48">
           <DropdownMenuGroup>
             <DropdownMenuLabel className="text-xs text-muted-foreground">Projects</DropdownMenuLabel>
           </DropdownMenuGroup>

@@ -32,10 +32,13 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
       const projectList = Array.isArray(res) ? res : [];
       setProjects(projectList);
       
-      // Auto-select the first project if nothing is selected
+      // Auto-select based on localStorage, or fallback to first project
       setActiveProjectId(current => {
-        if (!current && projectList.length > 0) return projectList[0].id;
-        return current;
+        if (current) return current;
+        const stored = typeof window !== 'undefined' ? localStorage.getItem('wildlife_active_project_id') : null;
+        if (stored && projectList.some(p => p.id === stored)) return stored;
+        if (projectList.length > 0) return projectList[0].id;
+        return null;
       });
     } catch (err) {
       console.error('Failed to load projects', err);
@@ -43,6 +46,12 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
       setLoading(false);
     }
   }, []);
+
+  useEffect(() => {
+    if (activeProjectId && typeof window !== 'undefined') {
+      localStorage.setItem('wildlife_active_project_id', activeProjectId);
+    }
+  }, [activeProjectId]);
 
   useEffect(() => {
     let mounted = true;

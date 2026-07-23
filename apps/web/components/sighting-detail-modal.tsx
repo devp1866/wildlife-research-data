@@ -4,13 +4,15 @@ import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import { Input } from '@/components/ui/input';
 import { useState, useEffect } from 'react';
-import { updateSighting, deleteSighting, assignTagToSighting, removeTagFromSighting, getMediaUrl } from '@/lib/api';
+import { updateSighting, deleteSighting, assignTagToSighting, removeTagFromSighting, getMediaUrl, verifySighting } from '@/lib/api';
 import { useRouter } from 'next/navigation';
 import { 
-  X, Trash2, Edit3, Check, ExternalLink, Tag, Plus, Info,
+  X, Trash2, Edit3, Check, ExternalLink, Tag, Plus,
   BarChart2, FileText, AlertTriangle, Calendar, Hash
 } from 'lucide-react';
+import { LazyImage } from './lazy-image';
 
 interface TagItem { id: string; name: string; type?: string; }
 
@@ -33,6 +35,7 @@ interface Sighting {
       boxes?: Array<{ x1: number; y1: number; x2: number; y2: number; confidence: number }>;
     };
     original_filename?: string;
+    verified_species?: string;
   };
   tags?: string[]; // array of tag IDs
 }
@@ -65,11 +68,12 @@ export function SightingDetailModal({
   const [deleting, setDeleting] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [mediaUrl, setMediaUrl] = useState<string | null>(sighting?.mediaUrl || null);
-  const [imageLoaded, setImageLoaded] = useState(false);
   const [sightingTags, setSightingTags] = useState<string[]>(sighting?.tags || []);
   const [addingTag, setAddingTag] = useState(false);
   const [tagLoading, setTagLoading] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'ai' | 'notes' | 'tags'>('ai');
+  const [correction, setCorrection] = useState("");
+  const [correcting, setCorrecting] = useState(false);
 
   const [prevSightingId, setPrevSightingId] = useState<string | null>(null);
   if (sighting && sighting.id !== prevSightingId) {
@@ -77,7 +81,6 @@ export function SightingDetailModal({
     setNotes(sighting.notes || '');
     setSightingTags(sighting.tags || []);
     setMediaUrl(sighting.mediaUrl || null);
-    setImageLoaded(false);
     setIsEditing(false);
     setShowDeleteConfirm(false);
   }
@@ -139,12 +142,30 @@ export function SightingDetailModal({
   };
 
   const handleRemoveTag = async (tagId: string) => {
-    setTagLoading(tagId);
     try {
+      setTagLoading(tagId);
       await removeTagFromSighting(projectId, sighting.id, tagId);
-      setSightingTags(prev => prev.filter(t => t !== tagId));
-    } catch (err) { console.error(err); }
-    finally { setTagLoading(null); }
+      setSightingTags(prev => prev.filter(id => id !== tagId));
+      if (onUpdated) onUpdated();
+    } catch {
+      alert('Failed to remove tag');
+    } finally {
+      setTagLoading(null);
+    }
+  };
+
+  const handleCorrect = async (correctedSpecies: string) => {
+    try {
+      setCorrecting(true);
+      await verifySighting(projectId, sighting.id, correctedSpecies);
+      setCorrection("");
+      if (onUpdated) onUpdated();
+    } catch (err) {
+      console.error(err);
+      alert('Failed to correct sighting');
+    } finally {
+      setCorrecting(false);
+    }
   };
 
   const availableTags = projectTags.filter(t => !sightingTags.includes(t.id));
@@ -156,31 +177,16 @@ export function SightingDetailModal({
         style={{ maxWidth: '64rem', width: '90vw' }}
         className="block! p-0! bg-base! ring-0! overflow-hidden border border-border-subtle rounded-xl"
       >
-        <div className="flex w-full h-[88vh] max-h-[820px]">
+        <div className="flex w-full h-[88vh] max-h-205">
 
           {/* ── Image Panel ── */}
-          <div className="flex-1 bg-[#0a0a0a] relative overflow-hidden min-w-0">
-            {mediaUrl ? (
-              <>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={mediaUrl}
-                  alt={filename}
-                  onLoad={() => setImageLoaded(true)}
-                  className={`absolute inset-0 w-full h-full object-contain transition-opacity duration-300 ${imageLoaded ? 'opacity-100' : 'opacity-0'}`}
-                />
-                {!imageLoaded && (
-                  <div className="absolute inset-0 flex items-center justify-center">
-                    <div className="h-8 w-8 rounded-full border-2 border-white/20 border-t-white animate-spin" />
-                  </div>
-                )}
-              </>
-            ) : (
-              <div className="absolute inset-0 flex items-center justify-center text-white/30 flex-col gap-2">
-                <Info className="h-10 w-10" />
-                <span className="text-sm">No Image Available</span>
-              </div>
-            )}
+          <div className="flex-1 bg-[#0a0a0a] relative overflow-hidden min-w-0 flex items-center justify-center">
+            <LazyImage 
+              projectId={projectId} 
+              sighting={sighting} 
+              className="w-full h-full"
+              imgClassName="object-contain"
+            />
 
             {/* Status badge overlay */}
             <div className="absolute top-4 left-4">
@@ -192,6 +198,7 @@ export function SightingDetailModal({
             {/* Close button */}
             <button
               onClick={onClose}
+              title="Close modal"
               className="absolute top-4 right-4 h-8 w-8 rounded-full bg-black/50 hover:bg-black/70 text-white flex items-center justify-center transition-colors backdrop-blur-sm"
             >
               <X className="h-4 w-4" />
@@ -209,7 +216,7 @@ export function SightingDetailModal({
           </div>
 
           {/* ── Details Panel ── */}
-          <div className="w-80 shrink-0 flex flex-col bg-surface border-l border-border-subtle">
+          <div className="w-80 shrink-0 flex flex-col bg-surface border-l border-border-subtle min-h-0">
             {/* Header */}
             <div className="p-4 border-b border-border-subtle">
               <h2 className="font-heading font-semibold text-sm truncate mb-1" title={filename}>{filename}</h2>
@@ -230,7 +237,7 @@ export function SightingDetailModal({
             </div>
 
             {/* Tabs */}
-            <div className="flex border-b border-border-subtle">
+            <div className="flex border-b border-border-subtle shrink-0">
               {([
                 { key: 'ai', label: 'AI', icon: BarChart2 },
                 { key: 'notes', label: 'Notes', icon: FileText },
@@ -252,7 +259,7 @@ export function SightingDetailModal({
             </div>
 
             {/* Tab content */}
-            <ScrollArea className="flex-1">
+            <ScrollArea className="flex-1 min-h-0">
               <div className="p-4 space-y-4">
 
                 {/* AI Classification Tab */}
@@ -264,7 +271,7 @@ export function SightingDetailModal({
                           <p className="text-xs font-semibold uppercase text-muted-foreground tracking-wider mb-3">Top Classification</p>
                           <div className="p-3 bg-accent-forest/5 border border-accent-forest/20 rounded-lg">
                             <div className="flex items-center justify-between mb-2">
-                              <span className="font-semibold text-sm capitalize text-accent-forest">{aiSpecies}</span>
+                              <span className="font-semibold text-sm capitalize text-accent-forest">{sighting.status === 'verified' && metadata.verified_species ? metadata.verified_species : aiSpecies}</span>
                               <span className="text-xs font-mono bg-accent-forest/15 text-accent-forest px-2 py-0.5 rounded-full">
                                 {confidence}%
                               </span>
@@ -275,6 +282,26 @@ export function SightingDetailModal({
                                 className="h-1.5 bg-accent-forest rounded-full transition-all"
                                 style={{ width: `${cls.confidence ? cls.confidence * 100 : 0}%` }}
                               />
+                            </div>
+                          </div>
+
+                          <div className="mt-4 pt-4 border-t border-border-subtle">
+                            <p className="text-xs font-semibold uppercase text-muted-foreground tracking-wider mb-2">Manual Correction</p>
+                            <div className="flex gap-2">
+                              <Input
+                                placeholder="Correct species..."
+                                value={correction}
+                                onChange={e => setCorrection(e.target.value)}
+                                className="h-8 text-xs"
+                              />
+                              <Button
+                                size="sm"
+                                className="h-8"
+                                disabled={correcting || !correction.trim()}
+                                onClick={() => handleCorrect(correction.trim())}
+                              >
+                                {correcting ? 'Saving...' : 'Update'}
+                              </Button>
                             </div>
                           </div>
                         </div>
@@ -358,7 +385,7 @@ export function SightingDetailModal({
                     {isEditing ? (
                       <div className="space-y-2">
                         <textarea
-                          className="w-full min-h-[120px] p-3 text-sm rounded-lg border border-input bg-surface-sunken resize-none focus:outline-none focus:ring-1 focus:ring-accent-forest"
+                          className="w-full min-h-30 p-3 text-sm rounded-lg border border-input bg-surface-sunken resize-none focus:outline-none focus:ring-1 focus:ring-accent-forest"
                           value={notes}
                           onChange={e => setNotes(e.target.value)}
                           placeholder="Add observational notes..."
@@ -374,7 +401,7 @@ export function SightingDetailModal({
                         </div>
                       </div>
                     ) : (
-                      <div className="min-h-[80px] p-3 rounded-lg bg-surface-sunken border border-border-subtle">
+                      <div className="min-h-20 p-3 rounded-lg bg-surface-sunken border border-border-subtle">
                         {notes ? (
                           <p className="text-sm whitespace-pre-wrap leading-relaxed">{notes}</p>
                         ) : (
@@ -401,6 +428,7 @@ export function SightingDetailModal({
                               <button
                                 onClick={() => handleRemoveTag(tagId)}
                                 disabled={tagLoading === tagId}
+                                title="Remove tag"
                                 className="ml-0.5 text-accent-forest/60 hover:text-error transition-colors"
                               >
                                 <X className="h-3 w-3" />

@@ -11,6 +11,7 @@ Only use these unless a new library is explicitly approved and added here (with 
 
 **Frontend**
 - Next.js, React, Tailwind CSS, ShadCN UI, Recharts, Axios, Leaflet/Mapbox GL, `date-fns` (dates), `zod` (validation), `react-hook-form`
+- `@tanstack/react-virtual` — list/grid virtualization (Sighting Grid), approved as of Phase 4.5
 
 **Backend**
 - Express, `@supabase/supabase-js` (Postgres + Auth only), `@aws-sdk/client-s3` + `@aws-sdk/s3-request-presigner` (object storage), BullMQ, `ioredis`, `zod` (shared validation), `jsonwebtoken` (only if not fully delegated to Supabase Auth), `multer` or equivalent for upload handling, `winston` or `pino` for logging

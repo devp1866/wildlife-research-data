@@ -1,12 +1,13 @@
 'use client';
 
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useState } from 'react';
 import { fetchNeedsReview, verifySighting } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { useProject } from '@/contexts/ProjectContext';
-import { CheckCircle2, XCircle, AlertTriangle, Image as ImageIcon, BarChart2 } from 'lucide-react';
+import { CheckCircle2, XCircle, AlertTriangle, BarChart2 } from 'lucide-react';
+import { LazyImage } from '@/components/lazy-image';
 
 interface Sighting {
   id: string;
@@ -27,19 +28,19 @@ interface Sighting {
 // Lazy-loading review card component
 function ReviewCard({ 
   sighting, 
+  projectId,
   onConfirm, 
   onCorrect, 
   processing 
 }: { 
   sighting: Sighting; 
+  projectId: string;
   onConfirm: () => void; 
   onCorrect: (species: string) => void;
   processing: boolean;
 }) {
   const [correction, setCorrection] = useState('');
-  const [imgLoaded, setImgLoaded] = useState(false);
   const [showTop5, setShowTop5] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
 
   const cls = sighting.metadata?.classification;
   const filename = sighting.metadata?.original_filename || sighting.id.slice(0, 12);
@@ -54,32 +55,13 @@ function ReviewCard({
 
   return (
     <div 
-      ref={ref}
       className="bg-surface border border-border-subtle rounded-xl overflow-hidden transition-all hover:border-border-subtle/60 hover:shadow-md"
     >
       <div className="flex flex-col md:flex-row">
         {/* Image */}
         <div className="w-full md:w-72 shrink-0 aspect-video md:aspect-auto md:h-auto bg-[#0d0d0d] relative overflow-hidden">
-          {sighting.mediaUrl ? (
-            <>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={sighting.mediaUrl}
-                alt={filename}
-                loading="lazy"
-                onLoad={() => setImgLoaded(true)}
-                className={`w-full h-full object-cover transition-opacity duration-300 ${imgLoaded ? 'opacity-100' : 'opacity-0'}`}
-              />
-              {!imgLoaded && (
-                <div className="absolute inset-0 bg-surface-sunken animate-pulse" />
-              )}
-            </>
-          ) : (
-            <div className="w-full h-full flex items-center justify-center text-white/20">
-              <ImageIcon className="h-10 w-10" />
-            </div>
-          )}
-          <div className="absolute bottom-0 left-0 right-0 bg-lineaar-to-t from-black/60 to-transparent p-3">
+          <LazyImage projectId={projectId} sighting={sighting} className="w-full h-full" imgClassName="object-cover" />
+          <div className="absolute bottom-0 left-0 right-0 bg-linear-to-t from-black/80 to-transparent p-3 pointer-events-none">
             <p className="text-white/90 text-xs font-medium truncate">{filename}</p>
             <p className="text-white/50 text-[10px]">{new Date(sighting.created_at).toLocaleString()}</p>
           </div>
@@ -178,22 +160,33 @@ function ReviewCard({
 }
 
 export default function ReviewPage() {
-  const { activeProjectId: projectId, projects, activeProject } = useProject();
+  const { activeProjectId: projectId, activeProject } = useProject();
   
   const [sightings, setSightings] = useState<Sighting[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [processing, setProcessing] = useState<Record<string, boolean>>({});
+  const [sort, setSort] = useState<string>('date_desc');
 
   useEffect(() => {
-    if (!projectId) { setLoading(false); return; }
-    setLoading(true);
-    setError(null);
-    fetchNeedsReview(projectId)
-      .then((res) => setSightings(res.data || []))
-      .catch(() => setError('Failed to load review queue.'))
-      .finally(() => setLoading(false));
-  }, [projectId]);
+    async function loadData() {
+      if (!projectId) {
+        setLoading(false);
+        return;
+      }
+      setLoading(true);
+      setError(null);
+      try {
+        const res = await fetchNeedsReview(projectId, sort);
+        setSightings(res.data || []);
+      } catch {
+        setError('Failed to load review queue.');
+      } finally {
+        setLoading(false);
+      }
+    }
+    loadData();
+  }, [projectId, sort]);
 
   const handleConfirm = async (sighting: Sighting) => {
     if (!projectId) return;
@@ -238,18 +231,29 @@ export default function ReviewPage() {
                 </p>
               )}
             </div>
-            {!loading && (
-              <Badge 
-                className={`text-sm px-3 py-1 ${
-                  sightings.length > 0 
-                    ? 'bg-warning/15 text-warning border-warning/30' 
-                    : 'bg-success/15 text-success border-success/30'
-                }`}
-                variant="outline"
+            <div className="flex items-center gap-4">
+              <select
+                value={sort}
+                onChange={(e) => setSort(e.target.value)}
+                className="h-8 text-xs bg-surface border border-border-subtle rounded-md px-2 focus:ring-1 focus:ring-accent-forest outline-none"
               >
-                {sightings.length} {sightings.length === 1 ? 'sighting' : 'sightings'} pending
-              </Badge>
-            )}
+                <option value="date_desc">Newest First</option>
+                <option value="date_asc">Oldest First</option>
+                <option value="species">Species</option>
+              </select>
+              {!loading && (
+                <Badge 
+                  className={`text-sm px-3 py-1 ${
+                    sightings.length > 0 
+                      ? 'bg-warning/15 text-warning border-warning/30' 
+                      : 'bg-success/15 text-success border-success/30'
+                  }`}
+                  variant="outline"
+                >
+                  {sightings.length} {sightings.length === 1 ? 'sighting' : 'sightings'} pending
+                </Badge>
+              )}
+            </div>
           </div>
         </div>
       </div>
@@ -317,6 +321,7 @@ export default function ReviewPage() {
               <ReviewCard
                 key={s.id}
                 sighting={s}
+                projectId={projectId!}
                 processing={!!processing[s.id]}
                 onConfirm={() => handleConfirm(s)}
                 onCorrect={(corrected) => handleCorrect(s, corrected)}

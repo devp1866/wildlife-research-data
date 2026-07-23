@@ -44,6 +44,43 @@ export async function createProject(data: { name: string, description?: string }
   }
   return res.json();
 }
+
+export async function fetchProjectAnalytics(projectId: string) {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`${API_URL}/projects/${projectId}/analytics`, { headers });
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error('Failed to fetch analytics: ' + text);
+  }
+  return res.json();
+}
+
+export async function updateProject(projectId: string, data: { name: string, empty_frame_policy?: string }) {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`${API_URL}/projects/${projectId}`, {
+    method: 'PUT',
+    headers,
+    body: JSON.stringify(data)
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error('Failed to update project: ' + text);
+  }
+  return res.json();
+}
+
+export async function deleteProject(projectId: string) {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`${API_URL}/projects/${projectId}`, {
+    method: 'DELETE',
+    headers
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error('Failed to delete project: ' + text);
+  }
+  return true;
+}
 export async function fetchSightings(projectId: string, folderId?: string, tagId?: string) {
   const headers = await getAuthHeaders();
   
@@ -73,9 +110,12 @@ export async function createManualSighting(projectId: string, data: Record<strin
   return res.json();
 }
 
-export async function fetchNeedsReview(projectId: string) {
+export async function fetchNeedsReview(projectId: string, sort: string = 'date_desc') {
   const headers = await getAuthHeaders();
-  const res = await fetch(`${API_URL}/projects/${projectId}/sightings/needs-review`, { headers });
+  const url = new URL(`${API_URL}/projects/${projectId}/sightings/needs-review`);
+  url.searchParams.append('sort', sort);
+  
+  const res = await fetch(url.toString(), { headers });
   if (!res.ok) throw new Error('Failed to fetch needs-review sightings');
   return res.json();
 }
@@ -98,6 +138,13 @@ export async function fetchFolders(projectId: string) {
   const headers = await getAuthHeaders();
   const res = await fetch(`${API_URL}/projects/${projectId}/folders`, { headers });
   if (!res.ok) throw new Error('Failed to fetch folders');
+  return res.json();
+}
+
+export async function fetchFolderCounts(projectId: string) {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`${API_URL}/projects/${projectId}/folders/counts`, { headers });
+  if (!res.ok) throw new Error('Failed to fetch folder counts');
   return res.json();
 }
 

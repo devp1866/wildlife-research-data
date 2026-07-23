@@ -55,3 +55,46 @@ export const createProject = async (req: AuthenticatedRequest, res: Response, ne
     next(error);
   }
 };
+
+export const updateProject = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  try {
+    const { projectId } = req.params;
+    const { name, empty_frame_policy } = req.body;
+    
+    if (!name) {
+      res.status(400).json({ error: { message: 'Project name is required' } });
+      return;
+    }
+
+    const { data: project, error } = await supabase
+      .from('projects')
+      .update({ name, empty_frame_policy })
+      .eq('id', projectId)
+      .select()
+      .single();
+
+    if (error) throw error;
+
+    res.json(project);
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const deleteProject = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  try {
+    const { projectId } = req.params;
+
+    // Supabase foreign keys should handle cascade, but let's just delete the project directly
+    const { error } = await supabase
+      .from('projects')
+      .delete()
+      .eq('id', projectId);
+
+    if (error) throw error;
+
+    res.status(204).send();
+  } catch (error) {
+    next(error);
+  }
+};
