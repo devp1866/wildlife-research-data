@@ -20,7 +20,7 @@ import {
 import { 
   fetchFolders, fetchFolderCounts, fetchTags, fetchSightings, createManualSighting, createFolder, 
   updateFolder, deleteFolder, updateSighting, deleteSighting, bulkMoveSightings,
-  copySighting, getMediaUrl
+  copySighting
 } from "../../../lib/api";
 import { UploadDialog } from "../../../components/upload-dialog";
 import { SightingDetailModal } from "../../../components/sighting-detail-modal";
@@ -165,6 +165,7 @@ function FolderNode({
               onDragOver={onDragOver}
               onDrop={onDrop}
               isDragOver={false}
+              folderCounts={folderCounts}
             />
           ))}
         </div>
@@ -234,7 +235,7 @@ export default function ExplorerPage() {
     estimateSize: () => {
       if (!gridContainerRef.current) return 300;
       const colWidth = gridContainerRef.current.clientWidth / gridCols;
-      return (colWidth * 0.75) + 100; // aspect 4/3 + card content padding
+      return (colWidth * 0.75) + 124; // aspect 4/3 + card content and status badge row
     },
     overscan: 2,
   });
@@ -740,37 +741,13 @@ export default function ExplorerPage() {
                             )}
 
                             {/* Image */}
-                            <div className="aspect-4/3 relative">
+                            <div className="aspect-[4/3] relative isolate overflow-hidden bg-surface-sunken">
                               <LazyImage projectId={projectId} sighting={s} />
-
-                              {/* Status badges */}
-                              <div className="absolute top-2 right-2 flex flex-col gap-1 items-end">
-                                {s.status === 'needs_review' && (
-                                  <Badge className="bg-warning/90 text-white border-none shadow text-[10px] px-1.5 py-0 backdrop-blur-sm">
-                                    Needs Review
-                                  </Badge>
-                                )}
-                                {s.status === 'auto_tagged' && (
-                                  <Badge className="bg-accent-forest/90 text-white border-none shadow text-[10px] px-1.5 py-0 backdrop-blur-sm">
-                                    Auto Tagged
-                                  </Badge>
-                                )}
-                                {s.status === 'verified' && (
-                                  <Badge className="bg-success/90 text-white border-none shadow text-[10px] px-1.5 py-0 backdrop-blur-sm">
-                                    Verified
-                                  </Badge>
-                                )}
-                                {(s.status === 'unprocessed' || s.status === 'processing') && (
-                                  <Badge className="bg-surface/80 text-muted-foreground border-border-subtle text-[10px] px-1.5 py-0 backdrop-blur-sm">
-                                    Processing...
-                                  </Badge>
-                                )}
-                              </div>
 
                               {/* Review shortcut on needs_review */}
                               {needsReview && !isSelectionMode && (
                                 <button
-                                  className="absolute bottom-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity bg-warning/90 hover:bg-warning text-white text-[10px] px-2 py-0.5 rounded-full flex items-center gap-1 backdrop-blur-sm"
+                                  className="absolute bottom-2 right-2 z-20 opacity-0 group-hover:opacity-100 transition-opacity bg-warning/90 hover:bg-warning text-white text-[10px] px-2 py-0.5 rounded-full flex items-center gap-1 backdrop-blur-sm"
                                   onClick={(e) => { e.stopPropagation(); router.push('/review'); }}
                                 >
                                   <ExternalLink className="h-3 w-3" /> Review
@@ -794,6 +771,28 @@ export default function ExplorerPage() {
                               <p className="font-mono text-[10px] text-muted-foreground">
                                 {new Date(s.created_at).toLocaleDateString()}
                               </p>
+                              <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                                {s.status === 'needs_review' && (
+                                  <Badge className="bg-warning/90 text-white border-none shadow text-[10px] px-1.5 py-0">
+                                    Needs Review
+                                  </Badge>
+                                )}
+                                {s.status === 'auto_tagged' && (
+                                  <Badge className="bg-accent-forest/90 text-white border-none shadow text-[10px] px-1.5 py-0">
+                                    Auto Tagged
+                                  </Badge>
+                                )}
+                                {s.status === 'verified' && (
+                                  <Badge className="bg-success/90 text-white border-none shadow text-[10px] px-1.5 py-0">
+                                    Verified
+                                  </Badge>
+                                )}
+                                {(s.status === 'unprocessed' || s.status === 'processing') && (
+                                  <Badge className="bg-surface/80 text-muted-foreground border-border-subtle text-[10px] px-1.5 py-0">
+                                    Processing...
+                                  </Badge>
+                                )}
+                              </div>
                             </div>
                           </div>
                         );
