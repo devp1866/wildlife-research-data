@@ -741,7 +741,7 @@ export default function ExplorerPage() {
                             )}
 
                             {/* Image */}
-                            <div className="aspect-[4/3] relative isolate overflow-hidden bg-surface-sunken">
+                            <div className="aspect-4/3 relative isolate overflow-hidden bg-surface-sunken">
                               <LazyImage projectId={projectId} sighting={s} />
 
                               {/* Review shortcut on needs_review */}

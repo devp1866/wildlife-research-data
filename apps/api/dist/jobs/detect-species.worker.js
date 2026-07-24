@@ -1,0 +1,163 @@
+"use strict";
+/**
+ * detect-species.worker.ts
+ *
+ * Bull worker that processes the 'detect-species' queue.
+ * (Switched to Bull instead of BullMQ for Redis 3.x support on Windows dev environment)
+ *
+ * Flow (per Architecture.md §3.1):
+ *   1. Fetch image from S3
+ *   2. Call FastAPI /detect (MegaDetector)
+ *   3a. No animal → status='empty' (default keep) or delete if policy='discard'
+ *   3b. Animal detected → call FastAPI /classify on the best bounding box
+ *   4. Write species + confidence + bounding boxes into sightings.metadata (JSONB)
+ *   5. Set status='needs_review' (confidence < threshold) or 'auto_tagged'
+ *
+ * Error handling (per rules.md §3):
+ *   - Any exception during ML → status='ml_failed', sighting preserved
+ *   - The upload is NEVER lost because ML failed
+ *
+ * Confidence threshold: 0.7 (documented in memory.md)
+ *   - < 0.7  → 'needs_review'   (human must verify)
+ *   - ≥ 0.7  → 'auto_tagged'    (still shown in explorer; can still be verified)
+ */
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.startDetectWorker = startDetectWorker;
+const supabase_1 = require("../db/supabase");
+const storage_service_1 = require("../services/storage.service");
+const ml_client_service_1 = require("../services/ml-client.service");
+const queue_service_1 = require("../services/queue.service");
+const CONFIDENCE_THRESHOLD = 0.7;
+async function processJob(job) {
+    const { sightingId, s3ObjectKey, projectId, emptyFramePolicy, mimeType, originalFilename } = job.data;
+    console.log(`[Worker] Processing job ${job.id} — sighting ${sightingId}`);
+    // ── Step 1: Update status to 'processing' ─────────────────────────────────
+    await supabase_1.supabase
+        .from('sightings')
+        .update({ status: 'processing' })
+        .eq('id', sightingId);
+    try {
+        // ── Step 2: Fetch image from S3 ───────────────────────────────────────────
+        const imageBuffer = await (0, storage_service_1.getObjectBuffer)(s3ObjectKey);
+        // ── Step 3: Run MegaDetector ──────────────────────────────────────────────
+        const detection = await (0, ml_client_service_1.detectAnimal)(imageBuffer, mimeType, originalFilename);
+        console.log(`[Worker] Detection result for ${sightingId}: animal_detected=${detection.animal_detected}, max_confidence=${detection.max_confidence}`);
+        if (!detection.animal_detected) {
+            // ── No animal detected ────────────────────────────────────────────────
+            if (emptyFramePolicy === 'discard') {
+                // Delete S3 object and sighting row (user opted in to discarding)
+                console.log(`[Worker] Policy=discard, removing sighting ${sightingId} and S3 object`);
+                await (0, storage_service_1.deleteObject)(s3ObjectKey);
+                await supabase_1.supabase.from('sightings').delete().eq('id', sightingId);
+                console.log(`[Worker] Sighting ${sightingId} discarded per empty-frame policy.`);
+            }
+            else {
+                // Keep — mark as 'empty', leave sighting fully intact
+                const metadata = {
+                    detection: {
+                        animal_detected: false,
+                        max_confidence: 0,
+                        boxes: [],
+                    },
+                    original_filename: originalFilename,
+                    empty_frame_policy: emptyFramePolicy,
+                };
+                await supabase_1.supabase
+                    .from('sightings')
+                    .update({ status: 'empty', metadata })
+                    .eq('id', sightingId);
+                console.log(`[Worker] Sighting ${sightingId} marked as empty (keep policy).`);
+            }
+            return;
+        }
+        // ── Step 4: Animal detected — run classifier ──────────────────────────────
+        // Use the highest-confidence bounding box for classification crop
+        const bestBox = detection.boxes.length > 0
+            ? detection.boxes.reduce((prev, cur) => cur.confidence > prev.confidence ? cur : prev)
+            : undefined;
+        const classification = await (0, ml_client_service_1.classifySpecies)(imageBuffer, mimeType, bestBox, originalFilename);
+        console.log(`[Worker] Classification: species=${classification.species}, confidence=${classification.confidence}`);
+        // ── Step 4.5: Map to database species record ────────────────────────────
+        let speciesId = null;
+        if (classification.species && classification.species !== 'unknown') {
+            try {
+                const { data: existingSpecies } = await supabase_1.supabase
+                    .from('species')
+                    .select('id')
+                    .ilike('common_name', classification.species)
+                    .maybeSingle();
+                if (existingSpecies) {
+                    speciesId = existingSpecies.id;
+                }
+                else {
+                    const { data: newSpecies } = await supabase_1.supabase
+                        .from('species')
+                        .insert({
+                        common_name: classification.species,
+                        scientific_name: 'Unknown (Auto-generated)',
+                    })
+                        .select('id')
+                        .single();
+                    if (newSpecies) {
+                        speciesId = newSpecies.id;
+                    }
+                }
+            }
+            catch (err) {
+                console.error(`[Worker] Failed to map species to DB for ${classification.species}:`, err);
+                // Continue anyway so we don't fail the job just because species lookup failed
+            }
+        }
+        // ── Step 5: Determine final status ────────────────────────────────────────
+        const finalStatus = classification.confidence >= CONFIDENCE_THRESHOLD ? 'auto_tagged' : 'needs_review';
+        const metadata = {
+            detection: {
+                animal_detected: true,
+                max_confidence: detection.max_confidence,
+                boxes: detection.boxes,
+            },
+            classification: {
+                species: classification.species,
+                confidence: classification.confidence,
+                top5: classification.top5,
+            },
+            original_filename: originalFilename,
+            empty_frame_policy: emptyFramePolicy,
+            confidence_threshold: CONFIDENCE_THRESHOLD,
+        };
+        await supabase_1.supabase
+            .from('sightings')
+            .update({
+            status: finalStatus,
+            metadata,
+            species_id: speciesId,
+        })
+            .eq('id', sightingId);
+        console.log(`[Worker] Sighting ${sightingId} → status=${finalStatus}`);
+    }
+    catch (err) {
+        // ── ML failure: mark as ml_failed — NEVER lose the sighting ──────────────
+        console.error(`[Worker] ML pipeline failed for sighting ${sightingId}:`, err);
+        await supabase_1.supabase
+            .from('sightings')
+            .update({
+            status: 'ml_failed',
+            metadata: {
+                ml_error: err instanceof Error ? err.message : String(err),
+                original_filename: originalFilename,
+            },
+        })
+            .eq('id', sightingId);
+    }
+}
+function startDetectWorker() {
+    queue_service_1.detectQueue.process('detect-species', 5, processJob);
+    queue_service_1.detectQueue.on('completed', (job) => {
+        console.log(`[Worker] Job ${job.id} completed.`);
+    });
+    queue_service_1.detectQueue.on('failed', (job, err) => {
+        console.error(`[Worker] Job ${job.id} failed:`, err.message);
+    });
+    console.log('[Worker] detect-species worker started.');
+    return queue_service_1.detectQueue;
+}

@@ -12,6 +12,17 @@ export const createProject = async (req: AuthenticatedRequest, res: Response, ne
       return;
     }
 
+    // Ensure the user exists in public.users to satisfy foreign key constraints
+    const { error: userUpsertError } = await supabase
+      .from('users')
+      .upsert({ 
+        id: userId, 
+        email: req.user.email || '', 
+        full_name: req.user.user_metadata?.full_name || '' 
+      });
+      
+    if (userUpsertError) throw userUpsertError;
+
     // Find or create an organization for the user
     let orgId = req.body.org_id;
     if (!orgId) {
