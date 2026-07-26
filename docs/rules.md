@@ -11,13 +11,18 @@ Only use these unless a new library is explicitly approved and added here (with 
 
 **Frontend**
 - Next.js, React, Tailwind CSS, ShadCN UI, Recharts, Axios, Leaflet/Mapbox GL, `date-fns` (dates), `zod` (validation), `react-hook-form`
-- `@tanstack/react-virtual` — list/grid virtualization (Sighting Grid), approved as of Phase 4.5
 
 **Backend**
 - Express, `@supabase/supabase-js` (Postgres + Auth only), `@aws-sdk/client-s3` + `@aws-sdk/s3-request-presigner` (object storage), BullMQ, `ioredis`, `zod` (shared validation), `jsonwebtoken` (only if not fully delegated to Supabase Auth), `multer` or equivalent for upload handling, `winston` or `pino` for logging
 
 **ML Service**
-- FastAPI, Pydantic, Pillow/OpenCV (image preprocessing), PyTorch (MegaDetector + classifier inference), `python-multipart` (file uploads)
+- FastAPI, Pydantic, Pillow/OpenCV (image preprocessing), PyTorch (MegaDetector + classifier inference), `python-multipart` (file uploads) — confirm ARM64 wheels exist for each pinned version if deploying to the Oracle Ampere A1 shape per `Architecture.md` §6.2
+
+**Infrastructure (deployment only, not application code)**
+- Docker + Docker Compose — containerizes `apps/web`, `apps/api`, `apps/ml-service`, and Redis on the single deployment VM
+- Nginx — reverse proxy, the only process exposed on ports 80/443
+- Certbot (Let's Encrypt) — TLS
+- Do not also introduce PM2 alongside Docker Compose — pick one process supervisor (Compose's `restart` policy), not both
 
 **Explicitly avoid:**
 - A second UI component library alongside ShadCN (no MUI/Chakra mixed in — pick one, we picked ShadCN)
@@ -52,6 +57,7 @@ Only use these unless a new library is explicitly approved and added here (with 
 - Every API route (except `/auth/*`) must run through the auth + RBAC middleware — no exceptions, no "I'll add auth later"
 - RBAC checks are **project-scoped**, not just role-name checks — verify the user's role *within the specific project/org* being accessed on every request, not just that they're logged in
 - Never trust `project_id`/`org_id` sent from the frontend as the sole scoping mechanism — always cross-check against `project_members` server-side
+- On the deployed VM (per `Architecture.md` §6), `apps/ml-service` must not be reachable on any port Nginx exposes publicly — it stays on the Docker internal network only, called by `apps/api`. If you can `curl` the ML service's port from outside the VM, that's a boundary violation, fix it before considering deployment done.
 - Secrets (Supabase service key, JWT secret, Redis URL, **AWS access key/secret**) live in `.env`, never committed, never hardcoded — `.env.example` documents required keys with placeholder values only
 - The AWS IAM user/role used by the app must be scoped to only the project's S3 bucket (least-privilege) — never use root or overly-broad AWS credentials, even during development
 - File uploads: validate MIME type and size server-side before accepting, regardless of what the frontend claims

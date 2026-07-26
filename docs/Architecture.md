@@ -210,13 +210,40 @@ wildlife-research-platform/
 
 ---
 
-## 6. Deployment Shape (target, not necessarily MVP day one)
+## 6. Deployment Shape (revised — single Oracle Cloud VM)
 
-- **Frontend:** Vercel (or similar) — Next.js native fit
-- **API + Workers:** Any Node host (Railway/Render/etc.) — API and BullMQ workers can be separate processes/services for independent scaling
-- **ML Service:** Separate deployable unit (container), scaled independently from the API — this is *why* it's a separate service in the first place
-- **Database/Auth:** Supabase managed
-- **Object Storage:** AWS S3 bucket (region/bucket configured via `.env`, IAM user scoped to that bucket only — no root credentials)
-- **Redis:** Managed Redis instance (Upstash/Redis Cloud) for BullMQ
+> **Change log:** the original plan below split each service across a
+> separate managed provider (Vercel, a managed Node host, an independently
+> scaled ML container, managed Redis) so each piece could scale on its own.
+> That plan is **no longer what's being deployed** — Vercel's model doesn't
+> support running Node/Python long-lived services the way this stack
+> needs, so the whole app (frontend, API, ML service, Redis) now runs on a
+> **single Oracle Cloud Infrastructure (OCI) Always Free VM** instead. This
+> is a real architectural tradeoff, not just a hosting swap — see §6.3.
 
-This separation is intentional: the ML service is the most resource-hungry and the most likely to need independent scaling (or swapping models) without redeploying the whole app.
+### 6.1 What stays the same
+- **Database/Auth:** Supabase managed — unaffected by this change
+- **Object Storage:** AWS S3 bucket, IAM user scoped to that bucket only — unaffected by this change
+- The service boundary rule in §2 (frontend never calls the ML service directly, only through the Node API) still applies — it's enforced by which ports Nginx exposes, not by which cloud the services happen to run on
+
+### 6.2 What changes — single-VM shape
+
+- **Compute:** One OCI Always Free VM. Use the **Ampere A1 (ARM) shape**, not the AMD Micro shape — Always Free includes up to 4 OCPUs / 24GB RAM total on Ampere A1, versus roughly 1GB RAM on the AMD Micro shapes. The ML service (PyTorch + MegaDetector) will not run acceptably in ~1GB RAM; this decision matters, don't default to the AMD shape without re-checking this.
+  - **ARM compatibility check required:** PyTorch and OpenCV both publish ARM64 wheels, but confirm the exact versions pinned in `apps/ml-service/requirements.txt` (per `rules.md` §1) have ARM64 builds available before relying on this shape — if a pinned version lacks an ARM wheel, either bump the pin or build from source, and log whichever happened in `memory.md`.
+- **Containerization:** All three apps (`apps/web`, `apps/api`, `apps/ml-service`) plus Redis run as separate Docker containers via a single `docker-compose.yml` at the repo root. Containerizing (rather than running bare with PM2) keeps each app's dependencies isolated on a shared VM, which matters more here than it would across separate hosts.
+- **Reverse proxy:** Nginx runs on the VM (bare or containerized) and is the only thing exposed on ports 80/443. It routes:
+  - `/` → `apps/web` (Next.js, running via `next start`, not `next dev`)
+  - `/api/*` → `apps/api` (Express)
+  - `apps/ml-service` is **not** routed by Nginx at all — it stays reachable only on the Docker internal network, called by `apps/api`/the BullMQ worker exactly as before. This is what keeps the service boundary rule in §2 real rather than theoretical.
+- **TLS:** Let's Encrypt via Certbot, auto-renewed, terminated at Nginx.
+- **Process resilience:** Docker Compose's `restart: unless-stopped` policy on each service covers crash recovery — don't also add PM2 inside the containers, pick one supervisor mechanism, not both.
+- **Redis:** self-hosted in a container on the same VM (no separate managed Redis) — acceptable at this scale, but means Redis now competes for the same RAM/CPU as everything else. Watch this specifically if BullMQ concurrency (bumped to 5 in Phase 4.5) causes memory pressure.
+
+### 6.3 Tradeoffs this introduces (log these, don't pretend they don't exist)
+
+- **No independent scaling.** The whole point of the ML service being separate (per §2) was so it could scale independently. On one VM, it can't — if ML inference is running, it's consuming the same CPU/RAM the API and frontend need. Acceptable for a college submission and demo load; would need revisiting before any real research-org deployment.
+- **Single point of failure.** One VM going down takes down everything, including Supabase/S3-independent parts. Previously, a Node host outage wouldn't take down the ML service or vice versa.
+- **Resource contention under concurrent upload + inference load.** Worth actually load-testing (upload a real batch while the frontend is in use) rather than assuming it'll be fine, given the Always Free tier's fixed resource ceiling.
+- **Free tier is not guaranteed capacity forever** — Oracle's Always Free terms can change; this is fine for a project submission timeline, but don't treat it as a permanent home if this ever becomes a real deployment for a research group.
+
+This is a legitimate, defensible choice for a capstone submission — cheap, real cloud experience, genuinely deployed and reachable by URL. Just don't describe it in your report as equivalent to the original scaled-microservices plan; describe it as a conscious simplification with known tradeoffs, which is a stronger thing to say in a viva than pretending nothing changed.

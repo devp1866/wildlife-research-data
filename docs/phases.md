@@ -123,21 +123,25 @@
 
 ---
 
-## Phase 4.8 — UI Refinement & Performance
-**Goal:** Finalize the user interface, improve performance, and prepare the core application for production usage.
+## Phase 4.9 — Presentation 1 Deployment (Interim, Reduced Scope)
 
-- [x] Project Settings moved into a seamless Explorer sidebar tab with name syncing and deletion UI.
-- [x] Project Switcher UI redesigned for constrained sidebar layouts.
-- [x] Dashboard transformed into a functional hub with real-time stats and shortcuts.
-- [x] Universal `LazyImage` component implemented across Explorer, Sighting Detail Modal, and Review for smooth performance and IntersectionObserver-based lazy loading.
-- [x] Analytics Page created with Recharts for visualizing species distributions and verification status.
-- [x] Landing page, Login, and Registration pages refined with professional, production-ready UI.
-- [x] Global SEO metadata applied for production readiness.
-- [x] `memory.md` and app READMEs updated.
+**Goal:** Get whatever is functionally complete through Phase 4.8 actually deployed and demoable on the Oracle Cloud VM, in time for the first presentation — *without* waiting for Map/Export or Collaboration & Polish to be finished first.
+
+**Assumption made here (flag if wrong):** both Phase 5 (Map & Export) and Phase 6 (Collaboration & Polish) are being deferred until after Presentation 1, not just the map/GPS piece — since neither is required to demo what's already built (auth, projects, Explorer, upload, ML detection/classification, review/verification, dashboard, analytics page from 4.8). If Phase 6's collaboration features are actually needed for Presentation 1, say so and this phase's scope should include them.
+
+- [ ] Deploy exactly per `Architecture.md` §6 — Oracle Ampere A1 VM, Docker Compose (web/api/ml-service/redis), Nginx reverse proxy, ML service NOT publicly routed, Let's Encrypt TLS
+- [ ] ARM64 compatibility confirmed for `apps/ml-service/requirements.txt` per `rules.md` §1 (do this before spending time on anything else in this phase — it's the one thing that can quietly block everything)
+- [ ] Any UI element that references unbuilt Phase 5/6 features (e.g. a "Map" nav link, a "GeoJSON export" button) is either hidden/disabled with a clear "coming soon" state, or removed for now — do not ship a visibly broken link or a button that silently does nothing during a live demo
+- [ ] End-to-end smoke test on the deployed VM covering everything through Phase 4.8: login → create project → upload → detection/classification → review/verify → dashboard → analytics page
+- [ ] Seed the deployed instance with a small set of realistic demo data (a few real or representative camera trap images across at least 2-3 species, including at least one needs-review case) so the presentation isn't demoing an empty app
+- [ ] Basic load check under demo-realistic conditions (a few concurrent users clicking around during upload) — per `Architecture.md` §6.3's noted tradeoff, worth actually checking once, not assuming
+- [ ] `memory.md` updated: log that this is an *interim* deployment (Phase 5/6 intentionally excluded), note the exact commit/branch deployed, and note what's explicitly out of scope for Presentation 1 so a future session doesn't assume more was done than actually was
+
+**This is not the final deployment.** Phase 7 ("Testing, Deployment & Documentation") still happens later, after Phase 5 and Phase 6 are complete, and will redeploy the fuller feature set for the final presentation. Don't skip Phase 7's checklist later just because this phase already stood up the infrastructure once — re-verify everything on redeploy, since new features (map, exports, collaboration) bring their own risk of breaking something that worked here.
 
 ---
 
-## Phase 5 — Map & Export
+## Phase 5 — Map & Export *(DEFERRED — resume after Presentation 1)*
 **Goal:** Map view and data export are functional using verified + auto-tagged data. *(Analytics dashboard moved to Phase 4.7 — see above.)*
 
 - [ ] Map view plots GPS-tagged sightings (Leaflet/Mapbox)
@@ -147,7 +151,7 @@
 
 ---
 
-## Phase 6 — Collaboration & Polish
+## Phase 6 — Collaboration & Polish *(DEFERRED — resume after Presentation 1)*
 **Goal:** Multi-user project workflows feel solid; UI is coherent and presentable.
 
 - [ ] Invite/add collaborators to a project with a specific role
@@ -159,16 +163,19 @@
 
 ---
 
-## Phase 7 — Testing, Deployment & Documentation
-**Goal:** Project is deployed, demoable, and documentation is submission-ready.
+## Phase 7 — Testing, Deployment & Documentation (Final — after Presentation 1)
+**Goal:** Project is fully deployed with Phase 5 and Phase 6 included, demoable for the final presentation, and documentation is submission-ready. *(This redeploys/updates the same Oracle VM stood up in Phase 4.9 — that phase was an interim deploy, this is the full one.)*
 
 - [ ] Critical-path tests passing (auth/RBAC, detect→classify pipeline) per `rules.md` §6
-- [ ] Frontend deployed (Vercel or equivalent)
-- [ ] API + workers deployed
-- [ ] ML service deployed as separate service
-- [ ] End-to-end smoke test on deployed environment: upload → detect → classify → verify → dashboard → export
-- [ ] README finalized with setup + demo instructions
-- [ ] `memory.md` finalized with full project summary for submission/handoff
+- [ ] Oracle Cloud Always Free VM provisioned on the **Ampere A1 (ARM)** shape, not AMD Micro, per `Architecture.md` §6.2
+- [ ] ARM64 compatibility confirmed for all pinned `apps/ml-service/requirements.txt` packages (PyTorch, OpenCV/Pillow) — flag and resolve any without ARM wheels before proceeding
+- [ ] `apps/web`, `apps/api`, `apps/ml-service`, and Redis all containerized and running via a single `docker-compose.yml`
+- [ ] Nginx reverse proxy configured — routes `/` to web, `/api/*` to API; `apps/ml-service` is NOT publicly routed (internal Docker network only) — verify by attempting to `curl` its port from outside the VM and confirming it fails
+- [ ] TLS working via Let's Encrypt/Certbot, auto-renewal configured
+- [ ] End-to-end smoke test on the deployed VM: upload → detect → classify → verify → dashboard → export
+- [ ] Basic load check: upload a real batch while browsing the app, confirm no unacceptable slowdown from resource contention (per `Architecture.md` §6.3 — this is a known tradeoff of the single-VM shape, worth actually checking, not assuming)
+- [ ] README finalized with setup + demo instructions, including VM/Docker deployment steps
+- [ ] `memory.md` finalized with full project summary for submission/handoff, including the Vercel → Oracle single-VM deployment decision and reasoning
 - [ ] All docs (`PRD.md`, `Architecture.md`, `rules.md`, `Design.md`) reflect what was actually built, not just what was planned
 
 ---
