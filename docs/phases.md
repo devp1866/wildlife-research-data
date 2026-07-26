@@ -171,6 +171,8 @@
 - [ ] ARM64 compatibility confirmed for all pinned `apps/ml-service/requirements.txt` packages (PyTorch, OpenCV/Pillow) — flag and resolve any without ARM wheels before proceeding
 - [ ] `apps/web`, `apps/api`, `apps/ml-service`, and Redis all containerized and running via a single `docker-compose.yml`
 - [ ] Nginx reverse proxy configured — routes `/` to web, `/api/*` to API; `apps/ml-service` is NOT publicly routed (internal Docker network only) — verify by attempting to `curl` its port from outside the VM and confirming it fails
+- [ ] Public deployment hardening per `rules.md` §4a: Nginx `limit_req` rate limiting configured; `express-rate-limit` added to `apps/api` (tighter limits on `/auth/login` and upload endpoints specifically); `helmet` middleware added to `apps/api`; CORS on `apps/api` restricted to the actual deployed domain/IP, not `*`; `fail2ban` installed and running on the VM
+- [ ] Oracle Security List confirmed to allow only ports 22, 80, 443 — no app-internal ports opened for debugging convenience
 - [ ] TLS working via Let's Encrypt/Certbot, auto-renewal configured
 - [ ] End-to-end smoke test on the deployed VM: upload → detect → classify → verify → dashboard → export
 - [ ] Basic load check: upload a real batch while browsing the app, confirm no unacceptable slowdown from resource contention (per `Architecture.md` §6.3 — this is a known tradeoff of the single-VM shape, worth actually checking, not assuming)

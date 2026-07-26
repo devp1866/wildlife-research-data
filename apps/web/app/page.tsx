@@ -66,7 +66,7 @@ export default function Home() {
             <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-8">
               {[
                 { icon: Camera, title: "Bulk Uploads", desc: "Upload gigabytes of images securely to AWS S3 with fault-tolerant queues." },
-                { icon: Brain, title: "Auto-Tagging", desc: "MegaDetector v5 finds the animals. SpeciesNet identifies exactly what they are." },
+                { icon: Brain, title: "Auto-Tagging", desc: "MegaDetector V6 finds the animals. SpeciesNet identifies exactly what they are." },
                 { icon: Database, title: "Data Integrity", desc: "Built on a robust Postgres schema to keep your taxonomies and folders perfectly organized." },
                 { icon: MapIcon, title: "Spatial Analytics", desc: "Map your sightings geographically to track migration patterns and densities." }
               ].map((feature, i) => (

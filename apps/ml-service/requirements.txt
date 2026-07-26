@@ -1,6 +1,6 @@
 ## Wildlife Research — ML Service Dependencies
-# 
-# Install order (IMPORTANT):
+#
+# Install order:
 # 1. PyTorch CPU first (large, custom index):
 #    pip install torch==2.3.1+cpu torchvision==0.18.1+cpu \
 #        --index-url https://download.pytorch.org/whl/cpu
@@ -8,20 +8,26 @@
 # 2. Then the rest:
 #    pip install -r requirements.txt
 #
-# Numpy pinned to 1.26.4 (NumPy 2.x breaks SpeciesNet/yolov5 ABI)
-# opencv-python pinned to 4.x (5.x requires numpy>=2)
-# scipy pinned to <1.14 (1.14+ requires numpy>=2)
+# Notes:
+# - PytorchWildlife installs MegaDetector V6 (auto-downloads weights ~70MB on first use)
+# - numpy pinned to 1.26.4 (NumPy 2.x breaks SpeciesNet ABI)
+# - opencv-python pinned to 4.x (5.x requires numpy>=2)
+# - scipy pinned to <1.14 (1.14+ requires numpy>=2)
 
-fastapi==0.111.0
+fastapi==0.140.0
 uvicorn==0.30.1
-pydantic==2.7.4
+pydantic==2.13.4
 python-multipart==0.0.9
 Pillow==10.3.0
 
 # SpeciesNet — Google wildlife classifier (2000+ species, auto-downloads weights)
 speciesnet
 
+# PytorchWildlife — MegaDetector V6 (Microsoft, auto-downloads weights from HuggingFace)
+soundfile  # required by PytorchWildlife bioacoustics module
+librosa    # required by PytorchWildlife bioacoustics spectrograms
+PytorchWildlife
+
 numpy==1.26.4
 opencv-python>=4.1.1,<5
 scipy<1.14
-ultralytics

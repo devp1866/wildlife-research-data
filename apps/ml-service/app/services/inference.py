@@ -2,8 +2,14 @@
 inference.py — ML inference wrappers for MegaDetector and SpeciesNet.
 
 Production pipeline (per Architecture.md §3.1):
-  1. detect_animals()   — MegaDetector v5a: detects animal presence + bounding boxes
+  1. detect_animals()   — MegaDetector V6 (via PytorchWildlife): detects animal presence + bounding boxes
   2. classify_species() — SpeciesNetClassifier (google/cameratrapai): 2,000+ wildlife species
+
+MegaDetector V6:
+  Loaded via PytorchWildlife library. Weights auto-download from HuggingFace on first use (~70 MB).
+  No manual download required. Uses the compact YOLOv10-based model variant.
+  Classes: 0=animal, 1=person, 2=vehicle (same as V5).
+  Recommended threshold: 0.2 (model's own default — balances recall/precision for camera traps).
 
 SpeciesNet API contract (v5.x):
   - SpeciesNetClassifier.predict(filepath: str, img: PreprocessedImage) -> dict
@@ -11,15 +17,10 @@ SpeciesNet API contract (v5.x):
   - Returns: {"classifications": [{"label": str, "score": float}, ...top-5...]}
              or {"failures": [...]} on error
   - filepath arg is used only for logging — we pass a placeholder string
-
-MegaDetector:
-  Loaded via PyTorch hub. MDv5a weights must be downloaded manually.
-  See README.md. Expected at: app/models/megadetector/MDv5a.pt
 """
 
 import io
 import logging
-from pathlib import Path
 from typing import Optional
 
 import numpy as np
@@ -29,52 +30,47 @@ ImageFile.LOAD_TRUNCATED_IMAGES = True
 
 logger = logging.getLogger(__name__)
 
-# ─── Paths ────────────────────────────────────────────────────────────────────
-_MODEL_DIR = Path(__file__).parent.parent / "models"
-_MEGADETECTOR_PATH = _MODEL_DIR / "megadetector" / "MDv5a.pt"
+#  Constants 
+# MegaDetector V6 recommended default threshold (same as CLI default).
+# 0.2 is well-calibrated for camera-trap images: balances recall vs false positives.
+DETECTION_THRESHOLD = 0.2
 
-# ─── Constants ────────────────────────────────────────────────────────────────
-DETECTION_THRESHOLD = 0.2   # MegaDetector animal box confidence threshold
-MD_IMG_SIZE = 1280          # MegaDetector input resolution
+# Category IDs — identical to V5
+_CATEGORY_ANIMAL  = 0
+_CATEGORY_PERSON  = 1
+_CATEGORY_VEHICLE = 2
 
 
-# ─── MegaDetector ─────────────────────────────────────────────────────────────
+# MegaDetector V6 
 
 _megadetector_model = None  # Singleton — loaded once on first call
 
 
 def _load_megadetector():
-    """Load MegaDetector v5 (YOLOv5-based) once and cache it in memory."""
+    """
+    Load MegaDetector V6 (compact YOLOv10 variant) via PytorchWildlife.
+    Weights (~70 MB) are auto-downloaded from HuggingFace on first call and
+    cached in ~/.cache. Subsequent starts are instant.
+    """
     global _megadetector_model
     if _megadetector_model is not None:
         return _megadetector_model
 
-    if not _MEGADETECTOR_PATH.exists():
-        raise FileNotFoundError(
-            f"MegaDetector weights not found at {_MEGADETECTOR_PATH}. "
-            "Run the download step in README.md before starting the service."
-        )
+    logger.info("Loading MegaDetector V6 via PytorchWildlife (auto-downloads weights on first run) …")
+    from PytorchWildlife.models import detection as pw_detection
 
-    import torch
-
-    logger.info(f"Loading MegaDetector from {_MEGADETECTOR_PATH} …")
-    model = torch.hub.load(
-        "ultralytics/yolov5",
-        "custom",
-        path=str(_MEGADETECTOR_PATH),
-        force_reload=False,
-        trust_repo=True,
+    model = pw_detection.MegaDetectorV6(
+        version="MDV6-yolov10-e",  # Extra-large YOLOv10 — highest accuracy MDv6 variant
+        device="cpu",              # CPU mode; change to "cuda" if GPU is available
     )
-    model.conf = DETECTION_THRESHOLD
-    model.eval()
     _megadetector_model = model
-    logger.info("MegaDetector loaded successfully.")
+    logger.info("MegaDetector V6 loaded successfully.")
     return model
 
 
 def detect_animals(image_bytes: bytes) -> dict:
     """
-    Run MegaDetector v5a on an image to detect animals.
+    Run MegaDetector V6 on an image to detect animals.
 
     Returns:
         {
@@ -88,31 +84,40 @@ def detect_animals(image_bytes: bytes) -> dict:
     img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
     img_w, img_h = img.size
 
-    results = model(img, size=MD_IMG_SIZE)
-    detections = results.xyxy[0].cpu().numpy()  # shape: [N, 6] = [x1,y1,x2,y2,conf,cls]
+    img_arr = np.array(img)
+    result = model.single_image_detection(img_arr, img_path="image.jpg")
 
-    # MegaDetector classes: 0=animal, 1=person, 2=vehicle
-    animal_boxes = [d for d in detections if int(d[5]) == 0]
+    detections = result.get("detections")
+    if detections is None or len(detections.xyxy) == 0:
+        return {"animal_detected": False, "max_confidence": 0.0, "boxes": []}
 
-    if not animal_boxes:
+    xyxy       = detections.xyxy        # np.ndarray shape [N, 4]
+    confidences = detections.confidence  # np.ndarray shape [N]
+    class_ids   = detections.class_id    # np.ndarray shape [N]
+
+    # Filter to animal class (id=0) above confidence threshold
+    animal_mask = (class_ids == _CATEGORY_ANIMAL) & (confidences >= DETECTION_THRESHOLD)
+    animal_xyxy = xyxy[animal_mask]
+    animal_conf = confidences[animal_mask]
+
+    if len(animal_xyxy) == 0:
         return {"animal_detected": False, "max_confidence": 0.0, "boxes": []}
 
     boxes = []
-    for d in animal_boxes:
-        x1, y1, x2, y2, conf = float(d[0]), float(d[1]), float(d[2]), float(d[3]), float(d[4])
+    for (x1, y1, x2, y2), conf in zip(animal_xyxy, animal_conf):
         boxes.append({
-            "x1": round(x1 / img_w, 4),
-            "y1": round(y1 / img_h, 4),
-            "x2": round(x2 / img_w, 4),
-            "y2": round(y2 / img_h, 4),
-            "confidence": round(conf, 4),
+            "x1": round(float(x1) / img_w, 4),
+            "y1": round(float(y1) / img_h, 4),
+            "x2": round(float(x2) / img_w, 4),
+            "y2": round(float(y2) / img_h, 4),
+            "confidence": round(float(conf), 4),
         })
 
     max_conf = max(b["confidence"] for b in boxes)
     return {"animal_detected": True, "max_confidence": max_conf, "boxes": boxes}
 
 
-# ─── SpeciesNet Classifier ────────────────────────────────────────────────────
+#  SpeciesNet Classifier 
 
 _speciesnet_classifier = None  # Singleton — loaded once, model weights auto-download
 

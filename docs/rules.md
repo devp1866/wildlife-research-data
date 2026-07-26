@@ -62,6 +62,30 @@ Only use these unless a new library is explicitly approved and added here (with 
 - The AWS IAM user/role used by the app must be scoped to only the project's S3 bucket (least-privilege) — never use root or overly-broad AWS credentials, even during development
 - File uploads: validate MIME type and size server-side before accepting, regardless of what the frontend claims
 
+### 4a. Public deployment hardening (added for Oracle VM deployment, Phase 4.9)
+
+The API being reachable via `/api/*` through Nginx is expected — a
+browser-based frontend has to reach it. "Hiding" it isn't real security
+since it's visible in every request the frontend itself makes. These are
+the measures that actually reduce risk once the app is publicly reachable:
+
+- **Rate limiting at two layers:** Nginx (`limit_req`, stops raw request
+  floods before they even reach the app) AND `express-rate-limit` in
+  `apps/api` (stops abuse of specific expensive endpoints like login and
+  upload, with tighter limits than the general Nginx layer)
+- **`helmet` middleware** in `apps/api` — sets secure HTTP headers
+  (disables `X-Powered-By`, sets sane CSP/HSTS defaults) with one line
+- **CORS locked to the actual deployed domain/IP** — not `*` — so the API
+  only accepts browser requests originating from your own frontend, not
+  from an arbitrary third-party page
+- **`fail2ban` on the VM itself** — bans IPs after repeated failed SSH
+  login attempts. SSH (port 22), not the app, is the most commonly
+  attacked surface on any public VM
+- **Never widen the Oracle Security List beyond 22/80/443** — no reason
+  to open 4000, 8000, 6379, or any app-internal port at the cloud firewall
+  level, even temporarily for debugging — use `docker compose logs`/`exec`
+  instead of opening a port to check something
+
 ## 5. Boundaries for AI Agents Working on This Codebase
 
 - **Do not** introduce a new library, database, or major architectural pattern without checking it against this file first. If it's not in the allow-list and seems necessary, stop and flag it rather than silently adding it.

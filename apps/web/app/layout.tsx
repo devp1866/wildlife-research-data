@@ -19,6 +19,7 @@ const fontMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL('https://wildlife-research.org'),
   title: {
     default: "WildlifeData | AI-Powered Camera Trap Analysis",
     template: "%s | WildlifeData"

@@ -5,7 +5,7 @@ A full-stack monorepo for wildlife research, providing an interface to upload ca
 ## Architecture
 - **Web (`apps/web`)**: Next.js (React) frontend. Runs on `http://localhost:3000`.
 - **API (`apps/api`)**: Node.js / Express backend with a Bull worker queue. Runs on `http://localhost:3001`.
-- **ML Service (`apps/ml-service`)**: Python / FastAPI inference server running YOLOv5 MegaDetector and Google SpeciesNet. Runs on `http://127.0.0.1:8000`.
+- **ML Service (`apps/ml-service`)**: Python / FastAPI inference server running MegaDetector V6 and Google SpeciesNet. Runs on `http://127.0.0.1:8000`.
 
 ---
 
@@ -54,8 +54,7 @@ NEXT_PUBLIC_API_URL="http://localhost:3001/api"
 You will need to open **three separate terminals** to run the three services simultaneously. 
 
 ### Terminal 1: ML Service (Python)
-The ML service uses PyTorch, MegaDetector, and SpeciesNet. It is highly recommended to use a virtual environment.
-**Important:** The required dependencies include `ultralytics` and `numpy==1.26.4` (for YOLOv5 compatibility).
+**Important:** It is highly recommended to use a virtual environment.
 
 ```bash
 cd apps/ml-service

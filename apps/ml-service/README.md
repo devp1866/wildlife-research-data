@@ -1,8 +1,7 @@
 # Wildlife Research — ML Service
 
-FastAPI microservice providing animal detection (MegaDetector v5) and
-species classification (EfficientNet-B0 baseline) for the Wildlife Research
-Data Management Platform.
+FastAPI microservice providing animal detection (**MegaDetector V6**) and
+species classification (**SpeciesNet**) for the Wildlife Research Data Management Platform.
 
 > **Internal service only.** This is not public-facing. It is called
 > exclusively by the Node.js API worker (`apps/api/src/jobs/detect-species.worker.ts`).
@@ -12,7 +11,7 @@ Data Management Platform.
 ## Prerequisites
 
 - Python 3.10 or later (tested on 3.12.4)
-- Internet access for initial model weight download
+- Internet access for initial model weight downloads (both models auto-download on first startup)
 
 ---
 
@@ -49,44 +48,12 @@ Then install the remaining dependencies:
 pip install -r requirements.txt
 ```
 
-> **Note:** `requirements.txt` intentionally lists exact pinned versions for
-> reproducibility. Do not loosen version constraints without testing.
+> **No manual model download required.** Both MegaDetector V6 and SpeciesNet
+> download their weights automatically from HuggingFace on first startup.
 
 ---
 
-## 3. Download MegaDetector Weights
-
-MegaDetector weights are **NOT** included in git (they are large binary files,
-covered by `.gitignore` via `*.pt`). Download them from the official Microsoft
-CameraTraps release:
-
-```bash
-# From inside apps/ml-service/
-mkdir -p app/models/megadetector
-
-# Download MDv5a (recommended — best accuracy on camera-trap images)
-curl -L -o app/models/megadetector/MDv5a.pt \
-  "https://github.com/microsoft/CameraTraps/releases/download/v5.0/md_v5a.0.0.pt"
-```
-
-**Alternative (PowerShell on Windows):**
-```powershell
-New-Item -ItemType Directory -Path "app\models\megadetector" -Force
-Invoke-WebRequest -Uri "https://github.com/microsoft/CameraTraps/releases/download/v5.0/md_v5a.0.0.pt" `
-  -OutFile "app\models\megadetector\MDv5a.pt"
-```
-
-After download, confirm the file exists:
-```
-apps/ml-service/app/models/megadetector/MDv5a.pt   (~675 MB)
-```
-
-> The species classifier (EfficientNet-B0) downloads its weights automatically
-> from HuggingFace/PyPI on first startup via `timm`. No manual step needed.
-
----
-
-## 4. Start the Service
+## 3. Start the Service
 
 ```bash
 # With venv activated:
@@ -96,28 +63,47 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 The service will be available at `http://localhost:8000`.
 API docs: `http://localhost:8000/docs`
 
+**On first startup**, the service will automatically download:
+- **MegaDetector V6** weights (~70 MB) — cached to `~/.cache/PytorchWildlife/`
+- **SpeciesNet** weights — cached to `~/.cache/huggingface/`
+
+Subsequent starts are instant (cached weights are reused).
+
 ---
 
-## 5. Endpoints
+## 4. Endpoints
 
 | Method | Path        | Description |
 |--------|-------------|-------------|
 | GET    | `/health`   | Health check |
-| POST   | `/detect`   | Run MegaDetector on an uploaded image |
+| POST   | `/detect`   | Run MegaDetector V6 on an uploaded image |
 | POST   | `/classify` | Classify species in an uploaded image (optionally cropped) |
 
 ---
 
-## 6. Model Status
+## 5. Model Status
 
-| Model | Status | Notes |
-|-------|--------|-------|
-| MegaDetector v5a | ✅ Production | Official Microsoft/CameraTraps release (~675 MB, manual download) |
-| SpeciesNet classifier | ✅ Production-grade | Official Google classifier (github.com/google/cameratrapai). 2,000+ wildlife species. Weights download automatically from HuggingFace on first use. |
+| Model | Version | Status | Notes |
+|-------|---------|--------|-------|
+| MegaDetector | **V6** (MDV6b) | ✅ Production | Microsoft/PytorchWildlife. ~70 MB. **Auto-downloads on first use.** +12% recall vs V5. |
+| SpeciesNet classifier | Latest | ✅ Production-grade | Google/cameratrapai. 2,000+ wildlife species. Auto-downloads from HuggingFace. |
 
-**Pipeline:** MegaDetector detects animals and provides bounding boxes.
+**Pipeline:** MegaDetector V6 detects animals and provides bounding boxes.
 SpeciesNet then classifies the cropped animal region for species identification.
 This is the state-of-the-art pipeline for camera trap analysis.
+
+---
+
+## 6. MegaDetector V6 vs V5 — Why Upgrade?
+
+| | MDv5a (legacy) | MDv6b (current) |
+|---|---|---|
+| Size | ~675 MB (manual download) | ~70 MB (auto-download) |
+| Architecture | YOLOv5 (2020) | YOLOv10 (modern) |
+| Animal recall | Baseline | **+12% higher** |
+| Inference speed | Baseline | **~5× faster** |
+| Setup | Manual `.pt` file required | Automatic via HuggingFace |
+| Maintenance | Legacy | Actively developed |
 
 ---
 
@@ -126,6 +112,6 @@ This is the state-of-the-art pipeline for camera trap analysis.
 Create an `.env` file in `apps/ml-service/` if needed:
 
 ```env
-# No required environment variables for Phase 4 MVP
-# Future: confidence thresholds, country code for SpeciesNet geo-filtering
+# No required environment variables for current phase
+# Future: country code for SpeciesNet geo-filtering
 ```
