@@ -6,11 +6,11 @@ import { Badge } from '@/components/ui/badge';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Input } from '@/components/ui/input';
 import { useState, useEffect } from 'react';
-import { updateSighting, deleteSighting, assignTagToSighting, removeTagFromSighting, getMediaUrl, verifySighting } from '@/lib/api';
+import { updateSighting, deleteSighting, assignTagToSighting, removeTagFromSighting, getMediaUrl, verifySighting, rescanSighting } from '@/lib/api';
 import { useRouter } from 'next/navigation';
 import { 
   X, Trash2, Edit3, Check, ExternalLink, Tag, Plus,
-  BarChart2, FileText, AlertTriangle, Calendar, Hash
+  BarChart2, FileText, AlertTriangle, Calendar, Hash, RefreshCw
 } from 'lucide-react';
 import { LazyImage } from './lazy-image';
 
@@ -74,6 +74,7 @@ export function SightingDetailModal({
   const [activeTab, setActiveTab] = useState<'ai' | 'notes' | 'tags'>('ai');
   const [correction, setCorrection] = useState("");
   const [correcting, setCorrecting] = useState(false);
+  const [rescanning, setRescanning] = useState(false);
 
   const [prevSightingId, setPrevSightingId] = useState<string | null>(null);
   if (sighting && sighting.id !== prevSightingId) {
@@ -168,6 +169,20 @@ export function SightingDetailModal({
     }
   };
 
+  const handleRescan = async () => {
+    try {
+      setRescanning(true);
+      await rescanSighting(projectId, sighting.id);
+      if (onUpdated) onUpdated();
+      onClose(); // Close modal on success to see it in explorer as "processing"
+    } catch (err) {
+      console.error(err);
+      alert('Failed to rescan sighting');
+    } finally {
+      setRescanning(false);
+    }
+  };
+
   const availableTags = projectTags.filter(t => !sightingTags.includes(t.id));
 
   return (
@@ -211,6 +226,18 @@ export function SightingDetailModal({
                 className="absolute bottom-4 right-4 flex items-center gap-2 px-4 py-2 bg-warning text-white rounded-lg text-sm font-medium shadow-lg hover:bg-warning/90 transition-colors"
               >
                 <ExternalLink className="h-4 w-4" /> Review This Image
+              </button>
+            )}
+
+            {/* Rescan ML CTA */}
+            {sighting.status === 'ml_failed' && (
+              <button
+                onClick={handleRescan}
+                disabled={rescanning}
+                className="absolute bottom-4 right-4 flex items-center gap-2 px-4 py-2 bg-error text-white rounded-lg text-sm font-medium shadow-lg hover:bg-error/90 transition-colors disabled:opacity-50"
+              >
+                <RefreshCw className={`h-4 w-4 ${rescanning ? 'animate-spin' : ''}`} /> 
+                {rescanning ? 'Requeuing...' : 'Retry ML Scan'}
               </button>
             )}
           </div>

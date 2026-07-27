@@ -4,7 +4,8 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { 
   Folder, FolderOpen, Tag, Plus, Image as ImageIcon, UploadCloud, 
   MoreHorizontal, Edit, Trash, FolderPlus, ChevronRight, ChevronDown,
-  CheckSquare, Move, Copy, X, AlertTriangle, ExternalLink, Settings
+  CheckSquare, Move, Copy, X, AlertTriangle, ExternalLink, Settings,
+  Filter, ArrowDownAZ
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -183,6 +184,8 @@ export default function ExplorerPage() {
   const [activeFolder, setActiveFolder] = useState<string | null>(null);
   const [tags, setTags] = useState<TagItem[]>([]);
   const [activeTags, setActiveTags] = useState<string[]>([]);
+  const [activeStatus, setActiveStatus] = useState<string>('all');
+  const [activeSort, setActiveSort] = useState<string>('date_desc');
   const [leftRailTab, setLeftRailTab] = useState<'folders' | 'settings'>('folders');
   const [sightings, setSightings] = useState<SightingItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -253,10 +256,10 @@ export default function ExplorerPage() {
 
   const refreshSightings = useCallback(() => {
     if (!projectId) return;
-    fetchSightings(projectId, activeFolder || undefined, activeTags.join(',') || undefined)
+    fetchSightings(projectId, activeFolder || undefined, activeTags.join(',') || undefined, activeStatus, activeSort)
       .then(res => setSightings(res.data))
       .catch(console.error);
-  }, [projectId, activeFolder, activeTags]);
+  }, [projectId, activeFolder, activeTags, activeStatus, activeSort]);
 
   // Auto-refresh processing sightings every 5 seconds
   useEffect(() => {
@@ -264,13 +267,13 @@ export default function ExplorerPage() {
     if (!hasProcessing || !projectId) return;
 
     const intervalId = setInterval(() => {
-      fetchSightings(projectId, activeFolder || undefined, activeTags.join(',') || undefined)
+      fetchSightings(projectId, activeFolder || undefined, activeTags.join(',') || undefined, activeStatus, activeSort)
         .then(res => setSightings(res.data))
         .catch(console.error);
     }, 5000);
 
     return () => clearInterval(intervalId);
-  }, [sightings, projectId, activeFolder, activeTags]);
+  }, [sightings, projectId, activeFolder, activeTags, activeStatus, activeSort]);
 
   useEffect(() => {
     if (!projectId) return;
@@ -281,7 +284,7 @@ export default function ExplorerPage() {
         const [foldersRes, tagsRes, sightingsRes] = await Promise.all([
           fetchFolders(projectId),
           fetchTags(projectId),
-          fetchSightings(projectId)
+          fetchSightings(projectId, undefined, undefined, activeStatus, activeSort)
         ]);
         if (!mounted) return;
         setFolders(foldersRes.data);
@@ -303,7 +306,7 @@ export default function ExplorerPage() {
   useEffect(() => {
     refreshSightings();
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeFolder, activeTags]);
+  }, [activeFolder, activeTags, activeStatus, activeSort]);
 
   const toggleTag = (id: string) => {
     setActiveTags(prev => prev.includes(id) ? prev.filter(t => t !== id) : [...prev, id]);
@@ -589,6 +592,50 @@ export default function ExplorerPage() {
 
           {/* Actions */}
           <div className="flex items-center gap-2 shrink-0">
+            {/* Filter */}
+            <DropdownMenu>
+              <DropdownMenuTrigger title="Filter by status" className="inline-flex items-center gap-1.5 h-8 px-3 text-xs border border-border-subtle rounded-md bg-surface-sunken hover:bg-surface transition-colors text-foreground">
+                <Filter className="h-3.5 w-3.5" /> 
+                <span className="hidden sm:inline capitalize">{activeStatus.replace('_', ' ')}</span>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-40">
+                <DropdownMenuLabel>Status Filter</DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                {[
+                  { value: 'all', label: 'All' },
+                  { value: 'needs_review', label: 'Needs Review' },
+                  { value: 'verified', label: 'Verified' },
+                  { value: 'ml_failed', label: 'ML Failed' },
+                  { value: 'empty', label: 'Blank' }
+                ].map(opt => (
+                  <DropdownMenuItem key={opt.value} onClick={() => setActiveStatus(opt.value)} className={activeStatus === opt.value ? 'bg-accent-forest/10 font-medium text-accent-forest' : ''}>
+                    {opt.label}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+
+            {/* Sort */}
+            <DropdownMenu>
+              <DropdownMenuTrigger title="Sort sightings" className="inline-flex items-center gap-1.5 h-8 px-3 text-xs border border-border-subtle rounded-md bg-surface-sunken hover:bg-surface transition-colors text-foreground">
+                <ArrowDownAZ className="h-3.5 w-3.5" /> 
+                <span className="hidden sm:inline">Sort</span>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-40">
+                <DropdownMenuLabel>Sort By</DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={() => setActiveSort('date_desc')} className={activeSort === 'date_desc' ? 'bg-accent-forest/10 font-medium text-accent-forest' : ''}>
+                  Date (Newest)
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setActiveSort('date_asc')} className={activeSort === 'date_asc' ? 'bg-accent-forest/10 font-medium text-accent-forest' : ''}>
+                  Date (Oldest)
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setActiveSort('name_asc')} className={activeSort === 'name_asc' ? 'bg-accent-forest/10 font-medium text-accent-forest' : ''}>
+                  Name (A-Z)
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+
             {isSelectionMode && selectedSightings.length > 0 && (
               <>
                 {/* Select All */}
@@ -650,11 +697,8 @@ export default function ExplorerPage() {
               <CheckSquare className="h-3.5 w-3.5 mr-1" />
               {isSelectionMode ? <><X className="h-3 w-3 mr-1" />Exit</>  : 'Select'}
             </Button>
-            <Button size="sm" variant="outline" onClick={() => setIsUploadModalOpen(true)} className="h-8 text-xs border-border-subtle">
+            <Button size="sm" variant="outline" onClick={() => setIsUploadModalOpen(true)} className="h-8 text-xs border-border-subtle bg-accent-forest text-white hover:bg-accent-forest/90 border-none">
               <UploadCloud className="h-3.5 w-3.5 mr-1" /> Upload
-            </Button>
-            <Button size="sm" onClick={() => setIsModalOpen(true)} className="h-8 text-xs bg-accent-forest text-white hover:opacity-90">
-              <Plus className="h-3.5 w-3.5 mr-1" /> New Note
             </Button>
           </div>
         </div>

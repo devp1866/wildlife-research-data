@@ -9,7 +9,7 @@ import path from 'path';
 export const getSightings = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
     const { projectId } = req.params;
-    const { folder, tags, sort } = req.query;
+    const { folder, tags, sort, status } = req.query;
 
     const selectString = tags 
       ? `*, species ( common_name, scientific_name ), sighting_tags!inner ( tag_id )`
@@ -25,6 +25,18 @@ export const getSightings = async (req: AuthenticatedRequest, res: Response, nex
         query = query.is('folder_id', null);
       } else {
         query = query.eq('folder_id', folder as string);
+      }
+    }
+
+    if (status && status !== 'all') {
+      if (status === 'ml_failed') {
+        query = query.eq('status', 'ml_failed');
+      } else if (status === 'needs_review') {
+        query = query.eq('status', 'needs_review');
+      } else if (status === 'verified') {
+        query = query.eq('status', 'verified');
+      } else if (status === 'empty') {
+        query = query.eq('status', 'empty');
       }
     }
 
@@ -52,11 +64,28 @@ export const getSightings = async (req: AuthenticatedRequest, res: Response, nex
       query = query.order('timestamp', { ascending: false });
     }
 
-    const { data, error } = await query;
+    let { data, error } = await query;
     if (error) throw error;
     
+    // In-memory sort for name (since it's inside metadata JSONB)
+    if (data) {
+      if (sort === 'name_asc') {
+        data.sort((a, b) => {
+          const nameA = (a.metadata?.original_filename || '').toLowerCase();
+          const nameB = (b.metadata?.original_filename || '').toLowerCase();
+          return nameA.localeCompare(nameB);
+        });
+      } else if (sort === 'name_desc') {
+        data.sort((a, b) => {
+          const nameA = (a.metadata?.original_filename || '').toLowerCase();
+          const nameB = (b.metadata?.original_filename || '').toLowerCase();
+          return nameB.localeCompare(nameA);
+        });
+      }
+    }
+    
     // Format tags and fetch presigned URLs
-    const formattedPromises = data.map(async (s) => {
+    const formattedPromises = data!.map(async (s) => {
       const { sighting_tags, ...rest } = s;
       
       let mediaUrl = null;
@@ -530,6 +559,54 @@ export const copySighting = async (req: AuthenticatedRequest, res: Response, nex
 
     if (copyError) throw copyError;
     res.status(201).json({ data: copy });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// Rescan a sighting that failed ML processing
+export const rescanSighting = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  try {
+    const { projectId, sightingId } = req.params;
+
+    // Fetch the sighting to ensure it belongs to the project and has an S3 key
+    const { data: sighting, error: fetchError } = await supabase
+      .from('sightings')
+      .select('id, s3_object_key, metadata')
+      .eq('id', sightingId)
+      .eq('project_id', projectId)
+      .single();
+
+    if (fetchError || !sighting) {
+      return res.status(404).json({ error: { message: 'Sighting not found' } });
+    }
+
+    if (!sighting.s3_object_key) {
+      return res.status(400).json({ error: { message: 'Sighting has no image to scan' } });
+    }
+
+    // Reset status to unprocessed
+    const { error: updateError } = await supabase
+      .from('sightings')
+      .update({ status: 'unprocessed' })
+      .eq('id', sightingId);
+
+    if (updateError) throw updateError;
+
+    // Requeue
+    const metadata = (sighting.metadata as Record<string, unknown>) || {};
+    const emptyFramePolicy = (metadata.empty_frame_policy as 'keep' | 'discard') || 'keep';
+    
+    await detectQueue.add('detect-species', {
+      sightingId: sighting.id,
+      s3ObjectKey: sighting.s3_object_key,
+      projectId,
+      emptyFramePolicy,
+      mimeType: metadata.mime_type || 'image/jpeg',
+      originalFilename: metadata.original_filename || 'unknown.jpg',
+    });
+
+    res.json({ success: true, message: 'Sighting queued for ML rescan' });
   } catch (error) {
     next(error);
   }

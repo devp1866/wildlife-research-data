@@ -47,6 +47,7 @@ router.post('/sightings/:sightingId/verify', requireProjectRole(['admin', 'proje
 router.post('/sightings/:sightingId/tags', requireProjectRole(['admin', 'project_lead', 'researcher']), sightingsController.assignTag);
 router.delete('/sightings/:sightingId/tags/:tagId', requireProjectRole(['admin', 'project_lead', 'researcher']), sightingsController.removeTag);
 router.post('/sightings/:sightingId/copy', requireProjectRole(['admin', 'project_lead', 'researcher']), sightingsController.copySighting);
+router.post('/sightings/:sightingId/rescan', requireProjectRole(['admin', 'project_lead', 'researcher']), sightingsController.rescanSighting);
 router.patch('/sightings/:sightingId', requireProjectRole(['admin', 'project_lead', 'researcher']), sightingsController.updateSighting);
 router.delete('/sightings/:sightingId', requireProjectRole(['admin', 'project_lead', 'researcher']), sightingsController.deleteSighting);
 

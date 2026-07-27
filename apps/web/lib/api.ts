@@ -81,12 +81,14 @@ export async function deleteProject(projectId: string) {
   }
   return true;
 }
-export async function fetchSightings(projectId: string, folderId?: string, tagId?: string) {
+export async function fetchSightings(projectId: string, folderId?: string, tagId?: string, status?: string, sort?: string) {
   const headers = await getAuthHeaders();
   
   const params = new URLSearchParams();
   if (folderId) params.append('folder', folderId);
   if (tagId) params.append('tags', tagId);
+  if (status && status !== 'all') params.append('status', status);
+  if (sort) params.append('sort', sort);
   
   const qs = params.toString();
   const url = `${API_URL}/projects/${projectId}/sightings${qs ? `?${qs}` : ''}`;
@@ -238,6 +240,16 @@ export async function deleteSighting(projectId: string, sightingId: string) {
   });
   if (!res.ok) throw new Error('Failed to delete sighting');
   return true;
+}
+
+export async function rescanSighting(projectId: string, sightingId: string) {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`${API_URL}/projects/${projectId}/sightings/${sightingId}/rescan`, {
+    method: 'POST',
+    headers
+  });
+  if (!res.ok) throw new Error('Failed to rescan sighting');
+  return res.json();
 }
 
 // On-demand presigned URL for a single sighting's media
