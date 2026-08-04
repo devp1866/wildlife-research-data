@@ -49,6 +49,8 @@
   --color-accent-amber: var(--accent-amber);
   --color-accent-rust: var(--accent-rust);
   --color-accent-sky: var(--accent-sky);
+  --color-canopy-deep: var(--canopy-deep);
+  --color-canopy-mid: var(--canopy-mid);
   
   --color-success: var(--accent-forest);
   --color-warning: var(--accent-amber);
@@ -89,6 +91,8 @@
   --accent-amber: #B5720B;
   --accent-rust: #A6402F;
   --accent-sky: #2A6F94;
+  --canopy-deep: #173321;
+  --canopy-mid: #3E7A4E;
   
   --radius: 0.375rem; /* 6px as per Design.md */
   
@@ -129,6 +133,8 @@
   --accent-amber: #B5720B;
   --accent-rust: #A6402F;
   --accent-sky: #2A6F94;
+  --canopy-deep: #173321;
+  --canopy-mid: #3E7A4E;
   
   --sidebar: #20241C;
   --sidebar-foreground: #F7F8F4;

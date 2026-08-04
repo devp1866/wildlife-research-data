@@ -20,8 +20,8 @@ The Wildlife Research Data Management Platform is actively being developed. The 
 - Created automated test script `test-upload.ts` proving oversize/disallowed-type rejections.
 
 ## Current Phase & Status
-**Phase 4.8: UI Refinement & Performance**
-- **Status:** Complete. The UI/UX has been heavily refined across the landing page, auth flows, Dashboard, and Explorer views. Performance has been maximized using a universal `LazyImage` component for virtualized lists. All routing and data interactions are production-ready.
+**Phase 4.9: Document Management & UI Redesign**
+- **Status:** Complete. Added `documents` and `document_tags` schema for storing PDFs, Word, and Excel files. Built full backend CRUD API using streaming AWS SDK v3 `Upload`. Developed the Documents page mirroring Explorer functionality. Integrated streaming `.xlsx` Export for Sightings directly via `exceljs` with options to download or save to Documents. Redesigned the Dashboard and Landing Page with photography-forward aesthetics and `canopy-deep` / `canopy-mid` color schemes. Created an expandable, globally accessible `sidebar.tsx` component.
 
 ## Key Decisions Log
 - **Phase 0:** Chose Supabase over separate Postgres + MongoDB to consolidate auth and flexible storage (`JSONB`). Storage remains on AWS S3 for learning value. Next.js App Router for frontend, Express for API Gateway, FastAPI for ML.
@@ -40,9 +40,11 @@ The Wildlife Research Data Management Platform is actively being developed. The 
   - Developed a full review pipeline in the UI to correct low-confidence or failed jobs.
   - *Phase 4.8 additions:* Centralized `LazyImage` component for infinite loading grids. Rebuilt Dashboard and Project Setting views to eliminate duplicate subpages. Transformed the Landing, Login, and Registration pages into professional, production-ready designs.
 
+  - *Phase 4.9 additions:* Added Document Management system storing files in S3 and Postgres. Implemented Sightings streaming Excel export via `exceljs` and S3 multipart streams. Completely overhauled Dashboard, Landing page, and sidebar using new `canopy-deep` and `canopy-mid` tokens.
+
 ## Known Issues
-- `001_core_schema.sql` and `002_core_crud.sql` need to be run manually by the user in the Supabase SQL editor since we are not using a DB migration tool that can automatically run DDL via the JS client.
+- `001_core_schema.sql`, `002_core_crud.sql`, and `004_documents.sql` need to be run manually by the user in the Supabase SQL editor since we are not using a DB migration tool that can automatically run DDL via the JS client.
 - The `UploadDialog` performs sequential XMLHttpRequest uploads to accurately track per-file progress over standard Fetch APIs (which lack robust progress tracking).
 
 ## Next Steps
-- **Begin Phase 5: Map & Export.** Implement geospatial mapping using Leaflet and plotting GPS-tagged sightings, plus CSV/GeoJSON export pipelines.
+- **Begin Phase 5: Map & Geo Spatial Work.** Implement geospatial mapping using Leaflet and plotting GPS-tagged sightings, plus geo-export pipelines.

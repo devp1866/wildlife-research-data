@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import { 
-  Folder, FolderOpen, Tag, Plus, Image as ImageIcon, UploadCloud, 
+  Folder, FolderOpen, Tag, Image as ImageIcon, UploadCloud, 
   MoreHorizontal, Edit, Trash, FolderPlus, ChevronRight, ChevronDown,
   CheckSquare, Move, Copy, X, AlertTriangle, ExternalLink, Settings,
   Filter, ArrowDownAZ
@@ -21,7 +21,7 @@ import {
 import { 
   fetchFolders, fetchFolderCounts, fetchTags, fetchSightings, createManualSighting, createFolder, 
   updateFolder, deleteFolder, updateSighting, deleteSighting, bulkMoveSightings,
-  copySighting
+  copySighting, exportSightings
 } from "../../../lib/api";
 import { UploadDialog } from "../../../components/upload-dialog";
 import { SightingDetailModal } from "../../../components/sighting-detail-modal";
@@ -301,6 +301,7 @@ export default function ExplorerPage() {
     loadInitialData();
 
     return () => { mounted = false; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId]);
 
   useEffect(() => {
@@ -443,6 +444,38 @@ export default function ExplorerPage() {
       setSelectedSightings([]);
     } else {
       setSelectedSightings(sightings.map(s => s.id));
+    }
+  };
+
+  const [isExporting, setIsExporting] = useState(false);
+  const handleExport = async (delivery: 'download' | 'save') => {
+    if (!projectId) return;
+    setIsExporting(true);
+    try {
+      const result = await exportSightings(
+        projectId, 
+        activeFolder || undefined, 
+        activeTags.length > 0 ? activeTags.join(',') : undefined, 
+        activeStatus,
+        delivery
+      );
+      if (delivery === 'download') {
+        const url = window.URL.createObjectURL(result);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `Sightings_Export_${new Date().toISOString().split('T')[0]}.xlsx`;
+        document.body.appendChild(a);
+        a.click();
+        window.URL.revokeObjectURL(url);
+        document.body.removeChild(a);
+      } else {
+        alert('Export started and will be saved to Documents tab.');
+      }
+    } catch (err) {
+      console.error(err);
+      alert('Failed to export sightings');
+    } finally {
+      setIsExporting(false);
     }
   };
 
@@ -594,7 +627,7 @@ export default function ExplorerPage() {
           <div className="flex items-center gap-2 shrink-0">
             {/* Filter */}
             <DropdownMenu>
-              <DropdownMenuTrigger title="Filter by status" className="inline-flex items-center gap-1.5 h-8 px-3 text-xs border border-border-subtle rounded-md bg-surface-sunken hover:bg-surface transition-colors text-foreground">
+              <DropdownMenuTrigger title="Filter by status" className="inline-flex items-center gap-1.5 h-8 px-3 text-xs border border-border-subtle rounded-md bg-surface-sunken hover:bg-surface transition-colors text-foreground focus:outline-none">
                 <Filter className="h-3.5 w-3.5" /> 
                 <span className="hidden sm:inline capitalize">{activeStatus.replace('_', ' ')}</span>
               </DropdownMenuTrigger>
@@ -617,7 +650,7 @@ export default function ExplorerPage() {
 
             {/* Sort */}
             <DropdownMenu>
-              <DropdownMenuTrigger title="Sort sightings" className="inline-flex items-center gap-1.5 h-8 px-3 text-xs border border-border-subtle rounded-md bg-surface-sunken hover:bg-surface transition-colors text-foreground">
+              <DropdownMenuTrigger title="Sort sightings" className="inline-flex items-center gap-1.5 h-8 px-3 text-xs border border-border-subtle rounded-md bg-surface-sunken hover:bg-surface transition-colors text-foreground focus:outline-none">
                 <ArrowDownAZ className="h-3.5 w-3.5" /> 
                 <span className="hidden sm:inline">Sort</span>
               </DropdownMenuTrigger>
@@ -644,7 +677,7 @@ export default function ExplorerPage() {
                 </Button>
                 {/* Move */}
                 <DropdownMenu>
-                  <DropdownMenuTrigger title="Move selected" className="inline-flex items-center gap-1.5 h-8 px-3 text-xs border border-border-subtle rounded-md bg-surface-sunken hover:bg-surface transition-colors text-foreground">
+                  <DropdownMenuTrigger title="Move selected" className="inline-flex items-center gap-1.5 h-8 px-3 text-xs border border-border-subtle rounded-md bg-surface-sunken hover:bg-surface transition-colors text-foreground focus:outline-none">
                     <Move className="h-3.5 w-3.5" /> Move ({selectedSightings.length})
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" className="w-52 max-h-64 overflow-y-auto">
@@ -662,7 +695,7 @@ export default function ExplorerPage() {
                 </DropdownMenu>
                 {/* Copy */}
                 <DropdownMenu>
-                  <DropdownMenuTrigger title="Copy selected" className="inline-flex items-center gap-1.5 h-8 px-3 text-xs border border-border-subtle rounded-md bg-surface-sunken hover:bg-surface transition-colors text-foreground">
+                  <DropdownMenuTrigger title="Copy selected" className="inline-flex items-center gap-1.5 h-8 px-3 text-xs border border-border-subtle rounded-md bg-surface-sunken hover:bg-surface transition-colors text-foreground focus:outline-none">
                     <Copy className="h-3.5 w-3.5" /> Copy
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" className="w-52 max-h-64 overflow-y-auto">
@@ -697,6 +730,20 @@ export default function ExplorerPage() {
               <CheckSquare className="h-3.5 w-3.5 mr-1" />
               {isSelectionMode ? <><X className="h-3 w-3 mr-1" />Exit</>  : 'Select'}
             </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger title="Export" disabled={isExporting} className="inline-flex items-center justify-center whitespace-nowrap rounded-md transition-colors focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50 h-8 px-3 text-xs border border-border-subtle bg-surface-sunken hover:bg-surface text-foreground">
+                {isExporting ? 'Exporting...' : 'Export'} <ChevronDown className="ml-1 h-3.5 w-3.5" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="bg-surface border-border-subtle">
+                <DropdownMenuItem onClick={() => handleExport('download')} className="cursor-pointer">
+                  Download .xlsx
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => handleExport('save')} className="cursor-pointer">
+                  Save to Documents
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+
             <Button size="sm" variant="outline" onClick={() => setIsUploadModalOpen(true)} className="h-8 text-xs border-border-subtle bg-accent-forest text-white hover:bg-accent-forest/90 border-none">
               <UploadCloud className="h-3.5 w-3.5 mr-1" /> Upload
             </Button>
@@ -813,7 +860,7 @@ export default function ExplorerPage() {
                                 <p className="text-xs text-accent-forest font-medium capitalize mb-1 truncate">{cls.species}</p>
                               )}
                               <p className="font-mono text-[10px] text-muted-foreground">
-                                {new Date(s.created_at).toLocaleDateString()}
+                                {new Date(s.timestamp).toLocaleDateString()} {new Date(s.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                               </p>
                               <div className="flex flex-wrap items-center gap-1.5 mt-2">
                                 {s.status === 'needs_review' && (

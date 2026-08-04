@@ -7,9 +7,14 @@
 
 ## 1. Design Direction
 
-The subject is night-vision camera traps, topographic field maps, GPS coordinates, and researchers working with dense, precise data. The design should borrow from that world directly: **infrared/night-vision tonality** as the base palette, **topographic contour lines** as a structural motif (used sparingly), and a **monospace treatment for data** (coordinates, timestamps, confidence scores) that reads as instrumentation, not decoration.
+The subject is night-vision camera traps, topographic field maps, GPS coordinates, and researchers working with dense, precise data. **This direction now has two modes, deliberately different, per screen type:**
 
-Avoid: generic SaaS blue-and-white dashboards, the common "AI-generated" cream-background-plus-terracotta-accent look, and glossy nature-documentary clichés (no leaf textures, no generic green gradients).
+- **Data-dense screens** (Explorer, Review, tables, Documents tab): stay instrument-panel — precise, monospace data treatment, minimal decoration. This part of the earlier direction hasn't changed.
+- **Landing page and Dashboard**: photography-forward. Real camera-trap imagery as hero content, richer use of the green palette, more visual warmth — this is where a researcher (or a professor watching a demo) forms a first impression, and a wall of text/data doesn't sell what this platform actually does. A wildlife platform that never shows wildlife in its own interface undersells itself.
+
+Structural motif carried through both modes: **topographic contour lines**, now used more freely on the landing/dashboard (e.g. as a subtle background layer behind hero imagery) but still restrained on data screens.
+
+**Revised avoid-list:** generic SaaS blue-and-white dashboards, the common "AI-generated" cream-background-plus-terracotta-accent look, and stock-photo tourism-brochure wildlife shots (posed, oversaturated, generic "safari" imagery). Real camera-trap-style photography — slightly grainy, naturalistic, sometimes night-vision-toned — is exactly right and should be embraced now, not avoided; that's the correction from the earlier version of this direction, which avoided photography entirely and was too conservative for a production-facing app.
 
 ---
 
@@ -30,6 +35,8 @@ Avoid: generic SaaS blue-and-white dashboards, the common "AI-generated" cream-b
 | `success` | `#2F6B3C` | Confirmed/verified states — same as `accent-forest` |
 | `warning` | `#B5720B` | Same as `accent-amber`, used for status specifically |
 | `error` | `#A6402F` | Same as `accent-rust`, used for status specifically |
+| `canopy-deep` | `#173321` | Landing/dashboard hero panels only — a deep, rich green used behind or over photography (gradient overlays, hero section backgrounds). Not used on data-dense screens |
+| `canopy-mid` | `#3E7A4E` | Secondary hero accent — gradient partner for `canopy-deep`, slightly brighter, for hero CTAs and photo overlay gradients |
 
 **Light-first, by design.** This is a research/records tool reviewed in offices and field stations, often printed or screen-shared — a light background reads as more legible, more "official record," and matches how researchers actually work with this kind of data day-to-day. Every accent color above is deliberately darkened from a typical "vivid on dark" palette so it still passes WCAG AA against the light backgrounds — don't lighten them back up for a dark theme without re-checking contrast.
 
@@ -94,3 +101,35 @@ Avoid: generic SaaS blue-and-white dashboards, the common "AI-generated" cream-b
 - Color is never the only signal for status — status badges carry text/icon, not just color
 - Minimum contrast: body text on `bg-base`/`bg-surface` must meet WCAG AA (all accent hex values above were chosen/darkened specifically to clear this on light backgrounds)
 - Respect `prefers-reduced-motion` for any transitions/animations
+
+---
+
+## 8. Sidebar Navigation (redesign target, Phase 4.9)
+
+**Structure:** group by what the researcher is actually doing, not by data type alone. Suggested grouping, top to bottom:
+- Dashboard (single entry, always first)
+- Explorer (sightings/images)
+- Documents (separate entry — per the Phase 4.9 decision to keep files and images from cluttering the same list)
+- Analytics
+- Map *(add when Phase 5 ships — don't build a placeholder link before then, per the Phase 4.95 rule against dead links during a demo)*
+- Projects (or a project switcher, if the app is scoped to one active project at a time — pick one pattern and be consistent)
+- Divider
+- Settings, Support, About (lower-weight, smaller text, bottom-anchored — these are not primary navigation and shouldn't compete visually with the items above)
+
+**Behavior:** collapsible to icon-only rail (common pattern, saves horizontal space on Explorer/Documents where content wants room) — persist the collapsed/expanded state per user, don't reset it every session. Active route gets a clear but restrained indicator (left border or filled icon background in `accent-forest`, not a loud full-row highlight).
+
+**Style:** `bg-surface` background, `border-subtle` divider from main content, icons paired with labels (not icon-only by default — only in the collapsed state). Avoid the current flat/plain look by giving the active item real visual weight (background tint + icon color shift), and giving icon-to-label spacing enough room to not feel cramped — a common cause of sidebars reading as "too simple" is everything being the same visual weight with nothing to anchor the eye.
+
+---
+
+## 9. Landing Page & Dashboard — Photography-Forward Treatment
+
+**Landing page (pre-login):**
+- Hero section: full-width, real camera-trap-style photography (naturalistic, not stock-photo posed shots) with a `canopy-deep`-to-transparent gradient overlay for text legibility, headline in Space Grotesk, on top
+- Below the hero: a 3-4 item feature showcase (upload → detect → organize → analyze, or similar), each paired with a supporting image or a simple icon-illustration in the green palette — not a wall of paragraph text
+- Topographic contour line motif can appear here as a subtle full-width background layer, more freely than on data screens
+
+**Dashboard (post-login, per Phase 4.9's "personal hub" rebuild):**
+- A photography-backed header/banner area is appropriate here too (smaller than the landing hero — a strip, not a full section) — could rotate through recent/notable sightings' thumbnails rather than static stock imagery, which doubles as a way to surface real data
+- Stat cards (total sightings, needs-review count, etc.) sit below the banner in a clean grid — these stay closer to the instrument-panel treatment (data-dense mode), since a dashboard needs to be scannable, not just pretty
+- Upload and Analytics cards (from the earlier dashboard rebuild) should be visually distinct as actionable cards — real elevation/shadow and a hover state — versus the passive stat cards next to them, so it's visually obvious which cards you click versus which you just read

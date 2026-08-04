@@ -1,26 +1,24 @@
-import { MetadataRoute } from 'next'
+import { MetadataRoute } from 'next';
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  const baseUrl = 'https://wildlife-research.org'
-
   return [
     {
-      url: baseUrl,
+      url: 'https://wildlife-research.org',
       lastModified: new Date(),
-      changeFrequency: 'monthly',
+      changeFrequency: 'weekly',
       priority: 1,
     },
     {
-      url: `${baseUrl}/about-us`,
+      url: 'https://wildlife-research.org/about-us',
       lastModified: new Date(),
       changeFrequency: 'monthly',
       priority: 0.8,
     },
     {
-      url: `${baseUrl}/auth`,
+      url: 'https://wildlife-research.org/contact',
       lastModified: new Date(),
-      changeFrequency: 'yearly',
+      changeFrequency: 'monthly',
       priority: 0.5,
     },
-  ]
+  ];
 }

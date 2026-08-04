@@ -1,7 +1,8 @@
 import { S3Client, HeadBucketCommand, PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { Upload } from '@aws-sdk/lib-storage';
 import dotenv from 'dotenv';
-import crypto from 'crypto';
+import { PassThrough } from 'stream';
 
 dotenv.config();
 
@@ -35,13 +36,36 @@ export const uploadObject = async (key: string, buffer: Buffer, mimeType: string
   return key;
 };
 
-export const getPresignedDownloadUrl = async (key: string, expiresIn: number = 3600): Promise<string> => {
+export const uploadStream = async (key: string, stream: PassThrough, mimeType: string): Promise<string> => {
+  if (!BUCKET_NAME) throw new Error('AWS_S3_BUCKET_NAME is not set');
+
+  const upload = new Upload({
+    client: s3Client,
+    params: {
+      Bucket: BUCKET_NAME,
+      Key: key,
+      Body: stream,
+      ContentType: mimeType,
+    },
+  });
+
+  await upload.done();
+  return key;
+};
+
+export const getPresignedDownloadUrl = async (key: string, filename?: string, expiresIn: number = 3600): Promise<string> => {
   if (!BUCKET_NAME) throw new Error('AWS_S3_BUCKET_NAME is not set');
   
-  const command = new GetObjectCommand({
+  const params: any = {
     Bucket: BUCKET_NAME,
     Key: key,
-  });
+  };
+  
+  if (filename) {
+    params.ResponseContentDisposition = `attachment; filename="${encodeURIComponent(filename)}"`;
+  }
+  
+  const command = new GetObjectCommand(params);
   
   return getSignedUrl(s3Client, command, { expiresIn });
 };

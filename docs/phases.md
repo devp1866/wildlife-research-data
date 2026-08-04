@@ -123,7 +123,41 @@
 
 ---
 
-## Phase 4.9 — Presentation 1 Deployment (Interim, Reduced Scope)
+## Phase 4.9 — Document Management, UI/UX Overhaul & Sightings Export (unplanned, mediator phase)
+
+**Goal:** Add general document storage (PDF/Excel/Word) as its own clean subsystem, give the app its production-grade visual identity before it's ever demoed publicly, and ship a robust sightings-to-Excel export. This is a deliberate "mediator phase" — sits between functional completion and Phase 4.95's deployment, and before Phase 5's geo/map work.
+
+**A. Document Management (new subsystem, additive — does not touch `sightings`)**
+- [ ] `documents` table: project_id, folder_id (nullable, reuses the existing `folders` table), s3_object_key, filename, file_type, file_size, uploaded_by, uploaded_at
+- [ ] `document_tags` join table (document_id, tag_id) — reuses the existing `tags` table, mirrors the `sighting_tags` pattern
+- [ ] Full CRUD API for documents: upload (PDF/XLSX/XLS/DOCX/DOC only, validated server-side by MIME type, not just extension), rename, move between folders, delete, download (short-lived presigned URL, generated on click)
+- [ ] New **Documents tab** — a separate top-level nav item and route, NOT merged into Explorer. Has its own folder tree view (reusing the `FolderNode` component/pattern, bound to documents instead of sightings) so images and documents never clutter the same list
+- [ ] Sort/filter within Documents tab (file type, upload date, tag) — same backend query-param pattern as Explorer, not a new client-side-only mechanism
+
+**B. Sightings → Excel Export (production-grade, also serves as Phase 5's CSV/export requirement — do not build export twice)**
+- [ ] Export endpoint generates an `.xlsx` file with columns: Sr No, Image Name, Image Link, Detection Result (species / needs_review / empty / etc.), Confidence Score, Timestamp, Folder Path, Tags, Uploaded By
+- [ ] **Image Link points back into the app** (e.g. `/projects/:id/sightings/:sightingId`), which generates a fresh presigned URL on click — never embed a raw presigned S3 URL directly in the spreadsheet, since those expire and the link would go dead
+- [ ] Export respects whatever folder/filter/date-range scope the user has active in Explorer when they trigger it (export "this view," not always the entire project)
+- [ ] Uses a streaming Excel writer (not building the whole workbook in memory) so this doesn't choke on large projects
+- [ ] Two delivery options from the same generation logic: (a) direct file download, (b) "Save to Documents" — writes the generated file through `storage.service.ts` and creates a `documents` row, so it shows up in the new Documents tab
+- [ ] Empty result set (no sightings match the current filter) still produces a valid file with headers, not an error or a crash
+- [ ] Error handling follows the standard centralized pattern (`rules.md` §3) — a failed export shows a real error message, never a silent failure or a corrupted download
+
+**C. UI/UX Overhaul (full scope — no collaborator branch conflict, confirmed)**
+- [ ] Sidebar redesigned (navigation structure, visual style, and behavior) per the updated direction in `Design.md`
+- [ ] Photo-rich landing/dashboard — real imagery, not a text-heavy summary screen
+- [ ] Nature-green theme applied consistently and richly across the whole app, per `Design.md`
+- [ ] New Documents tab and the export UI both styled to the same standard as the rest of the overhaul, not left as an afterthought
+- [ ] **Do not touch** the image virtualization/lazy-loading/rendering-performance code from Phase 4.5 — that's explicitly solved and out of scope for this phase. If a UI change requires touching a file in that path, stop and flag it rather than modifying rendering logic incidentally
+
+**D. Final check for this phase**
+- [ ] Every checklist item above verified working, not assumed
+- [ ] Full regression pass: login, projects, Explorer (folders/tags/sort/filter), upload, ML detect/classify, review/verify, dashboard, analytics page, new Documents tab, new export feature — nothing that worked before this phase is broken by it
+- [ ] `memory.md` updated
+
+---
+
+## Phase 4.95 — Presentation 1 Deployment (Interim, Reduced Scope)
 
 **Goal:** Get whatever is functionally complete through Phase 4.8 actually deployed and demoable on the Oracle Cloud VM, in time for the first presentation — *without* waiting for Map/Export or Collaboration & Polish to be finished first.
 
@@ -142,11 +176,10 @@
 ---
 
 ## Phase 5 — Map & Export *(DEFERRED — resume after Presentation 1)*
-**Goal:** Map view and data export are functional using verified + auto-tagged data. *(Analytics dashboard moved to Phase 4.7 — see above.)*
+**Goal:** Map view and geo-specific export are functional using verified + auto-tagged data. *(Analytics dashboard moved to Phase 4.7; general sightings export — Excel, with CSV as a lower priority secondary format if genuinely still needed — moved to Phase 4.9. Don't rebuild export here.)*
 
 - [ ] Map view plots GPS-tagged sightings (Leaflet/Mapbox)
-- [ ] CSV export working
-- [ ] GeoJSON export working
+- [ ] GeoJSON export working (geo-specific format, distinct from the Phase 4.9 Excel export — reuse that export's filter-scoping pattern rather than building a second one)
 - [ ] `memory.md` updated
 
 ---

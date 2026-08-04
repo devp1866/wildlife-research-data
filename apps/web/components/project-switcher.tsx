@@ -18,7 +18,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { createProject } from '@/lib/api';
 
-export default function ProjectSwitcher() {
+export default function ProjectSwitcher({ collapsed = false }: { collapsed?: boolean }) {
   const { projects, activeProjectId, setActiveProjectId, refreshProjects } = useProject();
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [newProjectName, setNewProjectName] = useState('');
@@ -47,10 +47,18 @@ export default function ProjectSwitcher() {
   return (
     <>
       <DropdownMenu>
-        <DropdownMenuTrigger className="w-full flex items-center justify-center h-12 text-muted-foreground hover:text-foreground hover:bg-surface-sunken rounded-md transition-colors focus:outline-none focus:ring-1 focus:ring-ring group relative" title={activeProject ? activeProject.name : 'Select Project'}>
-          <div className="h-8 w-8 rounded-full bg-accent-forest/10 text-accent-forest flex items-center justify-center font-heading font-bold text-sm">
-            {activeProject ? activeProject.name.charAt(0).toUpperCase() : '?'}
+        <DropdownMenuTrigger className={`w-full flex items-center ${collapsed ? "justify-center h-12" : "justify-between px-3 h-10"} text-white/70 hover:text-white hover:bg-white/10 rounded-md transition-colors focus:outline-none group relative`} title={activeProject ? activeProject.name : 'Select Project'}>
+          <div className="flex items-center gap-3">
+            <div className="h-8 w-8 rounded-md bg-accent-forest text-white flex items-center justify-center font-heading font-bold text-sm shrink-0">
+              {activeProject ? activeProject.name.charAt(0).toUpperCase() : '?'}
+            </div>
+            {!collapsed && (
+              <span className="text-sm font-medium truncate max-w-[120px]">
+                {activeProject ? activeProject.name : 'Select Project'}
+              </span>
+            )}
           </div>
+          {!collapsed && <ChevronDown className="h-4 w-4 opacity-50 group-hover:opacity-100 transition-opacity shrink-0" />}
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" side="right" sideOffset={16} className="w-48">
           <DropdownMenuGroup>

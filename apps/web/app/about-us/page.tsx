@@ -3,22 +3,26 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 
 import { AuthNavigation } from "@/components/auth-navigation";
+import { ConditionalDashboardWrapper } from "@/components/conditional-dashboard-wrapper";
 
 export default function AboutUsPage() {
+  const publicHeader = (
+    <header className="w-full z-50 bg-base border-b border-border-subtle">
+      <div className="container mx-auto px-6 h-16 flex items-center justify-between">
+        <Link href="/" className="flex items-center gap-2">
+          <div className="h-8 w-8 bg-accent-forest rounded-md flex items-center justify-center text-white font-heading font-bold text-sm">
+            W
+          </div>
+          <span className="font-heading font-semibold text-lg tracking-tight">WildlifeData</span>
+        </Link>
+        <AuthNavigation />
+      </div>
+    </header>
+  );
+
   return (
-    <div className="min-h-screen bg-base">
-      {/* Navbar for public page */}
-      <header className="w-full z-50 bg-base border-b border-border-subtle">
-        <div className="container mx-auto px-6 h-16 flex items-center justify-between">
-          <Link href="/" className="flex items-center gap-2">
-            <div className="h-8 w-8 bg-accent-forest rounded-md flex items-center justify-center text-white font-heading font-bold text-sm">
-              W
-            </div>
-            <span className="font-heading font-semibold text-lg tracking-tight">WildlifeData</span>
-          </Link>
-          <AuthNavigation />
-        </div>
-      </header>
+    <ConditionalDashboardWrapper publicHeader={publicHeader}>
+      <div className="min-h-screen bg-base">
 
       <main className="max-w-4xl mx-auto py-16 px-6">
         <div className="mb-12 text-center">
@@ -106,5 +110,6 @@ export default function AboutUsPage() {
         </div>
       </footer>
     </div>
+    </ConditionalDashboardWrapper>
   );
 }

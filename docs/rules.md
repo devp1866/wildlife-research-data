@@ -13,10 +13,10 @@ Only use these unless a new library is explicitly approved and added here (with 
 - Next.js, React, Tailwind CSS, ShadCN UI, Recharts, Axios, Leaflet/Mapbox GL, `date-fns` (dates), `zod` (validation), `react-hook-form`
 
 **Backend**
-- Express, `@supabase/supabase-js` (Postgres + Auth only), `@aws-sdk/client-s3` + `@aws-sdk/s3-request-presigner` (object storage), BullMQ, `ioredis`, `zod` (shared validation), `jsonwebtoken` (only if not fully delegated to Supabase Auth), `multer` or equivalent for upload handling, `winston` or `pino` for logging
+- Express, `@supabase/supabase-js` (Postgres + Auth only), `@aws-sdk/client-s3` + `@aws-sdk/s3-request-presigner` (object storage), BullMQ, `ioredis`, `zod` (shared validation), `jsonwebtoken` (only if not fully delegated to Supabase Auth), `multer` or equivalent for upload handling, `winston` or `pino` for logging, `exceljs` (streaming `.xlsx` generation for sightings export — approved as of Phase 4.9, use its streaming writer API, not the in-memory workbook API, for large exports)
 
 **ML Service**
-- FastAPI, Pydantic, Pillow/OpenCV (image preprocessing), PyTorch (MegaDetector + classifier inference), `python-multipart` (file uploads) — confirm ARM64 wheels exist for each pinned version if deploying to the Oracle Ampere A1 shape per `Architecture.md` §6.2
+- FastAPI, Pydantic, Pillow/OpenCV (image preprocessing), PyTorch (MegaDetector + classifier inference), `python-multipart` (file uploads), `PytorchWildlife` or `ultralytics` (whichever is used to load MDV6-yolov10-e — pick one, don't depend on both) — confirm ARM64 wheels exist for each pinned version if deploying to the Oracle Ampere A1 shape per `Architecture.md` §6.2
 
 **Infrastructure (deployment only, not application code)**
 - Docker + Docker Compose — containerizes `apps/web`, `apps/api`, `apps/ml-service`, and Redis on the single deployment VM

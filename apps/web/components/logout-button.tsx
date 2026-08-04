@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { supabase } from "@/lib/supabase-client";
 import { useRouter } from "next/navigation";
 
-export function LogoutButton() {
+export function LogoutButton({ collapsed = false }: { collapsed?: boolean }) {
   const router = useRouter();
 
   const handleLogout = async () => {
@@ -16,12 +16,12 @@ export function LogoutButton() {
   return (
     <Button 
       variant="ghost" 
-      size="icon" 
-      title="Log out" 
+      title={collapsed ? "Log out" : undefined}
       onClick={handleLogout}
-      className="w-full h-12 text-muted-foreground hover:text-error hover:bg-error/10"
+      className={`justify-start h-10 ${collapsed ? "w-10 px-0 justify-center rounded-md mx-auto" : "w-full px-3"} text-white/70 hover:text-white hover:bg-white/5`}
     >
-      <LogOut className="h-5 w-5" />
+      <LogOut className={`h-5 w-5 ${collapsed ? "" : "mr-3"}`} />
+      {!collapsed && <span>Log out</span>}
     </Button>
   );
 }

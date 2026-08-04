@@ -4,6 +4,7 @@ import * as foldersController from '../controllers/folders.controller';
 import * as tagsController from '../controllers/tags.controller';
 import * as sightingsController from '../controllers/sightings.controller';
 import * as camerasController from '../controllers/cameras.controller';
+import * as documentsController from '../controllers/documents.controller';
 import multer from 'multer';
 
 const upload = multer({ 
@@ -38,6 +39,7 @@ router.delete('/tags/:tagId', requireProjectRole(['admin', 'project_lead', 'rese
 
 // Sightings
 router.get('/sightings', sightingsController.getSightings);
+router.get('/sightings/export', sightingsController.exportSightings);
 router.get('/sightings/needs-review', sightingsController.getNeedsReviewSightings);
 router.post('/sightings', requireProjectRole(['admin', 'project_lead', 'researcher']), sightingsController.createManualSighting);
 router.post('/sightings/upload', requireProjectRole(['admin', 'project_lead', 'researcher']), upload.single('file'), sightingsController.uploadMedia);
@@ -54,5 +56,14 @@ router.delete('/sightings/:sightingId', requireProjectRole(['admin', 'project_le
 // Cameras
 router.get('/cameras', camerasController.getCameras);
 router.post('/cameras', requireProjectRole(['admin', 'project_lead']), camerasController.createCamera);
+
+// Documents
+router.get('/documents', documentsController.getDocuments);
+router.post('/documents/upload', requireProjectRole(['admin', 'project_lead', 'researcher']), upload.single('file'), documentsController.uploadDocument);
+router.get('/documents/:documentId/download', documentsController.getDocumentDownloadUrl);
+router.patch('/documents/:documentId', requireProjectRole(['admin', 'project_lead', 'researcher']), documentsController.updateDocument);
+router.delete('/documents/:documentId', requireProjectRole(['admin', 'project_lead', 'researcher']), documentsController.deleteDocument);
+router.post('/documents/:documentId/tags', requireProjectRole(['admin', 'project_lead', 'researcher']), documentsController.assignDocumentTag);
+router.delete('/documents/:documentId/tags/:tagId', requireProjectRole(['admin', 'project_lead', 'researcher']), documentsController.removeDocumentTag);
 
 export default router;

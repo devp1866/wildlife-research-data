@@ -20,9 +20,41 @@
 | File/Object Storage | **Native AWS S3** | Camera trap images/videos — deliberately kept separate from Supabase, see §1a |
 | Job Queue | BullMQ + Redis | Async ML processing, no blocking uploads |
 | ML Service | Python + FastAPI | Internal microservice only, not public-facing |
-| ML Models | MegaDetector (detection) + fine-tuned classifier (species ID) | Pretrained, not trained from scratch |
+| ML Models | MegaDetector V6 (MDV6-yolov10-e) for detection + fine-tuned classifier (species ID) | Pretrained, not trained from scratch — see §1a-ML for variant/license notes |
 
 **Why Supabase over separate Postgres + MongoDB:** Consolidates auth and database into one platform, reduces operational surface area for a solo/small-team project, and Postgres `JSONB` covers the flexible-metadata use case MongoDB would have handled. Full reasoning logged in `memory.md`.
+
+### 1a-ML. Detection model: MegaDetector V6 (MDV6-yolov10-e)
+
+MegaDetector V6 replaced the original plan of using MegaDetector's earlier
+generation. V6 ships as a family of variants (YOLOv9, YOLOv10, and
+RT-DETR architectures, each in a "Compact" and "Extra" size) rather than
+one fixed model — this project uses **MDV6-yolov10-e** ("Extra" size on
+the YOLOv10 architecture).
+
+**Worth knowing when documenting this choice (SRS, viva, etc.):**
+- Within the V6 family specifically, **"Extra" is the larger of the two
+  sizes, not the smaller one** — "Compact" (MDV6-yolov10-c, ~2.3M
+  parameters) is the smaller/faster option. Both are dramatically smaller
+  than the older MegaDetector V5 (139.9M parameters) — the "smaller size"
+  framing holds true relative to V5, just not relative to the Compact
+  variant within V6 itself. If raw size/speed on the resource-constrained
+  Oracle VM becomes a problem (see `Architecture.md` §6.3's noted resource
+  contention tradeoff), MDV6-yolov10-c is the variant to fall back to, not
+  a different architecture.
+- MDV6-yolov10-e is the model the MegaDetector team recommends as the
+  default starting point, which supports "better accuracy" as a reason for
+  this choice independent of the size question above.
+- **Licensing:** the YOLOv10-based V6 variants are distributed under
+  **AGPL-3.0** (an Ultralytics licensing term), unlike MIT/Apache-licensed
+  parts of the MegaDetector ecosystem. AGPL-3.0 has network-use source
+  disclosure obligations that don't meaningfully affect a college
+  submission, but are genuinely relevant if this project is ever deployed
+  as a real service beyond the coursework — worth a line in the SRS's
+  licensing/assumptions section, and worth re-checking before any future
+  "scale this into a real product" decision.
+
+---
 
 ### 1a. Why native AWS S3 instead of Supabase Storage
 
@@ -102,6 +134,13 @@ Storage is deliberately **not** on Supabase. This is a conscious choice, not an 
 3. RBAC middleware checks the user's role **within the specific project** being accessed (role is project-scoped, not just global) — a user can be a Project Lead on Project A and a Viewer on Project B
 4. All Postgres queries are additionally scoped by `org_id` / `project_id` — never trust the frontend to filter correctly; enforce at the API layer
 
+### 3.5 Sightings Export Flow (Excel)
+1. User triggers export from Explorer, scoped to whatever folder/filter is currently active (not always the whole project)
+2. API streams an `.xlsx` workbook (not built fully in memory) with one row per matching sighting
+3. **The "Image Link" column points back into the app** (`/projects/:id/sightings/:sightingId`), not a raw S3 presigned URL — presigned URLs expire in hours, and a spreadsheet someone opens weeks later would otherwise have dead links. Clicking the link generates a fresh presigned URL on demand
+4. Two delivery paths share the same generation logic: direct download response, or "Save to Documents" (written through `storage.service.ts`, creates a `documents` row so it appears in the Documents tab)
+5. Empty result sets still produce a valid file with headers — never an error for "no data matched"
+
 ---
 
 ## 4. Database Schema Summary
@@ -114,10 +153,12 @@ Full schema lives in migration files (`apps/api/src/db/migrations/`), not duplic
 - `projects` — belongs to an organization; includes `empty_frame_policy` (`keep` | `discard`, default `keep`)
 - `species` — reference table (common name, scientific name, conservation status)
 - `sightings` — core data table: project_id, species_id (nullable until classified), folder_id, `s3_object_key`, location (geography point), timestamp, `metadata JSONB`, `status` (`unprocessed | processing | empty | needs_review | auto_tagged | ml_failed | verified`)
-- `folders` — self-referencing tree, scoped to a project
-- `tags` — scoped to a project
+- `folders` — self-referencing tree, scoped to a project. Shared by both `sightings` and `documents` — one folder hierarchy, two content types filtered into separate tabs at the UI layer (Explorer vs. Documents), not two separate hierarchies
+- `tags` — scoped to a project. Shared by both `sighting_tags` and `document_tags`
 - `sighting_tags` — join table, many-to-many
 - `cameras` — physical camera trap devices, location, install date
+- `documents` — general file storage (PDF/Excel/Word), deliberately separate from `sightings`: project_id, folder_id, `s3_object_key`, filename, file_type, file_size, uploaded_by, uploaded_at. No ML-pipeline fields (status/confidence/etc.) — those are meaningless for a document and were kept off this table on purpose rather than adding a pile of nullable columns to one shared table
+- `document_tags` — join table, many-to-many, mirrors `sighting_tags`
 
 **Rule:** any schema change must be a migration file, and must be logged in `memory.md` with a one-line reason. No silent schema drift.
 

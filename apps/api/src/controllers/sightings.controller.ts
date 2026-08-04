@@ -191,7 +191,7 @@ export const uploadMedia = async (req: AuthenticatedRequest, res: Response, next
       throw error;
     }
 
-    // Enqueue the ML detection job (non-blocking — upload response doesn't wait for ML)
+    // Enqueue the ML detection job (non-blocking ΓÇö upload response doesn't wait for ML)
     const emptyFramePolicy = (metadata.empty_frame_policy as 'keep' | 'discard') || 'keep';
     await detectQueue.add('detect-species', {
       sightingId: sighting.id,
@@ -283,7 +283,7 @@ export const removeTag = async (req: AuthenticatedRequest, res: Response, next: 
 export const verifySighting = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
     const { sightingId } = req.params;
-    const { corrected_species } = req.body; // optional — if user corrects the AI guess
+    const { corrected_species } = req.body; // optional ΓÇö if user corrects the AI guess
 
     const updatePayload: Record<string, unknown> = {
       status: 'verified',
@@ -472,7 +472,7 @@ export const deleteSighting = async (req: AuthenticatedRequest, res: Response, n
   }
 };
 
-// On-demand presigned URL — generated per image as needed by frontend
+// On-demand presigned URL ΓÇö generated per image as needed by frontend
 // AWS presigned URLs are production-grade: HMAC-SHA256 signed, time-limited (1hr)
 export const getMediaUrl = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
@@ -527,7 +527,7 @@ export const bulkMoveSightings = async (req: AuthenticatedRequest, res: Response
   }
 };
 
-// Copy a sighting (new DB record pointing to same S3 key — no storage duplication)
+// Copy a sighting (new DB record pointing to same S3 key ΓÇö no storage duplication)
 export const copySighting = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
     const { projectId, sightingId } = req.params;
@@ -545,14 +545,14 @@ export const copySighting = async (req: AuthenticatedRequest, res: Response, nex
     }
 
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    const { id, created_at, updated_at, timestamp, ...rest } = source;
+    const { id, created_at, updated_at, ...rest } = source;
     const { data: copy, error: copyError } = await supabase
       .from('sightings')
       .insert({
         ...rest,
         folder_id: folder_id || source.folder_id,
         notes: source.notes ? `[Copy] ${source.notes}` : '[Copy]',
-        // Inherits status, species_id, metadata directly from ...rest
+        // Inherits status, species_id, metadata, timestamp directly from ...rest
       })
       .select()
       .single();
@@ -607,6 +607,180 @@ export const rescanSighting = async (req: AuthenticatedRequest, res: Response, n
     });
 
     res.json({ success: true, message: 'Sighting queued for ML rescan' });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const exportSightings = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  try {
+    const { projectId } = req.params;
+    const { folder, tags, status, delivery } = req.query; // delivery: 'download' or 'save'
+
+    let query = supabase
+      .from('sightings')
+      .select(`*, species ( common_name, scientific_name ), sighting_tags ( tag_id )`)
+      .eq('project_id', projectId)
+      .order('timestamp', { ascending: false });
+
+    if (folder) {
+      if (folder === 'null') {
+        query = query.is('folder_id', null);
+      } else {
+        query = query.eq('folder_id', folder as string);
+      }
+    }
+
+    if (status && status !== 'all') {
+      if (status === 'ml_failed') {
+        query = query.eq('status', 'ml_failed');
+      } else if (status === 'needs_review') {
+        query = query.eq('status', 'needs_review');
+      } else if (status === 'verified') {
+        query = query.eq('status', 'verified');
+      } else if (status === 'empty') {
+        query = query.eq('status', 'empty');
+      }
+    }
+
+    if (tags) {
+      const tagIds = (tags as string).split(',');
+      const { data: sightingTagsData } = await supabase
+        .from('sighting_tags')
+        .select('sighting_id')
+        .in('tag_id', tagIds);
+      
+      const ids = sightingTagsData?.map(st => st.sighting_id) || [];
+      if (ids.length > 0) {
+        query = query.in('id', ids);
+      } else {
+        query = query.eq('id', '00000000-0000-0000-0000-000000000000');
+      }
+    }
+
+    const { data: sightingsData, error } = await query;
+    if (error) throw error;
+
+    // Get folders and tags to map IDs to names
+    const { data: foldersData } = await supabase.from('folders').select('id, name, parent_folder_id').eq('project_id', projectId);
+    const { data: tagsData } = await supabase.from('tags').select('id, name').eq('project_id', projectId);
+    const tagMap = new Map(tagsData?.map(t => [t.id, t.name]));
+    
+    // Helper to get full folder path
+    const getFolderPath = (folderId: string | null): string => {
+      if (!folderId || !foldersData) return '/';
+      const folder = foldersData.find(f => f.id === folderId);
+      if (!folder) return '/';
+      return getFolderPath(folder.parent_folder_id) + folder.name + '/';
+    };
+
+    const stream = new PassThrough();
+
+    if (delivery === 'save') {
+      const filename = `Export_${new Date().toISOString().replace(/[:.]/g, '-')}.xlsx`;
+      const mimeType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+      const fileKey = `projects/${projectId}/documents/${crypto.randomUUID()}.xlsx`;
+      
+      // Upload stream in background
+      uploadStream(fileKey, stream, mimeType)
+        .then(async () => {
+          let exportFolderId = null;
+          const { data: existingFolder } = await supabase
+            .from('folders')
+            .select('id')
+            .eq('project_id', projectId)
+            .ilike('name', 'Export')
+            .is('parent_folder_id', null)
+            .single();
+
+          if (existingFolder) {
+            exportFolderId = existingFolder.id;
+          } else {
+            const { data: newFolder } = await supabase
+              .from('folders')
+              .insert({
+                project_id: projectId,
+                name: 'Export',
+                parent_folder_id: null,
+                created_by: req.user?.id || null
+              })
+              .select('id')
+              .single();
+            if (newFolder) exportFolderId = newFolder.id;
+          }
+
+          await supabase.from('documents').insert({
+            project_id: projectId,
+            folder_id: exportFolderId,
+            s3_object_key: fileKey,
+            filename,
+            file_type: mimeType,
+            file_size: 0,
+            uploaded_by: req.user?.id || null
+          });
+        })
+        .catch(console.error);
+
+      res.status(202).json({ message: 'Export started and will be saved to Documents.' });
+    } else {
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', `attachment; filename=Sightings_Export.xlsx`);
+      stream.pipe(res);
+    }
+
+    const workbook = new ExcelJS.stream.xlsx.WorkbookWriter({ stream });
+    const worksheet = workbook.addWorksheet('Sightings');
+
+    worksheet.columns = [
+      { header: 'Sr No', key: 'srNo', width: 10 },
+      { header: 'Image Name', key: 'imageName', width: 30 },
+      { header: 'Image Link', key: 'imageLink', width: 50 },
+      { header: 'Detection Result', key: 'detectionResult', width: 25 },
+      { header: 'Confidence Score', key: 'confidence', width: 15 },
+      { header: 'Timestamp', key: 'timestamp', width: 25 },
+      { header: 'Folder Path', key: 'folderPath', width: 40 },
+      { header: 'Tags', key: 'tags', width: 40 },
+      { header: 'Uploaded By', key: 'uploadedBy', width: 30 },
+    ];
+
+    let srNo = 1;
+    for (const sighting of sightingsData || []) {
+      const metadata = sighting.metadata as any || {};
+      const imageName = metadata.original_filename || sighting.id;
+      // Link must point back into app
+      const imageLink = {
+        text: 'View Sighting',
+        hyperlink: `${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'}/explorer?sightingId=${sighting.id}`
+      };
+      
+      let detectionResult = sighting.status;
+      let confidence = metadata.confidence || '';
+      if (sighting.species_id && sighting.species) {
+        detectionResult = sighting.species.common_name;
+      }
+      
+      const folderPath = getFolderPath(sighting.folder_id);
+      
+      const sightingTagNames = sighting.sighting_tags
+        ?.map((st: any) => tagMap.get(st.tag_id))
+        .filter(Boolean)
+        .join(', ') || '';
+        
+      worksheet.addRow({
+        srNo: srNo++,
+        imageName,
+        imageLink,
+        detectionResult,
+        confidence,
+        timestamp: sighting.timestamp,
+        folderPath,
+        tags: sightingTagNames,
+        uploadedBy: ''
+      }).commit();
+    }
+
+    await worksheet.commit();
+    await workbook.commit();
   } catch (error) {
     next(error);
   }

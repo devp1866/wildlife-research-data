@@ -306,3 +306,120 @@ export async function removeTagFromSighting(projectId: string, sightingId: strin
   if (!res.ok) throw new Error('Failed to remove tag');
   return true;
 }
+
+// Documents
+export async function fetchDocuments(projectId: string, folderId?: string, tagId?: string, sort?: string) {
+  const headers = await getAuthHeaders();
+  
+  const params = new URLSearchParams();
+  if (folderId) params.append('folder', folderId);
+  if (tagId) params.append('tags', tagId);
+  if (sort) params.append('sort', sort);
+  
+  const qs = params.toString();
+  const url = `${API_URL}/projects/${projectId}/documents${qs ? `?${qs}` : ''}`;
+  
+  const res = await fetch(url, { headers });
+  if (!res.ok) throw new Error('Failed to fetch documents');
+  return res.json();
+}
+
+export async function uploadDocument(projectId: string, file: File, folderId: string | null) {
+  const headers = await getAuthHeaders();
+  const formData = new FormData();
+  formData.append('file', file);
+  if (folderId) formData.append('folder_id', folderId);
+
+  // We must not set Content-Type, fetch sets it automatically with boundary for FormData
+  const reqHeaders: Record<string, string> = { ...headers };
+  delete reqHeaders['Content-Type'];
+
+  const res = await fetch(`${API_URL}/projects/${projectId}/documents/upload`, {
+    method: 'POST',
+    headers: reqHeaders,
+    body: formData
+  });
+
+  if (!res.ok) {
+    const data = await res.json();
+    throw new Error(data.error?.message || 'Failed to upload document');
+  }
+  return res.json();
+}
+
+export async function updateDocument(projectId: string, documentId: string, data: { filename?: string, folder_id?: string | null }) {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`${API_URL}/projects/${projectId}/documents/${documentId}`, {
+    method: 'PATCH',
+    headers,
+    body: JSON.stringify(data)
+  });
+  if (!res.ok) throw new Error('Failed to update document');
+  return res.json();
+}
+
+export async function deleteDocument(projectId: string, documentId: string) {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`${API_URL}/projects/${projectId}/documents/${documentId}`, {
+    method: 'DELETE',
+    headers
+  });
+  if (!res.ok) throw new Error('Failed to delete document');
+  return true;
+}
+
+export async function getDocumentDownloadUrl(projectId: string, documentId: string) {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`${API_URL}/projects/${projectId}/documents/${documentId}/download`, { headers });
+  if (!res.ok) throw new Error('Failed to get download URL');
+  const data = await res.json();
+  return data.url;
+}
+
+export async function assignTagToDocument(projectId: string, documentId: string, tagId: string) {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`${API_URL}/projects/${projectId}/documents/${documentId}/tags`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ tag_id: tagId })
+  });
+  if (!res.ok) throw new Error('Failed to assign tag');
+  return res.json();
+}
+
+export async function removeTagFromDocument(projectId: string, documentId: string, tagId: string) {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`${API_URL}/projects/${projectId}/documents/${documentId}/tags/${tagId}`, {
+    method: 'DELETE',
+    headers
+  });
+  if (!res.ok) throw new Error('Failed to remove tag');
+  return true;
+}
+
+// Export
+export async function exportSightings(projectId: string, folderId?: string, tagId?: string, status?: string, delivery: 'download' | 'save' = 'download') {
+  const headers = await getAuthHeaders();
+  
+  const params = new URLSearchParams();
+  if (folderId) params.append('folder', folderId);
+  if (tagId) params.append('tags', tagId);
+  if (status && status !== 'all') params.append('status', status);
+  params.append('delivery', delivery);
+  
+  const qs = params.toString();
+  const url = `${API_URL}/projects/${projectId}/sightings/export${qs ? `?${qs}` : ''}`;
+  
+  const res = await fetch(url, { headers });
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error('Failed to export sightings: ' + text);
+  }
+
+  if (delivery === 'save') {
+    return res.json();
+  } else {
+    // Return blob for download
+    return res.blob();
+  }
+}
