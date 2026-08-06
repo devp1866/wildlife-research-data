@@ -53,7 +53,7 @@ export default function ProjectSwitcher({ collapsed = false }: { collapsed?: boo
               {activeProject ? activeProject.name.charAt(0).toUpperCase() : '?'}
             </div>
             {!collapsed && (
-              <span className="text-sm font-medium truncate max-w-[120px]">
+              <span className="text-sm font-medium truncate max-w-30">
                 {activeProject ? activeProject.name : 'Select Project'}
               </span>
             )}

@@ -1,10 +1,12 @@
 import { Response, NextFunction } from 'express';
 import { supabase } from '../db/supabase';
 import { AuthenticatedRequest } from '../middleware/auth.middleware';
-import { uploadObject, getPresignedDownloadUrl, deleteFile } from '../services/storage.service';
+import { uploadObject, getPresignedDownloadUrl, deleteFile, uploadStream } from '../services/storage.service';
 import { detectQueue } from '../services/queue.service';
 import crypto from 'crypto';
 import path from 'path';
+import { PassThrough } from 'stream';
+import ExcelJS from 'exceljs';
 
 export const getSightings = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
