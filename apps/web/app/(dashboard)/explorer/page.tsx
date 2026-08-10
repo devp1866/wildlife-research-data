@@ -5,7 +5,7 @@ import {
   Folder, FolderOpen, Tag, Image as ImageIcon, UploadCloud, 
   MoreHorizontal, Edit, Trash, FolderPlus, ChevronRight, ChevronDown,
   CheckSquare, Move, Copy, X, AlertTriangle, ExternalLink, Settings,
-  Filter, ArrowDownAZ
+  Filter, ArrowDownAZ, MapPin, Camera as CameraIcon
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -21,7 +21,7 @@ import {
 import { 
   fetchFolders, fetchFolderCounts, fetchTags, fetchSightings, createManualSighting, createFolder, 
   updateFolder, deleteFolder, updateSighting, deleteSighting, bulkMoveSightings,
-  copySighting, exportSightings
+  copySighting, exportSightings, fetchCameras, Camera
 } from "../../../lib/api";
 import { UploadDialog } from "../../../components/upload-dialog";
 import { SightingDetailModal } from "../../../components/sighting-detail-modal";
@@ -186,9 +186,12 @@ export default function ExplorerPage() {
   const [tags, setTags] = useState<TagItem[]>([]);
   const [activeTags, setActiveTags] = useState<string[]>([]);
   const [activeStatus, setActiveStatus] = useState<string>('all');
+  const [activeCamera, setActiveCamera] = useState<string>('all');
+  const [activeLocationStatus, setActiveLocationStatus] = useState<string>('all');
   const [activeSort, setActiveSort] = useState<string>('date_desc');
   const [leftRailTab, setLeftRailTab] = useState<'folders' | 'settings'>('folders');
   const [sightings, setSightings] = useState<SightingItem[]>([]);
+  const [cameras, setCameras] = useState<Camera[]>([]);
   const [loading, setLoading] = useState(true);
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set());
   const [dragOverFolder, setDragOverFolder] = useState<string | null>(null);
@@ -257,10 +260,12 @@ export default function ExplorerPage() {
 
   const refreshSightings = useCallback(() => {
     if (!projectId) return;
-    fetchSightings(projectId, activeFolder || undefined, activeTags.join(',') || undefined, activeStatus, activeSort)
+    const camId = activeCamera === 'all' ? undefined : activeCamera;
+    const locStatus = activeLocationStatus === 'all' ? undefined : activeLocationStatus;
+    fetchSightings(projectId, activeFolder || undefined, activeTags.join(',') || undefined, activeStatus, activeSort, camId, locStatus)
       .then(res => setSightings(res.data))
       .catch(console.error);
-  }, [projectId, activeFolder, activeTags, activeStatus, activeSort]);
+  }, [projectId, activeFolder, activeTags, activeStatus, activeSort, activeCamera, activeLocationStatus]);
 
   // Auto-refresh processing sightings every 5 seconds
   useEffect(() => {
@@ -268,13 +273,15 @@ export default function ExplorerPage() {
     if (!hasProcessing || !projectId) return;
 
     const intervalId = setInterval(() => {
-      fetchSightings(projectId, activeFolder || undefined, activeTags.join(',') || undefined, activeStatus, activeSort)
+      const camId = activeCamera === 'all' ? undefined : activeCamera;
+      const locStatus = activeLocationStatus === 'all' ? undefined : activeLocationStatus;
+      fetchSightings(projectId, activeFolder || undefined, activeTags.join(',') || undefined, activeStatus, activeSort, camId, locStatus)
         .then(res => setSightings(res.data))
         .catch(console.error);
     }, 5000);
 
     return () => clearInterval(intervalId);
-  }, [sightings, projectId, activeFolder, activeTags, activeStatus, activeSort]);
+  }, [sightings, projectId, activeFolder, activeTags, activeStatus, activeSort, activeCamera, activeLocationStatus]);
 
   useEffect(() => {
     if (!projectId) return;
@@ -282,16 +289,18 @@ export default function ExplorerPage() {
     
     const loadInitialData = async () => {
       try {
-        const [foldersRes, tagsRes, sightingsRes] = await Promise.all([
+        const [foldersRes, tagsRes, sightingsRes, camerasRes] = await Promise.all([
           fetchFolders(projectId),
           fetchTags(projectId),
-          fetchSightings(projectId, undefined, undefined, activeStatus, activeSort)
+          fetchSightings(projectId, undefined, undefined, activeStatus, activeSort),
+          fetchCameras(projectId)
         ]);
         if (!mounted) return;
         setFolders(foldersRes.data);
         setFlatFolders(foldersRes.flatList || foldersRes.data);
         setTags(tagsRes.data);
         setSightings(sightingsRes.data);
+        setCameras(camerasRes);
       } catch (err) {
         console.error(err);
       } finally {
@@ -308,7 +317,7 @@ export default function ExplorerPage() {
   useEffect(() => {
     refreshSightings();
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeFolder, activeTags, activeStatus, activeSort]);
+  }, [activeFolder, activeTags, activeStatus, activeSort, activeCamera, activeLocationStatus]);
 
   const toggleTag = (id: string) => {
     setActiveTags(prev => prev.includes(id) ? prev.filter(t => t !== id) : [...prev, id]);
@@ -453,12 +462,16 @@ export default function ExplorerPage() {
     if (!projectId) return;
     setIsExporting(true);
     try {
+      const camId = activeCamera === 'all' ? undefined : activeCamera;
+      const locStatus = activeLocationStatus === 'all' ? undefined : activeLocationStatus;
       const result = await exportSightings(
         projectId, 
         activeFolder || undefined, 
         activeTags.length > 0 ? activeTags.join(',') : undefined, 
         activeStatus,
-        delivery
+        delivery,
+        camId,
+        locStatus
       );
       if (delivery === 'download') {
         const url = window.URL.createObjectURL(result);
@@ -649,6 +662,55 @@ export default function ExplorerPage() {
               </DropdownMenuContent>
             </DropdownMenu>
 
+            <DropdownMenu>
+              <DropdownMenuTrigger title="Filter by camera" className="inline-flex items-center gap-1.5 h-8 px-3 text-xs border border-border-subtle rounded-md bg-surface-sunken hover:bg-surface transition-colors text-foreground focus:outline-none">
+                <CameraIcon className="h-3.5 w-3.5" /> 
+                <span className="hidden xl:inline capitalize truncate max-w-24">
+                  {activeCamera === 'all' ? 'All Cameras' 
+                   : activeCamera === 'unlinked' ? 'Unlinked' 
+                   : cameras.find(c => c.id === activeCamera)?.name || 'Camera'}
+                </span>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-48 max-h-80 overflow-y-auto">
+                <DropdownMenuLabel>Cameras</DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={() => setActiveCamera('all')} className={activeCamera === 'all' ? 'bg-accent-forest/10 font-medium text-accent-forest' : ''}>
+                  All Cameras
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setActiveCamera('unlinked')} className={activeCamera === 'unlinked' ? 'bg-accent-forest/10 font-medium text-accent-forest' : ''}>
+                  Unlinked (No Camera)
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                {cameras.map(opt => (
+                  <DropdownMenuItem key={opt.id} onClick={() => setActiveCamera(opt.id)} className={activeCamera === opt.id ? 'bg-accent-forest/10 font-medium text-accent-forest' : ''}>
+                    {opt.name}{opt.is_demo ? ' (Demo)' : ''}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+
+            <DropdownMenu>
+              <DropdownMenuTrigger title="Filter by location" className="inline-flex items-center gap-1.5 h-8 px-3 text-xs border border-border-subtle rounded-md bg-surface-sunken hover:bg-surface transition-colors text-foreground focus:outline-none">
+                <MapPin className="h-3.5 w-3.5" /> 
+                <span className="hidden xl:inline capitalize">
+                  {activeLocationStatus === 'all' ? 'All Locations' : activeLocationStatus === 'has_location' ? 'Has Location' : 'No Location'}
+                </span>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-40">
+                <DropdownMenuLabel>Location Status</DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={() => setActiveLocationStatus('all')} className={activeLocationStatus === 'all' ? 'bg-accent-forest/10 font-medium text-accent-forest' : ''}>
+                  All
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setActiveLocationStatus('has_location')} className={activeLocationStatus === 'has_location' ? 'bg-accent-forest/10 font-medium text-accent-forest' : ''}>
+                  Has Location
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setActiveLocationStatus('no_location')} className={activeLocationStatus === 'no_location' ? 'bg-accent-forest/10 font-medium text-accent-forest' : ''}>
+                  No Location
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+
             {/* Sort */}
             <DropdownMenu>
               <DropdownMenuTrigger title="Sort sightings" className="inline-flex items-center gap-1.5 h-8 px-3 text-xs border border-border-subtle rounded-md bg-surface-sunken hover:bg-surface transition-colors text-foreground focus:outline-none">
@@ -666,6 +728,9 @@ export default function ExplorerPage() {
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => setActiveSort('name_asc')} className={activeSort === 'name_asc' ? 'bg-accent-forest/10 font-medium text-accent-forest' : ''}>
                   Name (A-Z)
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setActiveSort('camera_asc')} className={activeSort === 'camera_asc' ? 'bg-accent-forest/10 font-medium text-accent-forest' : ''}>
+                  Camera (A-Z)
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>

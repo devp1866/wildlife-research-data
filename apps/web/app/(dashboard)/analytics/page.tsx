@@ -2,9 +2,10 @@
 
 import { useEffect, useState } from "react";
 import { useProject } from "@/contexts/ProjectContext";
-import { fetchProjectAnalytics } from "@/lib/api";
+import { fetchProjectAnalytics, fetchCameras, Camera } from "@/lib/api";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { AlertTriangle, BarChart3, TrendingUp, Search } from "lucide-react";
+import { AlertTriangle, BarChart3, TrendingUp, Search, Camera as CameraIcon, MapPin } from "lucide-react";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { 
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer,
   LineChart, Line, PieChart, Pie, Cell, Legend
@@ -15,6 +16,9 @@ export default function AnalyticsPage() {
   const [stats, setStats] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [cameras, setCameras] = useState<Camera[]>([]);
+  const [activeCamera, setActiveCamera] = useState<string>('all');
+  const [activeLocationStatus, setActiveLocationStatus] = useState<string>('all');
 
   useEffect(() => {
     let mounted = true;
@@ -26,8 +30,18 @@ export default function AnalyticsPage() {
       setLoading(true);
       setError(null);
       try {
-        const data = await fetchProjectAnalytics(activeProject.id);
-        if (mounted) setStats(data);
+        const [data, cams] = await Promise.all([
+          fetchProjectAnalytics(
+            activeProject.id, 
+            activeCamera === 'all' ? undefined : activeCamera,
+            activeLocationStatus === 'all' ? undefined : activeLocationStatus
+          ),
+          fetchCameras(activeProject.id)
+        ]);
+        if (mounted) {
+          setStats(data);
+          setCameras(cams);
+        }
       } catch (err: unknown) {
         if (mounted) {
           if (err instanceof Error) {
@@ -42,7 +56,7 @@ export default function AnalyticsPage() {
     }
     loadStats();
     return () => { mounted = false; };
-  }, [activeProject]);
+  }, [activeProject, activeCamera, activeLocationStatus]);
 
   if (!activeProject) {
     return (
@@ -98,9 +112,48 @@ export default function AnalyticsPage() {
 
   return (
     <div className="p-8 bg-base min-h-screen space-y-8">
-      <div>
-        <h1 className="font-heading text-3xl font-bold text-foreground mb-2">Analytics</h1>
-        <p className="text-muted-foreground">Insights for <span className="font-semibold text-foreground">{activeProject.name}</span></p>
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+        <div>
+          <h1 className="font-heading text-3xl font-bold text-foreground mb-2">Analytics</h1>
+          <p className="text-muted-foreground">Insights for <span className="font-semibold text-foreground">{activeProject.name}</span></p>
+        </div>
+        
+        {/* Filter Bar */}
+        <div className="flex items-center gap-2">
+          <Select
+            value={activeCamera}
+            onValueChange={(v) => setActiveCamera(v || 'all')}
+          >
+            <SelectTrigger className="h-9 text-sm w-48 bg-surface border-border-subtle">
+              <CameraIcon className="h-4 w-4 mr-2 text-muted-foreground" />
+              <SelectValue placeholder="All Cameras" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Cameras</SelectItem>
+              <SelectItem value="unlinked">Unlinked (No Camera)</SelectItem>
+              {cameras.map(c => (
+                <SelectItem key={c.id} value={c.id}>
+                  {c.name}{c.is_demo ? ' (Demo)' : ''}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+
+          <Select
+            value={activeLocationStatus}
+            onValueChange={(v) => setActiveLocationStatus(v || 'all')}
+          >
+            <SelectTrigger className="h-9 text-sm w-40 bg-surface border-border-subtle">
+              <MapPin className="h-4 w-4 mr-2 text-muted-foreground" />
+              <SelectValue placeholder="All Locations" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Locations</SelectItem>
+              <SelectItem value="has_location">Has Location</SelectItem>
+              <SelectItem value="no_location">No Location</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

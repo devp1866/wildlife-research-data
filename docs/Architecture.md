@@ -152,6 +152,13 @@ Storage is deliberately **not** on Supabase. This is a conscious choice, not an 
 
 **Explicitly deferred (documented, not forgotten):** continuous GPS telemetry ingestion (no data source exists in this app); sensitive-species coordinate fuzzing/generalization for conservation-status-flagged species (a real technique used by platforms like eBird — logged in `PRD.md` §6 as a future enhancement, not built now).
 
+### 3.7 Post-Hoc Location Editing, Detail Display & Filtering (Phase 5 follow-up)
+- **Manual location at upload time:** the upload flow supports either selecting a camera OR setting a manual location for the whole batch (click-on-map, reusing the same LocationPicker component as everywhere else) — the two are mutually exclusive per batch, matching the resolution rule in §3.6.
+- **Editing after the fact:** the write-time resolution rule in §3.6 already anticipated edits ("when a sighting is created *or edited*"). A sighting's camera link and/or manual override can be changed post-upload — changing the camera recalculates location from the new camera (if no manual override is active); setting a manual override takes precedence regardless of camera_id and persists until cleared. Clearing an override reverts to the linked camera's location, or to "no location" if there isn't one. No new resolution logic — this exposes the existing rule as an edit action instead of only a creation-time one.
+- **Sighting detail display:** coordinates are shown (monospace, per `Design.md` §3's existing rule that GPS/data values use the monospace type role — this wasn't consistently applied yet) along with their source (linked camera name, or "manually set"). A sighting with no location shows a clear "No location set" state with an action to add one — never a blank/broken-looking coordinate field.
+- **Filtering:** `camera_id` (including an explicit "Unlinked/Manual" option) and a location-status filter (has location / no location) are available anywhere the existing folder/tag/species/date filter bar appears (Explorer, Map, Analytics) — same query-param convention as every other filter, not a separate mechanism.
+- **Export:** Camera name and coordinates are added as columns to the existing Excel export (§3.5) and included in GeoJSON feature properties — using data that already exists, not a new export path.
+
 ---
 
 ## 4. Database Schema Summary
@@ -167,7 +174,7 @@ Full schema lives in migration files (`apps/api/src/db/migrations/`), not duplic
 - `folders` — self-referencing tree, scoped to a project. Shared by both `sightings` and `documents` — one folder hierarchy, two content types filtered into separate tabs at the UI layer (Explorer vs. Documents), not two separate hierarchies
 - `tags` — scoped to a project. Shared by both `sighting_tags` and `document_tags`
 - `sighting_tags` — join table, many-to-many
-- `cameras` — physical camera trap devices, location, install date
+- `cameras` — physical camera trap devices, location, install date, `is_demo` (boolean, default false — flags placeholder/demo cameras registered for showcasing the app without live field hardware; purely a labeling field, does not change location resolution logic in §3.6. A sighting's demo status is derived from its linked camera's `is_demo` — not duplicated onto `sightings`, single source of truth)
 - `documents` — general file storage (PDF/Excel/Word), deliberately separate from `sightings`: project_id, folder_id, `s3_object_key`, filename, file_type, file_size, uploaded_by, uploaded_at. No ML-pipeline fields (status/confidence/etc.) — those are meaningless for a document and were kept off this table on purpose rather than adding a pile of nullable columns to one shared table
 - `document_tags` — join table, many-to-many, mirrors `sighting_tags`
 

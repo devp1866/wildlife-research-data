@@ -5,14 +5,17 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { useState, useEffect } from 'react';
-import { updateSighting, deleteSighting, assignTagToSighting, removeTagFromSighting, getMediaUrl, verifySighting, rescanSighting } from '@/lib/api';
+import { updateSighting, deleteSighting, assignTagToSighting, removeTagFromSighting, getMediaUrl, verifySighting, rescanSighting, fetchCameras, Camera } from '@/lib/api';
 import { useRouter } from 'next/navigation';
 import { 
   X, Trash2, Edit3, Check, ExternalLink, Tag, Plus,
-  BarChart2, FileText, AlertTriangle, Calendar, Hash, RefreshCw
+  BarChart2, FileText, AlertTriangle, Calendar, Hash, RefreshCw, MapPin, Camera as CameraIcon
 } from 'lucide-react';
 import { LazyImage } from './lazy-image';
+import { LocationPicker, LatLng } from './location-picker';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 interface TagItem { id: string; name: string; type?: string; }
 
@@ -38,6 +41,10 @@ interface Sighting {
     verified_species?: string;
   };
   tags?: string[]; // array of tag IDs
+  camera_id?: string;
+  location?: { coordinates?: [number, number] };
+  location_source?: string;
+  cameras?: { name: string, is_demo: boolean };
 }
 
 const STATUS_CONFIG: Record<string, { label: string; color: string }> = {
@@ -71,20 +78,37 @@ export function SightingDetailModal({
   const [sightingTags, setSightingTags] = useState<string[]>(sighting?.tags || []);
   const [addingTag, setAddingTag] = useState(false);
   const [tagLoading, setTagLoading] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<'ai' | 'notes' | 'tags'>('ai');
+  const [activeTab, setActiveTab] = useState<'ai' | 'notes' | 'tags' | 'location'>('ai');
   const [correction, setCorrection] = useState("");
   const [correcting, setCorrecting] = useState(false);
   const [rescanning, setRescanning] = useState(false);
 
+  // Location edit state
+  const [isEditingLocation, setIsEditingLocation] = useState(false);
+  const [locationMode, setLocationMode] = useState<'none' | 'camera' | 'manual'>('none');
+  const [selectedCameraId, setSelectedCameraId] = useState<string>('none');
+  const [manualLocation, setManualLocation] = useState<LatLng | null>(null);
+  const [cameras, setCameras] = useState<Camera[]>([]);
+  const [savingLocation, setSavingLocation] = useState(false);
   const [prevSightingId, setPrevSightingId] = useState<string | null>(null);
+
   if (sighting && sighting.id !== prevSightingId) {
     setPrevSightingId(sighting.id);
     setNotes(sighting.notes || '');
     setSightingTags(sighting.tags || []);
     setMediaUrl(sighting.mediaUrl || null);
     setIsEditing(false);
+    setIsEditingLocation(false);
     setShowDeleteConfirm(false);
   }
+
+  // Load cameras for location edit
+  useEffect(() => {
+    if (!isOpen || !projectId) return;
+    fetchCameras(projectId)
+      .then(setCameras)
+      .catch(() => setCameras([]));
+  }, [isOpen, projectId]);
 
   // Lazily fetch media URL if not already available
   useEffect(() => {
@@ -183,6 +207,55 @@ export function SightingDetailModal({
     }
   };
 
+  const handleSaveLocation = async () => {
+    setSavingLocation(true);
+    try {
+      const payload: { camera_id?: string | null, location?: { lat: number, lng: number } | null } = {};
+      
+      if (locationMode === 'none') {
+        payload.camera_id = null;
+        payload.location = null;
+      } else if (locationMode === 'camera') {
+        payload.camera_id = selectedCameraId === 'none' ? null : selectedCameraId;
+        // Don't send explicit location to allow fallback to camera
+      } else if (locationMode === 'manual') {
+        // Keep current camera linked if any, but override location
+        if (manualLocation) {
+          payload.location = manualLocation;
+        } else {
+          // They selected manual but didn't pick a point, treat as none
+          payload.location = null;
+        }
+      }
+
+      await updateSighting(projectId, sighting.id, payload);
+      setIsEditingLocation(false);
+      onUpdated?.();
+    } catch (err) {
+      console.error(err);
+      alert('Failed to update location');
+    } finally {
+      setSavingLocation(false);
+    }
+  };
+
+  const startEditingLocation = () => {
+    setIsEditingLocation(true);
+    if (sighting.location_source === 'manual' && sighting.location?.coordinates) {
+      setLocationMode('manual');
+      setManualLocation({ lat: sighting.location.coordinates[1], lng: sighting.location.coordinates[0] });
+    } else if (sighting.location_source === 'camera' && sighting.camera_id) {
+      setLocationMode('camera');
+      setSelectedCameraId(sighting.camera_id);
+    } else if (sighting.camera_id) {
+      setLocationMode('camera');
+      setSelectedCameraId(sighting.camera_id);
+    } else {
+      setLocationMode('none');
+      setSelectedCameraId('none');
+    }
+  };
+
   const availableTags = projectTags.filter(t => !sightingTags.includes(t.id));
 
   return (
@@ -268,18 +341,19 @@ export function SightingDetailModal({
               {([
                 { key: 'ai', label: 'AI', icon: BarChart2 },
                 { key: 'notes', label: 'Notes', icon: FileText },
+                { key: 'location', label: 'Location', icon: MapPin },
                 { key: 'tags', label: 'Tags', icon: Tag },
               ] as const).map(({ key, label, icon: Icon }) => (
                 <button
                   key={key}
                   onClick={() => setActiveTab(key)}
-                  className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 text-xs font-medium transition-colors border-b-2 ${
+                  className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 text-[11px] uppercase tracking-wider font-semibold transition-colors border-b-2 ${
                     activeTab === key 
                       ? 'border-accent-forest text-accent-forest' 
                       : 'border-transparent text-muted-foreground hover:text-foreground'
                   }`}
                 >
-                  <Icon className="h-3.5 w-3.5" />
+                  <Icon className="h-3.5 w-3.5 mb-px" />
                   {label}
                 </button>
               ))}
@@ -433,6 +507,134 @@ export function SightingDetailModal({
                           <p className="text-sm whitespace-pre-wrap leading-relaxed">{notes}</p>
                         ) : (
                           <p className="text-sm text-muted-foreground italic">No notes added. Click Edit to add observations.</p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Location Tab */}
+                {activeTab === 'location' && (
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between mb-2">
+                      <p className="text-xs font-semibold uppercase text-muted-foreground tracking-wider">Location & Camera</p>
+                      {!isEditingLocation && (
+                        <Button variant="ghost" size="sm" className="h-6 text-xs px-2" onClick={startEditingLocation}>
+                          <Edit3 className="h-3 w-3 mr-1" /> Edit
+                        </Button>
+                      )}
+                    </div>
+                    
+                    {isEditingLocation ? (
+                      <div className="space-y-4 p-3 bg-surface-sunken border border-border-subtle rounded-lg">
+                        <div className="space-y-2">
+                          <Label className="text-[10px] uppercase text-muted-foreground font-semibold">Location Source</Label>
+                          <div className="flex gap-1.5 flex-wrap">
+                            {(["none", "camera", "manual"] as ('none'|'camera'|'manual')[]).map(mode => (
+                              <button
+                                key={mode}
+                                type="button"
+                                onClick={() => setLocationMode(mode)}
+                                className={`px-2 py-1 rounded text-xs border transition-colors ${
+                                  locationMode === mode
+                                    ? mode === 'camera'
+                                      ? 'bg-accent-forest/10 border-accent-forest text-accent-forest font-medium'
+                                      : mode === 'manual'
+                                      ? 'bg-accent-sky/10 border-accent-sky text-accent-sky font-medium'
+                                      : 'bg-white border-border-subtle text-foreground font-medium shadow-sm'
+                                    : 'bg-transparent border-transparent text-muted-foreground hover:bg-black/5'
+                                }`}
+                              >
+                                {mode === 'none' && 'None'}
+                                {mode === 'camera' && 'Linked to Camera'}
+                                {mode === 'manual' && 'Manual Override'}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        {locationMode === 'camera' && (
+                          <div className="space-y-1.5">
+                            <Label className="text-xs">Select Camera</Label>
+                            <Select value={selectedCameraId} onValueChange={(val) => setSelectedCameraId(val ?? 'none')}>
+                              <SelectTrigger className="h-8 text-xs">
+                                <SelectValue placeholder="Select a camera…" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="none">No camera</SelectItem>
+                                {cameras.map(c => (
+                                  <SelectItem key={c.id} value={c.id}>
+                                    {c.name}{c.is_demo ? ' (Demo)' : ''}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </div>
+                        )}
+
+                        {locationMode === 'manual' && (
+                          <div className="space-y-1.5">
+                            <Label className="text-xs text-accent-sky">Set Manual Coordinates</Label>
+                            <LocationPicker
+                              value={manualLocation}
+                              onChange={setManualLocation}
+                              onClear={() => setManualLocation(null)}
+                              height="180px"
+                            />
+                            {sighting.camera_id && (
+                              <p className="text-[10px] text-muted-foreground mt-1 leading-tight">
+                                This sighting is linked to camera <span className="font-semibold">{sighting.cameras?.name || 'Unknown'}</span>. 
+                                Manual override will take precedence for map display.
+                              </p>
+                            )}
+                          </div>
+                        )}
+
+                        <div className="flex gap-2 pt-2 border-t border-border-subtle">
+                          <Button size="sm" onClick={handleSaveLocation} disabled={savingLocation} className="flex-1 h-7 text-xs bg-accent-forest text-white hover:opacity-90">
+                            <Check className="h-3 w-3 mr-1" /> {savingLocation ? 'Saving...' : 'Save Changes'}
+                          </Button>
+                          <Button size="sm" variant="ghost" onClick={() => setIsEditingLocation(false)} className="h-7 text-xs">
+                            Cancel
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="space-y-4">
+                        {/* Status Display */}
+                        <div className="p-3 bg-surface-sunken border border-border-subtle rounded-lg flex items-center justify-between">
+                          <div className="flex items-center gap-2">
+                            {sighting.location_source === 'manual' ? (
+                              <MapPin className="h-4 w-4 text-accent-sky" />
+                            ) : sighting.location_source === 'camera' ? (
+                              <CameraIcon className="h-4 w-4 text-accent-forest" />
+                            ) : (
+                              <MapPin className="h-4 w-4 text-muted-foreground opacity-50" />
+                            )}
+                            <div>
+                              <p className="text-xs font-semibold text-foreground">
+                                {sighting.location_source === 'manual' ? 'Manual Location' 
+                                 : sighting.location_source === 'camera' ? 'Inherited from Camera' 
+                                 : 'No Location Set'}
+                              </p>
+                              {sighting.camera_id && (
+                                <p className="text-[10px] text-muted-foreground mt-0.5">
+                                  Linked: {sighting.cameras?.name || 'Unknown Camera'}
+                                  {sighting.cameras?.is_demo && <span className="ml-1 text-accent-amber border border-accent-amber/30 px-1 rounded-sm">Demo</span>}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Coordinates Display */}
+                        {sighting.location?.coordinates && (
+                          <div className="space-y-1">
+                            <Label className="text-[10px] uppercase text-muted-foreground font-semibold tracking-wider">Coordinates (Lng, Lat)</Label>
+                            <div className="font-mono text-sm bg-black/5 dark:bg-white/5 px-2 py-1.5 rounded-md border border-border-subtle break-all">
+                              {sighting.location.coordinates[0].toFixed(6)}, {sighting.location.coordinates[1].toFixed(6)}
+                            </div>
+                          </div>
                         )}
                       </div>
                     )}

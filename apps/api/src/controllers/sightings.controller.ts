@@ -7,15 +7,17 @@ import crypto from 'crypto';
 import path from 'path';
 import { PassThrough } from 'stream';
 import ExcelJS from 'exceljs';
+import { parseWkbPoint } from '../utils/geo';
 
 export const getSightings = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
     const { projectId } = req.params;
-    const { folder, tags, sort, status } = req.query;
+    const { folder, tags, sort, status, camera_id, location_status } = req.query;
 
+    // Select cameras join so detail modal can show camera name + is_demo
     const selectString = tags 
-      ? `*, species ( common_name, scientific_name ), sighting_tags!inner ( tag_id )`
-      : `*, species ( common_name, scientific_name ), sighting_tags ( tag_id )`;
+      ? `*, species ( common_name, scientific_name ), cameras ( id, name, is_demo ), sighting_tags!inner ( tag_id )`
+      : `*, species ( common_name, scientific_name ), cameras ( id, name, is_demo ), sighting_tags ( tag_id )`;
 
     let query = supabase
       .from('sightings')
@@ -58,6 +60,22 @@ export const getSightings = async (req: AuthenticatedRequest, res: Response, nex
       }
     }
 
+    if (camera_id) {
+      if (camera_id === 'unlinked') {
+        query = query.is('camera_id', null);
+      } else {
+        query = query.eq('camera_id', camera_id as string);
+      }
+    }
+
+    if (location_status) {
+      if (location_status === 'has_location') {
+        query = query.not('location', 'is', null);
+      } else if (location_status === 'no_location') {
+        query = query.is('location', null);
+      }
+    }
+
     if (sort === 'date_asc') {
       query = query.order('timestamp', { ascending: true });
     } else if (sort === 'species') {
@@ -83,6 +101,12 @@ export const getSightings = async (req: AuthenticatedRequest, res: Response, nex
           const nameB = (b.metadata?.original_filename || '').toLowerCase();
           return nameB.localeCompare(nameA);
         });
+      } else if (sort === 'camera_asc') {
+        data.sort((a, b) => {
+          const nameA = (a.cameras?.name || '').toLowerCase();
+          const nameB = (b.cameras?.name || '').toLowerCase();
+          return nameA.localeCompare(nameB);
+        });
       }
     }
     
@@ -101,6 +125,7 @@ export const getSightings = async (req: AuthenticatedRequest, res: Response, nex
 
       return {
         ...rest,
+        location: typeof rest.location === 'string' ? parseWkbPoint(rest.location) : rest.location,
         mediaUrl,
         tags: sighting_tags ? sighting_tags.map((st: any) => st.tag_id) : []
       };
@@ -117,7 +142,7 @@ export const getSightings = async (req: AuthenticatedRequest, res: Response, nex
 export const uploadMedia = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
     const { projectId } = req.params;
-    const { folder_id, empty_frame_policy } = req.body;
+    const { folder_id, empty_frame_policy, camera_id, manual_lat, manual_lng } = req.body;
     const file = req.file;
 
     if (!file) {
@@ -164,6 +189,38 @@ export const uploadMedia = async (req: AuthenticatedRequest, res: Response, next
       await uploadObject(key, file.buffer, file.mimetype);
     }
 
+    // Write-time location resolution (Architecture.md §3.7):
+    // Priority: manual coordinates > camera inheritance > no location.
+    let locationPoint: string | null = null;
+    let locationSource: 'camera' | 'manual' | null = null;
+
+    if (manual_lat !== undefined && manual_lng !== undefined) {
+      const lat = Number(manual_lat);
+      const lng = Number(manual_lng);
+      if (!isNaN(lat) && !isNaN(lng) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
+        locationPoint = `POINT(${lng} ${lat})`;
+        locationSource = 'manual';
+      }
+    } else if (camera_id) {
+      const { data: camera } = await supabase
+        .from('cameras')
+        .select('location')
+        .eq('id', camera_id)
+        .eq('project_id', projectId) // Scope check — never trust frontend alone
+        .single();
+
+      if (camera?.location) {
+        let camLoc = camera.location as { coordinates?: [number, number] } | null;
+        if (typeof camera.location === 'string') {
+          camLoc = parseWkbPoint(camera.location);
+        }
+        if (camLoc?.coordinates) {
+          locationPoint = `POINT(${camLoc.coordinates[0]} ${camLoc.coordinates[1]})`;
+          locationSource = 'camera';
+        }
+      }
+    }
+
     // Metadata
     const metadata = {
       empty_frame_policy: empty_frame_policy || 'keep',
@@ -179,7 +236,10 @@ export const uploadMedia = async (req: AuthenticatedRequest, res: Response, next
       .insert({
         project_id: projectId,
         folder_id: folder_id || null,
+        camera_id: camera_id || null,
         s3_object_key: key,
+        location: locationPoint,
+        location_source: locationSource,
         status: 'unprocessed',
         timestamp: new Date().toISOString(),
         metadata
@@ -193,7 +253,7 @@ export const uploadMedia = async (req: AuthenticatedRequest, res: Response, next
       throw error;
     }
 
-    // Enqueue the ML detection job (non-blocking ΓÇö upload response doesn't wait for ML)
+    // Enqueue the ML detection job (non-blocking — upload response doesn't wait for ML)
     const emptyFramePolicy = (metadata.empty_frame_policy as 'keep' | 'discard') || 'keep';
     await detectQueue.add('detect-species', {
       sightingId: sighting.id,
@@ -435,24 +495,150 @@ export const getNeedsReviewSightings = async (req: AuthenticatedRequest, res: Re
 
 export const updateSighting = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
-    const { sightingId } = req.params;
-    const { notes, folder_id, location } = req.body;
+    const { projectId, sightingId } = req.params;
+    const { notes, folder_id, location, camera_id } = req.body;
 
     const updatePayload: Record<string, unknown> = {
       notes,
       folder_id: folder_id !== undefined ? (folder_id || null) : undefined,
     };
 
-    // Write-time location resolution for updates:
-    // If a manual location is explicitly provided, use it and set location_source = 'manual'.
-    if (location && location.lat !== undefined && location.lng !== undefined) {
+    // -----------------------------------------------------------------------
+    // Write-time location resolution (Architecture.md §3.7):
+    //
+    // Priority: explicit manual location > linked camera > no location.
+    //
+    // Case 1 — location provided explicitly: manual override, takes precedence.
+    // Case 2 — location === null explicitly: clear manual override, then revert
+    //   to camera location if camera_id is set (or the existing camera on the
+    //   sighting), otherwise set to no location.
+    // Case 3 — camera_id provided but no location: recompute from new camera
+    //   only if there is currently no manual override active.
+    // -----------------------------------------------------------------------
+
+    if (location !== undefined && location !== null
+        && location.lat !== undefined && location.lng !== undefined) {
+      // Case 1: explicit manual location — highest priority
       updatePayload.location = `POINT(${location.lng} ${location.lat})`;
       updatePayload.location_source = 'manual';
+      // camera_id is preserved as-is unless also provided
+      if (camera_id !== undefined) {
+        updatePayload.camera_id = camera_id || null;
+      }
     } else if (location === null) {
-      // Explicit null means "clear the manual override" — the API caller is responsible
-      // for recomputing from camera if needed, or leaving location null.
-      updatePayload.location = null;
-      updatePayload.location_source = null;
+      // Case 2: clear manual override
+      // Determine effective camera_id (from request or keep existing)
+      const effectiveCameraId = camera_id !== undefined ? (camera_id || null) : 'KEEP_EXISTING';
+
+      if (effectiveCameraId === 'KEEP_EXISTING') {
+        // Must fetch existing camera_id from DB
+        const { data: existing } = await supabase
+          .from('sightings')
+          .select('camera_id')
+          .eq('id', sightingId)
+          .single();
+        const cameraIdToUse = existing?.camera_id || null;
+        if (cameraIdToUse) {
+          const { data: camera } = await supabase
+            .from('cameras')
+            .select('location')
+            .eq('id', cameraIdToUse)
+            .eq('project_id', projectId)
+            .single();
+          if (camera?.location) {
+            let camLoc = camera.location as { coordinates?: [number, number] } | null;
+            if (typeof camera.location === 'string') {
+              camLoc = parseWkbPoint(camera.location);
+            }
+            if (camLoc?.coordinates) {
+              updatePayload.location = `POINT(${camLoc.coordinates[0]} ${camLoc.coordinates[1]})`;
+              updatePayload.location_source = 'camera';
+            } else {
+              updatePayload.location = null;
+              updatePayload.location_source = null;
+            }
+          } else {
+            updatePayload.location = null;
+            updatePayload.location_source = null;
+          }
+        } else {
+          updatePayload.location = null;
+          updatePayload.location_source = null;
+        }
+      } else if (effectiveCameraId) {
+        // New camera specified while clearing manual override
+        updatePayload.camera_id = effectiveCameraId;
+        const { data: camera } = await supabase
+          .from('cameras')
+          .select('location')
+          .eq('id', effectiveCameraId)
+          .eq('project_id', projectId)
+          .single();
+        if (camera?.location) {
+          let camLoc = camera.location as { coordinates?: [number, number] } | null;
+          if (typeof camera.location === 'string') {
+            camLoc = parseWkbPoint(camera.location);
+          }
+          if (camLoc?.coordinates) {
+            updatePayload.location = `POINT(${camLoc.coordinates[0]} ${camLoc.coordinates[1]})`;
+            updatePayload.location_source = 'camera';
+          } else {
+            updatePayload.location = null;
+            updatePayload.location_source = null;
+          }
+        } else {
+          updatePayload.location = null;
+          updatePayload.location_source = null;
+        }
+      } else {
+        // Explicitly unlinked camera + clear location
+        updatePayload.camera_id = null;
+        updatePayload.location = null;
+        updatePayload.location_source = null;
+      }
+    } else if (camera_id !== undefined) {
+      // Case 3: camera reassignment, no explicit location change.
+      // Only recompute location if current location_source is NOT 'manual'.
+      const { data: existing } = await supabase
+        .from('sightings')
+        .select('location_source')
+        .eq('id', sightingId)
+        .single();
+
+      updatePayload.camera_id = camera_id || null;
+
+      if (existing?.location_source !== 'manual') {
+        // Recompute from new camera (or clear if camera is being unlinked)
+        if (camera_id) {
+          const { data: camera } = await supabase
+            .from('cameras')
+            .select('location')
+            .eq('id', camera_id)
+            .eq('project_id', projectId)
+            .single();
+          if (camera?.location) {
+            let camLoc = camera.location as { coordinates?: [number, number] } | null;
+            if (typeof camera.location === 'string') {
+              camLoc = parseWkbPoint(camera.location);
+            }
+            if (camLoc?.coordinates) {
+              updatePayload.location = `POINT(${camLoc.coordinates[0]} ${camLoc.coordinates[1]})`;
+              updatePayload.location_source = 'camera';
+            } else {
+              updatePayload.location = null;
+              updatePayload.location_source = null;
+            }
+          } else {
+            updatePayload.location = null;
+            updatePayload.location_source = null;
+          }
+        } else {
+          // Unlinked — no camera, no location (unless manual override exists, handled above)
+          updatePayload.location = null;
+          updatePayload.location_source = null;
+        }
+      }
+      // If location_source === 'manual', manual override stays — camera_id updated but location unchanged
     }
 
     // Remove undefined fields
@@ -659,11 +845,11 @@ export const rescanSighting = async (req: AuthenticatedRequest, res: Response, n
 export const exportSightings = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
     const { projectId } = req.params;
-    const { folder, tags, status, delivery } = req.query; // delivery: 'download' or 'save'
+    const { folder, tags, status, delivery, camera_id, location_status } = req.query;
 
     let query = supabase
       .from('sightings')
-      .select(`*, species ( common_name, scientific_name ), sighting_tags ( tag_id )`)
+      .select(`*, species ( common_name, scientific_name ), cameras ( name, is_demo ), sighting_tags ( tag_id )`)
       .eq('project_id', projectId)
       .order('timestamp', { ascending: false });
 
@@ -699,6 +885,22 @@ export const exportSightings = async (req: AuthenticatedRequest, res: Response, 
         query = query.in('id', ids);
       } else {
         query = query.eq('id', '00000000-0000-0000-0000-000000000000');
+      }
+    }
+
+    if (camera_id) {
+      if (camera_id === 'unlinked') {
+        query = query.is('camera_id', null);
+      } else {
+        query = query.eq('camera_id', camera_id as string);
+      }
+    }
+
+    if (location_status) {
+      if (location_status === 'has_location') {
+        query = query.not('location', 'is', null);
+      } else if (location_status === 'no_location') {
+        query = query.is('location', null);
       }
     }
 
@@ -784,6 +986,9 @@ export const exportSightings = async (req: AuthenticatedRequest, res: Response, 
       { header: 'Timestamp', key: 'timestamp', width: 25 },
       { header: 'Folder Path', key: 'folderPath', width: 40 },
       { header: 'Tags', key: 'tags', width: 40 },
+      { header: 'Camera', key: 'camera', width: 30 },
+      { header: 'Coordinates (Lat, Lng)', key: 'coordinates', width: 30 },
+      { header: 'Location Source', key: 'locationSource', width: 20 },
       { header: 'Uploaded By', key: 'uploadedBy', width: 30 },
     ];
 
@@ -810,6 +1015,17 @@ export const exportSightings = async (req: AuthenticatedRequest, res: Response, 
         .filter(Boolean)
         .join(', ') || '';
         
+      // Camera and coordinates
+      const cameraName = sighting.cameras?.name || '';
+      const cameraIsDemo = sighting.cameras?.is_demo ? ' [Demo]' : '';
+      let loc = sighting.location as { coordinates?: [number, number] } | null;
+      if (typeof sighting.location === 'string') {
+        loc = parseWkbPoint(sighting.location);
+      }
+      const coordinates = loc?.coordinates
+        ? `${loc.coordinates[1].toFixed(6)}, ${loc.coordinates[0].toFixed(6)}`
+        : '';
+
       worksheet.addRow({
         srNo: srNo++,
         imageName,
@@ -819,6 +1035,9 @@ export const exportSightings = async (req: AuthenticatedRequest, res: Response, 
         timestamp: sighting.timestamp,
         folderPath,
         tags: sightingTagNames,
+        camera: cameraName ? `${cameraName}${cameraIsDemo}` : '',
+        coordinates,
+        locationSource: sighting.location_source || '',
         uploadedBy: ''
       }).commit();
     }

@@ -24,7 +24,7 @@ export function ProjectSettingsPanel() {
   useEffect(() => {
     if (activeProject) {
       setName(activeProject.name);
-      setEmptyFramePolicy((activeProject as any).empty_frame_policy || 'keep');
+      setEmptyFramePolicy(((activeProject as unknown) as Record<string, unknown>).empty_frame_policy as string || 'keep');
     }
   }, [activeProject]);
 
@@ -40,8 +40,8 @@ export function ProjectSettingsPanel() {
       await updateProject(activeProject.id, { name, empty_frame_policy: emptyFramePolicy });
       await refreshProjects();
       setMessage({ type: 'success', text: 'Project updated successfully.' });
-    } catch (error: any) {
-      setMessage({ type: 'error', text: error.message || 'Failed to update project.' });
+    } catch (error: unknown) {
+      setMessage({ type: 'error', text: (error as Error).message || 'Failed to update project.' });
     } finally {
       setSaving(false);
     }
@@ -57,8 +57,8 @@ export function ProjectSettingsPanel() {
       setActiveProjectId(remainingProjects.length > 0 ? remainingProjects[0].id : null);
       await refreshProjects();
       setShowDeleteDialog(false);
-    } catch (error: any) {
-      alert(error.message || 'Failed to delete project');
+    } catch (error: unknown) {
+      alert((error as Error).message || 'Failed to delete project');
     } finally {
       setDeleting(false);
     }
@@ -94,7 +94,7 @@ export function ProjectSettingsPanel() {
             <option value="discard">Discard empty frames</option>
           </select>
           <p className="text-[10px] text-muted-foreground mt-1 leading-tight">
-            If "discard" is selected, images without animals will be permanently deleted during AI processing.
+            If &quot;discard&quot; is selected, images without animals will be permanently deleted during AI processing.
           </p>
         </div>
 

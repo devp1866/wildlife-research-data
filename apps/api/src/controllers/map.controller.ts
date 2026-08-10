@@ -2,6 +2,7 @@ import { Response, NextFunction } from 'express';
 import { supabase } from '../db/supabase';
 import { AuthenticatedRequest } from '../middleware/auth.middleware';
 import { getPresignedDownloadUrl } from '../services/storage.service';
+import { parseWkbPoint } from '../utils/geo';
 
 // --- Helpers ---
 
@@ -48,6 +49,7 @@ export const getMapSightings = async (req: AuthenticatedRequest, res: Response, 
         status,
         s3_object_key,
         timestamp,
+        location,
         location_source,
         species ( common_name ),
         metadata
@@ -109,9 +111,13 @@ export const getMapSightings = async (req: AuthenticatedRequest, res: Response, 
 
     const { count: noLocationCount } = await noLocQuery;
 
-    // Shape: extract lat/lng from PostGIS location (returned as GeoJSON by Supabase)
+    // Shape: extract lat/lng from PostGIS location
     const points = (sightings || []).map((s: Record<string, unknown>) => {
-      const loc = s.location as { coordinates?: [number, number] } | null;
+      let loc = s.location as { coordinates?: [number, number] } | null;
+      if (typeof s.location === 'string') {
+        loc = parseWkbPoint(s.location);
+      }
+      
       const coords = loc?.coordinates;
       const meta = s.metadata as Record<string, unknown> | null;
       const speciesInfo = s.species as { common_name?: string } | null;
@@ -145,7 +151,7 @@ export const getMapSightingDetail = async (req: AuthenticatedRequest, res: Respo
       .select(`
         *,
         species ( common_name, scientific_name ),
-        cameras ( name, location ),
+        cameras ( name, location, is_demo ),
         sighting_tags ( tag_id )
       `)
       .eq('id', sightingId)
@@ -162,7 +168,17 @@ export const getMapSightingDetail = async (req: AuthenticatedRequest, res: Respo
       mediaUrl = await getPresignedDownloadUrl(sighting.s3_object_key);
     }
 
-    res.json({ data: { ...sighting, mediaUrl } });
+    const parsedSighting = {
+      ...sighting,
+      location: typeof sighting.location === 'string' ? parseWkbPoint(sighting.location) : sighting.location,
+      mediaUrl
+    };
+
+    if (parsedSighting.cameras && typeof parsedSighting.cameras.location === 'string') {
+      parsedSighting.cameras.location = parseWkbPoint(parsedSighting.cameras.location);
+    }
+
+    res.json({ data: parsedSighting });
   } catch (error) {
     next(error);
   }
@@ -244,11 +260,14 @@ export const exportMapGeoJSON = async (req: AuthenticatedRequest, res: Response,
     if (error) throw error;
 
     const features = (sightings || []).map((s: Record<string, unknown>) => {
-      const loc = s.location as { coordinates?: [number, number] } | null;
+      let loc = s.location as { coordinates?: [number, number] } | null;
+      if (typeof s.location === 'string') {
+        loc = parseWkbPoint(s.location);
+      }
       const coords = loc?.coordinates;
       const meta = s.metadata as Record<string, unknown> | null;
       const speciesInfo = s.species as { common_name?: string; scientific_name?: string } | null;
-      const cameraInfo = s.cameras as { name?: string } | null;
+      const cameraInfo = s.cameras as { name?: string; is_demo?: boolean } | null;
       return {
         type: 'Feature',
         geometry: coords ? {
@@ -264,6 +283,9 @@ export const exportMapGeoJSON = async (req: AuthenticatedRequest, res: Response,
           timestamp: s.timestamp,
           location_source: s.location_source,
           camera: cameraInfo?.name ?? null,
+          camera_is_demo: cameraInfo?.is_demo ?? false,
+          latitude: coords ? coords[1] : null,
+          longitude: coords ? coords[0] : null,
           notes: s.notes,
           app_link: `${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'}/explorer?sightingId=${s.id}`,
         },

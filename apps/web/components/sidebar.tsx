@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { 
   FolderOpen, Tag, Settings, CheckCircle2, LayoutDashboard, 
-  FileText, Menu, Map
+  FileText, Menu, Map, Camera
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import ProjectSwitcher from "@/components/project-switcher";
@@ -16,6 +16,7 @@ const navItems = [
   { name: "Explorer", href: "/explorer", icon: FolderOpen },
   { name: "Documents", href: "/documents", icon: FileText },
   { name: "Map", href: "/map", icon: Map },
+  { name: "Cameras", href: "/cameras", icon: Camera },
   { name: "Needs Review", href: "/review", icon: CheckCircle2 },
   { name: "Tags", href: "/tags", icon: Tag },
 ];

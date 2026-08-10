@@ -45,9 +45,13 @@ export async function createProject(data: { name: string, description?: string }
   return res.json();
 }
 
-export async function fetchProjectAnalytics(projectId: string) {
+export async function fetchProjectAnalytics(projectId: string, cameraId?: string, locationStatus?: string) {
   const headers = await getAuthHeaders();
-  const res = await fetch(`${API_URL}/projects/${projectId}/analytics`, { headers });
+  const params = new URLSearchParams();
+  if (cameraId) params.append('camera_id', cameraId);
+  if (locationStatus) params.append('location_status', locationStatus);
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  const res = await fetch(`${API_URL}/projects/${projectId}/analytics${qs}`, { headers });
   if (!res.ok) {
     const text = await res.text();
     throw new Error('Failed to fetch analytics: ' + text);
@@ -81,7 +85,15 @@ export async function deleteProject(projectId: string) {
   }
   return true;
 }
-export async function fetchSightings(projectId: string, folderId?: string, tagId?: string, status?: string, sort?: string) {
+export async function fetchSightings(
+  projectId: string,
+  folderId?: string,
+  tagId?: string,
+  status?: string,
+  sort?: string,
+  cameraId?: string,
+  locationStatus?: string
+) {
   const headers = await getAuthHeaders();
   
   const params = new URLSearchParams();
@@ -89,6 +101,8 @@ export async function fetchSightings(projectId: string, folderId?: string, tagId
   if (tagId) params.append('tags', tagId);
   if (status && status !== 'all') params.append('status', status);
   if (sort) params.append('sort', sort);
+  if (cameraId) params.append('camera_id', cameraId);
+  if (locationStatus && locationStatus !== 'all') params.append('location_status', locationStatus);
   
   const qs = params.toString();
   const url = `${API_URL}/projects/${projectId}/sightings${qs ? `?${qs}` : ''}`;
@@ -221,7 +235,16 @@ export async function deleteTag(projectId: string, tagId: string) {
   return true;
 }
 
-export async function updateSighting(projectId: string, sightingId: string, data: { notes?: string, folder_id?: string | null }) {
+export async function updateSighting(
+  projectId: string,
+  sightingId: string,
+  data: {
+    notes?: string;
+    folder_id?: string | null;
+    location?: { lat: number; lng: number } | null;
+    camera_id?: string | null;
+  }
+) {
   const headers = await getAuthHeaders();
   const res = await fetch(`${API_URL}/projects/${projectId}/sightings/${sightingId}`, {
     method: 'PATCH',
@@ -398,13 +421,15 @@ export async function removeTagFromDocument(projectId: string, documentId: strin
 }
 
 // Export
-export async function exportSightings(projectId: string, folderId?: string, tagId?: string, status?: string, delivery: 'download' | 'save' = 'download') {
+export async function exportSightings(projectId: string, folderId?: string, tagId?: string, status?: string, delivery: 'download' | 'save' = 'download', cameraId?: string, locationStatus?: string) {
   const headers = await getAuthHeaders();
   
   const params = new URLSearchParams();
   if (folderId) params.append('folder', folderId);
   if (tagId) params.append('tags', tagId);
   if (status && status !== 'all') params.append('status', status);
+  if (cameraId) params.append('camera_id', cameraId);
+  if (locationStatus) params.append('location_status', locationStatus);
   params.append('delivery', delivery);
   
   const qs = params.toString();
@@ -421,6 +446,75 @@ export async function exportSightings(projectId: string, folderId?: string, tagI
   } else {
     // Return blob for download
     return res.blob();
+  }
+}
+// --- Camera Management API ---
+
+export interface Camera {
+  id: string;
+  project_id: string;
+  name: string;
+  location: { type: string; coordinates: [number, number] } | null;
+  install_date: string | null;
+  is_demo: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export async function fetchCameras(projectId: string): Promise<Camera[]> {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`${API_URL}/projects/${projectId}/cameras`, { headers });
+  if (!res.ok) throw new Error('Failed to fetch cameras');
+  const body = await res.json();
+  return body.data ?? [];
+}
+
+export async function createCamera(
+  projectId: string,
+  payload: { name: string; location?: { lat: number; lng: number } | null; install_date?: string | null; is_demo?: boolean }
+): Promise<Camera> {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`${API_URL}/projects/${projectId}/cameras`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body?.error?.message ?? 'Failed to create camera');
+  }
+  const body = await res.json();
+  return body.data;
+}
+
+export async function updateCamera(
+  projectId: string,
+  cameraId: string,
+  payload: { name?: string; location?: { lat: number; lng: number } | null; install_date?: string | null; is_demo?: boolean }
+): Promise<Camera> {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`${API_URL}/projects/${projectId}/cameras/${cameraId}`, {
+    method: 'PATCH',
+    headers,
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body?.error?.message ?? 'Failed to update camera');
+  }
+  const body = await res.json();
+  return body.data;
+}
+
+export async function deleteCamera(projectId: string, cameraId: string): Promise<void> {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`${API_URL}/projects/${projectId}/cameras/${cameraId}`, {
+    method: 'DELETE',
+    headers,
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body?.error?.message ?? 'Failed to delete camera');
   }
 }
 
@@ -453,6 +547,8 @@ export async function fetchMapSightings(
     status?: string | null;
     dateFrom?: string | null;
     dateTo?: string | null;
+    cameraId?: string | null;
+    locationStatus?: string | null;
   }
 ): Promise<MapSightingsResponse> {
   const headers = await getAuthHeaders();
@@ -463,6 +559,8 @@ export async function fetchMapSightings(
   if (params.status) qs.set('status', params.status);
   if (params.dateFrom) qs.set('dateFrom', params.dateFrom);
   if (params.dateTo) qs.set('dateTo', params.dateTo);
+  if (params.cameraId) qs.set('cameraId', params.cameraId);
+  if (params.locationStatus) qs.set('locationStatus', params.locationStatus);
 
   const res = await fetch(`${API_URL}/projects/${projectId}/map/sightings?${qs}`, { headers });
   if (!res.ok) throw new Error('Failed to fetch map sightings');
@@ -487,6 +585,8 @@ export async function exportMapGeoJSON(
     status?: string | null;
     dateFrom?: string | null;
     dateTo?: string | null;
+    cameraId?: string | null;
+    locationStatus?: string | null;
   }
 ): Promise<Blob> {
   const headers = await getAuthHeaders();
@@ -498,6 +598,8 @@ export async function exportMapGeoJSON(
   if (params.status) qs.set('status', params.status);
   if (params.dateFrom) qs.set('dateFrom', params.dateFrom);
   if (params.dateTo) qs.set('dateTo', params.dateTo);
+  if (params.cameraId) qs.set('cameraId', params.cameraId);
+  if (params.locationStatus) qs.set('locationStatus', params.locationStatus);
 
   const res = await fetch(`${API_URL}/projects/${projectId}/map/sightings/geojson-export?${qs}`, { headers });
   if (!res.ok) throw new Error('Failed to export GeoJSON');

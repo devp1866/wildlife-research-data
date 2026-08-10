@@ -57,6 +57,8 @@ router.delete('/sightings/:sightingId', requireProjectRole(['admin', 'project_le
 // Cameras
 router.get('/cameras', camerasController.getCameras);
 router.post('/cameras', requireProjectRole(['admin', 'project_lead']), camerasController.createCamera);
+router.patch('/cameras/:cameraId', requireProjectRole(['admin', 'project_lead']), camerasController.updateCamera);
+router.delete('/cameras/:cameraId', requireProjectRole(['admin', 'project_lead']), camerasController.deleteCamera);
 
 // Map — Phase 5
 // GeoJSON export must come before /:sightingId to avoid route ambiguity

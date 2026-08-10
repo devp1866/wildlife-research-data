@@ -42,6 +42,8 @@ const foldersController = __importStar(require("../controllers/folders.controlle
 const tagsController = __importStar(require("../controllers/tags.controller"));
 const sightingsController = __importStar(require("../controllers/sightings.controller"));
 const camerasController = __importStar(require("../controllers/cameras.controller"));
+const documentsController = __importStar(require("../controllers/documents.controller"));
+const mapController = __importStar(require("../controllers/map.controller"));
 const multer_1 = __importDefault(require("multer"));
 const upload = (0, multer_1.default)({
     storage: multer_1.default.memoryStorage(),
@@ -68,6 +70,7 @@ router.put('/tags/:tagId', (0, rbac_middleware_1.requireProjectRole)(['admin', '
 router.delete('/tags/:tagId', (0, rbac_middleware_1.requireProjectRole)(['admin', 'project_lead', 'researcher']), tagsController.deleteTag);
 // Sightings
 router.get('/sightings', sightingsController.getSightings);
+router.get('/sightings/export', sightingsController.exportSightings);
 router.get('/sightings/needs-review', sightingsController.getNeedsReviewSightings);
 router.post('/sightings', (0, rbac_middleware_1.requireProjectRole)(['admin', 'project_lead', 'researcher']), sightingsController.createManualSighting);
 router.post('/sightings/upload', (0, rbac_middleware_1.requireProjectRole)(['admin', 'project_lead', 'researcher']), upload.single('file'), sightingsController.uploadMedia);
@@ -77,9 +80,25 @@ router.post('/sightings/:sightingId/verify', (0, rbac_middleware_1.requireProjec
 router.post('/sightings/:sightingId/tags', (0, rbac_middleware_1.requireProjectRole)(['admin', 'project_lead', 'researcher']), sightingsController.assignTag);
 router.delete('/sightings/:sightingId/tags/:tagId', (0, rbac_middleware_1.requireProjectRole)(['admin', 'project_lead', 'researcher']), sightingsController.removeTag);
 router.post('/sightings/:sightingId/copy', (0, rbac_middleware_1.requireProjectRole)(['admin', 'project_lead', 'researcher']), sightingsController.copySighting);
+router.post('/sightings/:sightingId/rescan', (0, rbac_middleware_1.requireProjectRole)(['admin', 'project_lead', 'researcher']), sightingsController.rescanSighting);
 router.patch('/sightings/:sightingId', (0, rbac_middleware_1.requireProjectRole)(['admin', 'project_lead', 'researcher']), sightingsController.updateSighting);
 router.delete('/sightings/:sightingId', (0, rbac_middleware_1.requireProjectRole)(['admin', 'project_lead', 'researcher']), sightingsController.deleteSighting);
 // Cameras
 router.get('/cameras', camerasController.getCameras);
 router.post('/cameras', (0, rbac_middleware_1.requireProjectRole)(['admin', 'project_lead']), camerasController.createCamera);
+router.patch('/cameras/:cameraId', (0, rbac_middleware_1.requireProjectRole)(['admin', 'project_lead']), camerasController.updateCamera);
+router.delete('/cameras/:cameraId', (0, rbac_middleware_1.requireProjectRole)(['admin', 'project_lead']), camerasController.deleteCamera);
+// Map — Phase 5
+// GeoJSON export must come before /:sightingId to avoid route ambiguity
+router.get('/map/sightings/geojson-export', mapController.exportMapGeoJSON);
+router.get('/map/sightings/:sightingId', mapController.getMapSightingDetail);
+router.get('/map/sightings', mapController.getMapSightings);
+// Documents
+router.get('/documents', documentsController.getDocuments);
+router.post('/documents/upload', (0, rbac_middleware_1.requireProjectRole)(['admin', 'project_lead', 'researcher']), upload.single('file'), documentsController.uploadDocument);
+router.get('/documents/:documentId/download', documentsController.getDocumentDownloadUrl);
+router.patch('/documents/:documentId', (0, rbac_middleware_1.requireProjectRole)(['admin', 'project_lead', 'researcher']), documentsController.updateDocument);
+router.delete('/documents/:documentId', (0, rbac_middleware_1.requireProjectRole)(['admin', 'project_lead', 'researcher']), documentsController.deleteDocument);
+router.post('/documents/:documentId/tags', (0, rbac_middleware_1.requireProjectRole)(['admin', 'project_lead', 'researcher']), documentsController.assignDocumentTag);
+router.delete('/documents/:documentId/tags/:tagId', (0, rbac_middleware_1.requireProjectRole)(['admin', 'project_lead', 'researcher']), documentsController.removeDocumentTag);
 exports.default = router;

@@ -2,6 +2,23 @@ import { Response, NextFunction } from 'express';
 import { supabase } from '../db/supabase';
 import { AuthenticatedRequest } from '../middleware/auth.middleware';
 
+// ---------------------------------------------------------------------------
+// Coordinate validation — server-side, not just client-side
+// ---------------------------------------------------------------------------
+function validateCoordinates(lat: unknown, lng: unknown): string | null {
+  const latNum = Number(lat);
+  const lngNum = Number(lng);
+  if (isNaN(latNum) || isNaN(lngNum)) return 'lat and lng must be numbers';
+  if (latNum < -90 || latNum > 90) return 'lat must be between -90 and 90';
+  if (lngNum < -180 || lngNum > 180) return 'lng must be between -180 and 180';
+  return null;
+}
+
+import { parseWkbPoint } from '../utils/geo';
+
+// ---------------------------------------------------------------------------
+// GET /projects/:projectId/cameras
+// ---------------------------------------------------------------------------
 export const getCameras = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
     const { projectId } = req.params;
@@ -11,30 +28,157 @@ export const getCameras = async (req: AuthenticatedRequest, res: Response, next:
       .eq('project_id', projectId)
       .order('name');
     if (error) throw error;
+
+    // Parse PostGIS WKB strings to GeoJSON objects so frontend logic works
+    const parsedData = (data || []).map(cam => {
+      if (typeof cam.location === 'string') {
+        return { ...cam, location: parseWkbPoint(cam.location) };
+      }
+      return cam;
+    });
+
+    res.json({ data: parsedData });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// ---------------------------------------------------------------------------
+// POST /projects/:projectId/cameras
+// ---------------------------------------------------------------------------
+export const createCamera = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  try {
+    const { projectId } = req.params;
+    const { name, location, install_date, is_demo } = req.body;
+
+    if (!name || typeof name !== 'string' || name.trim().length === 0) {
+      return res.status(400).json({ error: { code: 'INVALID_INPUT', message: 'Camera name is required' } });
+    }
+
+    let locationPoint: string | null = null;
+    if (location && location.lat !== undefined && location.lng !== undefined) {
+      const validationError = validateCoordinates(location.lat, location.lng);
+      if (validationError) {
+        return res.status(400).json({ error: { code: 'INVALID_COORDINATES', message: validationError } });
+      }
+      locationPoint = `POINT(${location.lng} ${location.lat})`;
+    }
+
+    const { data, error } = await supabase
+      .from('cameras')
+      .insert({
+        project_id: projectId,
+        name: name.trim(),
+        location: locationPoint,
+        install_date: install_date || null,
+        is_demo: is_demo === true || is_demo === 'true' ? true : false,
+      })
+      .select()
+      .single();
+
+    if (error) throw error;
+    res.status(201).json({ data });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// ---------------------------------------------------------------------------
+// PATCH /projects/:projectId/cameras/:cameraId
+// ---------------------------------------------------------------------------
+export const updateCamera = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  try {
+    const { projectId, cameraId } = req.params;
+    const { name, location, install_date, is_demo } = req.body;
+
+    // Verify the camera belongs to this project (prevents cross-project tampering)
+    const { data: existing, error: fetchError } = await supabase
+      .from('cameras')
+      .select('id')
+      .eq('id', cameraId)
+      .eq('project_id', projectId)
+      .single();
+
+    if (fetchError || !existing) {
+      return res.status(404).json({ error: { code: 'CAMERA_NOT_FOUND', message: 'Camera not found in this project' } });
+    }
+
+    const updatePayload: Record<string, unknown> = {};
+
+    if (name !== undefined) {
+      if (typeof name !== 'string' || name.trim().length === 0) {
+        return res.status(400).json({ error: { code: 'INVALID_INPUT', message: 'Camera name cannot be empty' } });
+      }
+      updatePayload.name = name.trim();
+    }
+
+    if (location !== undefined) {
+      if (location === null) {
+        updatePayload.location = null;
+      } else if (location.lat !== undefined && location.lng !== undefined) {
+        const validationError = validateCoordinates(location.lat, location.lng);
+        if (validationError) {
+          return res.status(400).json({ error: { code: 'INVALID_COORDINATES', message: validationError } });
+        }
+        updatePayload.location = `POINT(${location.lng} ${location.lat})`;
+      } else {
+        return res.status(400).json({ error: { code: 'INVALID_INPUT', message: 'Location must contain lat and lng' } });
+      }
+    }
+
+    if (install_date !== undefined) updatePayload.install_date = install_date || null;
+    if (is_demo !== undefined) updatePayload.is_demo = is_demo === true || is_demo === 'true';
+
+    console.log('UPDATING CAMERA', cameraId, 'WITH PAYLOAD:', updatePayload);
+
+    const { data, error } = await supabase
+      .from('cameras')
+      .update(updatePayload)
+      .eq('id', cameraId)
+      .eq('project_id', projectId)
+      .select()
+      .single();
+
+    console.log('UPDATED CAMERA RESULT:', data, 'ERROR:', error);
+
+    if (error) throw error;
     res.json({ data });
   } catch (error) {
     next(error);
   }
 };
 
-export const createCamera = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+// ---------------------------------------------------------------------------
+// DELETE /projects/:projectId/cameras/:cameraId
+// ---------------------------------------------------------------------------
+export const deleteCamera = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
-    const { projectId } = req.params;
-    const { name, location, install_date } = req.body;
-    
-    // Convert lat/lng to PostGIS point if provided
-    let locationPoint = null;
-    if (location && location.lat && location.lng) {
-      locationPoint = `POINT(${location.lng} ${location.lat})`;
+    const { projectId, cameraId } = req.params;
+
+    // Verify ownership before deleting
+    const { data: existing, error: fetchError } = await supabase
+      .from('cameras')
+      .select('id')
+      .eq('id', cameraId)
+      .eq('project_id', projectId)
+      .single();
+
+    if (fetchError || !existing) {
+      return res.status(404).json({ error: { code: 'CAMERA_NOT_FOUND', message: 'Camera not found in this project' } });
     }
 
-    const { data, error } = await supabase
+    // ON DELETE SET NULL is already defined on sightings.camera_id FK —
+    // deleting a camera sets sightings.camera_id = NULL automatically.
+    // location_source on those sightings is NOT changed (it records history of how
+    // the location was resolved at write-time per Architecture.md §3.6).
+    const { error } = await supabase
       .from('cameras')
-      .insert({ project_id: projectId, name, location: locationPoint, install_date })
-      .select()
-      .single();
+      .delete()
+      .eq('id', cameraId)
+      .eq('project_id', projectId);
+
     if (error) throw error;
-    res.status(201).json({ data });
+    res.json({ success: true });
   } catch (error) {
     next(error);
   }

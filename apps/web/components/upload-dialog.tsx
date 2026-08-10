@@ -1,13 +1,15 @@
 "use client";
 
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { UploadCloud, X, FileImage, FileVideo, CheckCircle2, AlertCircle } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { UploadCloud, X, FileImage, FileVideo, CheckCircle2, AlertCircle, MapPin } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { getAuthHeaders } from "@/lib/api";
+import { getAuthHeaders, fetchCameras, Camera } from "@/lib/api";
+import { LocationPicker, LatLng } from "@/components/location-picker";
 import { toast } from 'sonner';
 
 interface UploadDialogProps {
@@ -28,13 +30,31 @@ interface UploadFile {
   error?: string;
 }
 
+// Location mode: which source is active for this batch
+type LocationMode = 'none' | 'camera' | 'manual';
+
 const API_URL = 'http://localhost:3001/api';
 
 export function UploadDialog({ isOpen, onClose, projectId, folderId, onUploadComplete }: UploadDialogProps) {
   const [files, setFiles] = useState<UploadFile[]>([]);
   const [emptyFramePolicy, setEmptyFramePolicy] = useState<'keep' | 'discard'>('keep');
   const [isUploading, setIsUploading] = useState(false);
+  const [cameras, setCameras] = useState<Camera[]>([]);
+
+  // Location source — mutually exclusive per batch (Architecture.md §3.7)
+  const [locationMode, setLocationMode] = useState<LocationMode>('none');
+  const [selectedCameraId, setSelectedCameraId] = useState<string>('none');
+  const [manualLocation, setManualLocation] = useState<LatLng | null>(null);
+
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Load cameras when dialog opens
+  useEffect(() => {
+    if (!isOpen || !projectId) return;
+    fetchCameras(projectId)
+      .then(setCameras)
+      .catch(() => setCameras([]));
+  }, [isOpen, projectId]);
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files) {
@@ -63,6 +83,17 @@ export function UploadDialog({ isOpen, onClose, projectId, folderId, onUploadCom
       if (folderId) {
         formData.append('folder_id', folderId);
       }
+
+      // Location resolution — mutually exclusive per batch (Architecture.md §3.7)
+      if (locationMode === 'camera' && selectedCameraId !== 'none') {
+        // Camera-linked: sighting inherits camera's location at write-time (§3.6 Path 1)
+        formData.append('camera_id', selectedCameraId);
+      } else if (locationMode === 'manual' && manualLocation) {
+        // Manual location: sent as individual query params; backend stores location_source='manual'
+        formData.append('manual_lat', String(manualLocation.lat));
+        formData.append('manual_lng', String(manualLocation.lng));
+      }
+      // 'none': no camera, no manual location → sighting has no location
 
       // We use XMLHttpRequest here to track upload progress
       return new Promise<boolean>((resolve) => {
@@ -122,7 +153,6 @@ export function UploadDialog({ isOpen, onClose, projectId, folderId, onUploadCom
     let anySuccess = false;
     let anyError = false;
 
-    // Upload sequentially to avoid overwhelming server and provide smooth progress
     for (const f of pendingFiles) {
       const success = await uploadFile(f);
       if (success) anySuccess = true;
@@ -146,6 +176,9 @@ export function UploadDialog({ isOpen, onClose, projectId, folderId, onUploadCom
   const handleClose = (force = false) => {
     if (isUploading && !force) return;
     setFiles([]);
+    setSelectedCameraId('none');
+    setLocationMode('none');
+    setManualLocation(null);
     onClose();
   };
 
@@ -154,14 +187,111 @@ export function UploadDialog({ isOpen, onClose, projectId, folderId, onUploadCom
     return <FileImage className="h-6 w-6 text-accent-amber" />;
   };
 
+  const selectedCamera = cameras.find(c => c.id === selectedCameraId);
+
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && handleClose()}>
-      <DialogContent className="sm:max-w-[600px]">
+      <DialogContent className="sm:max-w-150">
         <DialogHeader>
           <DialogTitle>Upload Media</DialogTitle>
         </DialogHeader>
         
         <div className="space-y-4 my-4">
+          {/* ── Location source selector ── */}
+          <div className="space-y-2">
+            <Label className="text-sm font-medium">Location Source</Label>
+            <p className="text-xs text-muted-foreground">
+              Camera and manual location are mutually exclusive per batch — one or the other, matching the
+              location resolution rule.
+            </p>
+            <div className="flex gap-2 flex-wrap">
+              {(["none", "camera", "manual"] as LocationMode[]).map(mode => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => setLocationMode(mode)}
+                  className={`px-3 py-1.5 rounded-lg text-sm border transition-colors ${
+                    locationMode === mode
+                      ? mode === 'camera'
+                        ? 'bg-accent-forest/10 border-accent-forest text-accent-forest font-medium'
+                        : mode === 'manual'
+                        ? 'bg-accent-sky/10 border-accent-sky text-accent-sky font-medium'
+                        : 'bg-surface-sunken border-border-subtle text-foreground font-medium'
+                      : 'bg-white border-border-subtle text-muted-foreground hover:bg-surface-sunken'
+                  }`}
+                >
+                  {mode === 'none' && 'No location'}
+                  {mode === 'camera' && '📷 Linked to camera'}
+                  {mode === 'manual' && '📍 Set manually'}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* ── Camera selector (only shown when mode=camera) ── */}
+          {locationMode === 'camera' && (
+            <div className="space-y-1.5 pl-3 border-l-2 border-accent-forest/30">
+              <Label>Camera</Label>
+              <Select
+                value={selectedCameraId}
+                onValueChange={(val) => setSelectedCameraId(val ?? 'none')}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="Select a camera…" />
+                </SelectTrigger>
+                <SelectContent>
+                  {cameras.length === 0 && (
+                    <SelectItem value="none" disabled>No cameras registered</SelectItem>
+                  )}
+                  {cameras.map(c => (
+                    <SelectItem key={c.id} value={c.id}>
+                      {c.name}{c.is_demo ? ' (Demo)' : ''}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {selectedCamera?.is_demo && (
+                <div className="flex items-center gap-1.5">
+                  <Badge className="bg-accent-amber/15 text-accent-amber border border-accent-amber/30 text-[10px] px-1.5 py-0">
+                    Demo
+                  </Badge>
+                  <span className="text-xs text-muted-foreground">
+                    Sightings will be tagged as demo data
+                  </span>
+                </div>
+              )}
+              {selectedCamera?.location?.coordinates && (
+                <p className="text-xs text-muted-foreground font-mono">
+                  Sightings will inherit:{" "}
+                  {selectedCamera.location.coordinates[1].toFixed(4)},{" "}
+                  {selectedCamera.location.coordinates[0].toFixed(4)}
+                </p>
+              )}
+              {selectedCamera && !selectedCamera.location && (
+                <p className="text-xs text-warning">
+                  This camera has no location set — sightings will have no coordinates.
+                </p>
+              )}
+            </div>
+          )}
+
+          {/* ── Manual location picker (only shown when mode=manual) ── */}
+          {locationMode === 'manual' && (
+            <div className="space-y-1.5 pl-3 border-l-2 border-accent-sky/30">
+              <div className="flex items-center gap-2">
+                <MapPin className="h-3.5 w-3.5 text-accent-sky" />
+                <Label className="text-accent-sky">Manual location for all images in this batch</Label>
+              </div>
+              <LocationPicker
+                value={manualLocation}
+                onChange={setManualLocation}
+                onClear={() => setManualLocation(null)}
+                height="220px"
+              />
+            </div>
+          )}
+
+          {/* Empty frame policy */}
           <div className="flex gap-4 items-center">
             <Label className="w-40 shrink-0">Empty Frame Policy</Label>
             <Select value={emptyFramePolicy} onValueChange={(val) => val && setEmptyFramePolicy(val as 'keep' | 'discard')}>
@@ -193,7 +323,7 @@ export function UploadDialog({ isOpen, onClose, projectId, folderId, onUploadCom
           </div>
 
           {files.length > 0 && (
-            <ScrollArea className="h-[250px] border border-border-subtle rounded-md p-2">
+            <ScrollArea className="h-62.5 border border-border-subtle rounded-md p-2">
               <div className="space-y-2">
                 {files.map(f => (
                   <div key={f.id} className="flex items-center gap-3 p-2 bg-surface rounded-md border border-border-subtle relative overflow-hidden">

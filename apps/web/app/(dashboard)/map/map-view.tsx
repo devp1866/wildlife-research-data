@@ -14,6 +14,8 @@ import {
   fetchMapSightingDetail,
   exportMapGeoJSON,
   MapSightingPoint,
+  fetchCameras,
+  Camera,
 } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -102,11 +104,14 @@ interface Filters {
   status: string;
   dateFrom: string;
   dateTo: string;
+  cameraId?: string;
+  locationStatus?: string;
 }
 
 interface PopupDetail {
   id: string;
   species?: { common_name?: string; scientific_name?: string };
+  cameras?: { name?: string; is_demo?: boolean } | null;
   status: string;
   timestamp?: string;
   mediaUrl?: string | null;
@@ -283,14 +288,25 @@ function PopupPanel({
             </div>
           )}
           <div className="space-y-2">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <span
                 className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium text-white"
                 style={{ backgroundColor: statusColor }}
               >
                 {detail.status.replace(/_/g, " ")}
               </span>
+              {detail.cameras?.is_demo && (
+                <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-accent-amber/15 text-accent-amber border border-accent-amber/30 uppercase tracking-wide">
+                  Demo
+                </span>
+              )}
             </div>
+            {detail.cameras?.name && (
+              <div>
+                <p className="text-xs text-muted-foreground">Camera</p>
+                <p className="text-xs font-medium text-foreground">{detail.cameras.name}</p>
+              </div>
+            )}
             {detail.species?.common_name && (
               <div>
                 <p className="text-xs text-muted-foreground">Species</p>
@@ -365,7 +381,10 @@ export default function MapView() {
     status: "",
     dateFrom: "",
     dateTo: "",
+    cameraId: "",
+    locationStatus: "",
   });
+  const [cameras, setCameras] = useState<Camera[]>([]);
 
   // Popup state
   const [popupId, setPopupId] = useState<string | null>(null);
@@ -387,6 +406,13 @@ export default function MapView() {
     filtersRef.current = filters;
   }, [activeProjectId, bbox, filters]);
 
+  useEffect(() => {
+    if (!activeProjectId) return;
+    fetchCameras(activeProjectId)
+      .then(setCameras)
+      .catch(() => setCameras([]));
+  }, [activeProjectId]);
+
   const fetchPoints = useCallback(
     async (currentBbox: string, currentFilters: Filters) => {
       const projectId = activeProjectIdRef.current;
@@ -400,6 +426,8 @@ export default function MapView() {
           status: currentFilters.status || null,
           dateFrom: currentFilters.dateFrom || null,
           dateTo: currentFilters.dateTo || null,
+          cameraId: currentFilters.cameraId || null,
+          locationStatus: currentFilters.locationStatus || null,
         });
         setPoints(result.data);
         setNoLocationCount(result.noLocationCount);
@@ -496,6 +524,8 @@ export default function MapView() {
         status: filters.status || null,
         dateFrom: filters.dateFrom || null,
         dateTo: filters.dateTo || null,
+        cameraId: filters.cameraId || null,
+        locationStatus: filters.locationStatus || null,
       });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -559,6 +589,38 @@ export default function MapView() {
             <SelectItem value="verified">Verified</SelectItem>
             <SelectItem value="empty">Empty</SelectItem>
             <SelectItem value="ml_failed">ML Failed</SelectItem>
+          </SelectContent>
+        </Select>
+
+        <Select
+          value={filters.cameraId || "all"}
+          onValueChange={(v) => handleFilterChange("cameraId", (v ?? "all") === "all" ? "" : (v ?? ""))}
+        >
+          <SelectTrigger className="h-8 text-xs w-36">
+            <SelectValue placeholder="Camera" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All Cameras</SelectItem>
+            <SelectItem value="unlinked">Unlinked</SelectItem>
+            {cameras.map(c => (
+              <SelectItem key={c.id} value={c.id}>
+                {c.name}{c.is_demo ? ' (Demo)' : ''}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+
+        <Select
+          value={filters.locationStatus || "all"}
+          onValueChange={(v) => handleFilterChange("locationStatus", (v ?? "all") === "all" ? "" : (v ?? ""))}
+        >
+          <SelectTrigger className="h-8 text-xs w-36">
+            <SelectValue placeholder="Location Status" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All Locations</SelectItem>
+            <SelectItem value="has_location">Has Location</SelectItem>
+            <SelectItem value="no_location">No Location</SelectItem>
           </SelectContent>
         </Select>
 

@@ -48,12 +48,12 @@ export default function ProjectSwitcher({ collapsed = false }: { collapsed?: boo
     <>
       <DropdownMenu>
         <DropdownMenuTrigger className={`w-full flex items-center ${collapsed ? "justify-center h-12" : "justify-between px-3 h-10"} text-white/70 hover:text-white hover:bg-white/10 rounded-md transition-colors focus:outline-none group relative`} title={activeProject ? activeProject.name : 'Select Project'}>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 overflow-hidden flex-1">
             <div className="h-8 w-8 rounded-md bg-accent-forest text-white flex items-center justify-center font-heading font-bold text-sm shrink-0">
               {activeProject ? activeProject.name.charAt(0).toUpperCase() : '?'}
             </div>
             {!collapsed && (
-              <span className="text-sm font-medium truncate max-w-30">
+              <span className="text-sm font-medium truncate flex-1 text-left">
                 {activeProject ? activeProject.name : 'Select Project'}
               </span>
             )}
