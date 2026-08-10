@@ -423,3 +423,83 @@ export async function exportSightings(projectId: string, folderId?: string, tagI
     return res.blob();
   }
 }
+
+// --- Phase 5: Map API ---
+
+export interface MapSightingPoint {
+  id: string;
+  lat: number;
+  lng: number;
+  status: string;
+  species: string | null;
+  confidence: number | null;
+  thumbnail_key: string | null;
+  timestamp: string | null;
+  location_source: 'camera' | 'manual' | null;
+}
+
+export interface MapSightingsResponse {
+  data: MapSightingPoint[];
+  noLocationCount: number;
+}
+
+export async function fetchMapSightings(
+  projectId: string,
+  params: {
+    bbox: string;
+    folder?: string | null;
+    tag?: string | null;
+    species?: string | null;
+    status?: string | null;
+    dateFrom?: string | null;
+    dateTo?: string | null;
+  }
+): Promise<MapSightingsResponse> {
+  const headers = await getAuthHeaders();
+  const qs = new URLSearchParams({ bbox: params.bbox });
+  if (params.folder) qs.set('folder', params.folder);
+  if (params.tag) qs.set('tag', params.tag);
+  if (params.species) qs.set('species', params.species);
+  if (params.status) qs.set('status', params.status);
+  if (params.dateFrom) qs.set('dateFrom', params.dateFrom);
+  if (params.dateTo) qs.set('dateTo', params.dateTo);
+
+  const res = await fetch(`${API_URL}/projects/${projectId}/map/sightings?${qs}`, { headers });
+  if (!res.ok) throw new Error('Failed to fetch map sightings');
+  return res.json();
+}
+
+export async function fetchMapSightingDetail(projectId: string, sightingId: string) {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`${API_URL}/projects/${projectId}/map/sightings/${sightingId}`, { headers });
+  if (!res.ok) throw new Error('Failed to fetch sighting detail');
+  const body = await res.json();
+  return body.data;
+}
+
+export async function exportMapGeoJSON(
+  projectId: string,
+  params: {
+    bbox?: string | null;
+    folder?: string | null;
+    tag?: string | null;
+    species?: string | null;
+    status?: string | null;
+    dateFrom?: string | null;
+    dateTo?: string | null;
+  }
+): Promise<Blob> {
+  const headers = await getAuthHeaders();
+  const qs = new URLSearchParams();
+  if (params.bbox) qs.set('bbox', params.bbox);
+  if (params.folder) qs.set('folder', params.folder);
+  if (params.tag) qs.set('tag', params.tag);
+  if (params.species) qs.set('species', params.species);
+  if (params.status) qs.set('status', params.status);
+  if (params.dateFrom) qs.set('dateFrom', params.dateFrom);
+  if (params.dateTo) qs.set('dateTo', params.dateTo);
+
+  const res = await fetch(`${API_URL}/projects/${projectId}/map/sightings/geojson-export?${qs}`, { headers });
+  if (!res.ok) throw new Error('Failed to export GeoJSON');
+  return res.blob();
+}

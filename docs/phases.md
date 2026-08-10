@@ -175,11 +175,37 @@
 
 ---
 
-## Phase 5 — Map & Export *(DEFERRED — resume after Presentation 1)*
-**Goal:** Map view and geo-specific export are functional using verified + auto-tagged data. *(Analytics dashboard moved to Phase 4.7; general sightings export — Excel, with CSV as a lower priority secondary format if genuinely still needed — moved to Phase 4.9. Don't rebuild export here.)*
+## Phase 5 — Map & GIS (resumed, design finalized)
+**Goal:** Performant, accurate map view of sightings with viewport-scoped queries, client-side clustering, live-feeling updates via Realtime-triggered refetch, and GeoJSON export. Full design discussion and decisions logged in `Architecture.md` §3.6 — read that before starting.
 
-- [ ] Map view plots GPS-tagged sightings (Leaflet/Mapbox)
-- [ ] GeoJSON export working (geo-specific format, distinct from the Phase 4.9 Excel export — reuse that export's filter-scoping pattern rather than building a second one)
+**Schema**
+- [ ] Migration: `sightings.location_source` enum (`camera` | `manual`)
+- [ ] Migration: **GIST index** added on `sightings.location` and `cameras.location` — this is not optional, bbox queries degrade badly without it
+- [ ] Location resolution rule implemented at write-time: manual override if provided, else inherit camera's `location`
+
+**API**
+- [ ] `GET /projects/:id/map/sightings?bbox=&folder=&tag=&species=&status=&dateFrom=&dateTo=` — PostGIS bounding-box query, returns lightweight fields only (id, lat/lng, species, status, thumbnail key), never the whole project at once
+- [ ] `GET /projects/:id/map/sightings/:id` — full detail, fetched only on popup open
+- [ ] GeoJSON export endpoint reuses the same bbox/filter query convention as the Phase 4.9 Excel export
+
+**Frontend**
+- [ ] New "Map" nav entry added to the sidebar (per `Design.md` §8, previously reserved for this)
+- [ ] Leaflet + OpenStreetMap tiles rendering, markers color-coded by status using the existing palette (no new colors introduced)
+- [ ] Client-side clustering via Supercluster on the bbox-limited point set
+- [ ] Marker popup on click: thumbnail + species + confidence + timestamp + link to full sighting detail
+- [ ] Same folder/tag/species/date filter bar as Explorer, bound to the same query-param convention
+- [ ] "N sightings have no location set" indicator — never silently drop unlocated sightings from view
+- [ ] Manual location override UI: click-on-map-to-set-point when creating/editing a sighting without a camera, plus a clear "use camera location" default
+- [ ] Supabase Realtime subscription (scoped to the active project) triggers a viewport refetch on relevant sighting changes — implemented as a refetch, NOT fine-grained client-side marker/cluster patching, per the reliability-over-cleverness decision in `Architecture.md` §3.6
+- [ ] *(Optional, time-permitting only)* Heatmap density toggle as a secondary view mode
+
+**Explicitly out of scope this phase** — do not build: continuous GPS telemetry ingestion (no data source exists); sensitive-species coordinate fuzzing (logged in `PRD.md` §6 as a future enhancement)
+
+**Verification**
+- [ ] Load-test with a project containing a large number of sightings concentrated in a small area — confirm clustering keeps the map responsive, not just correct
+- [ ] Confirm a sighting with no camera and no manual override correctly appears in the "no location" count, not silently missing
+- [ ] Confirm panning/zooming triggers new bbox queries and doesn't refetch the whole project each time
+- [ ] Confirm a Realtime-triggered refetch doesn't cause visible flicker/jank on the map
 - [ ] `memory.md` updated
 
 ---

@@ -5,6 +5,7 @@ import * as tagsController from '../controllers/tags.controller';
 import * as sightingsController from '../controllers/sightings.controller';
 import * as camerasController from '../controllers/cameras.controller';
 import * as documentsController from '../controllers/documents.controller';
+import * as mapController from '../controllers/map.controller';
 import multer from 'multer';
 
 const upload = multer({ 
@@ -56,6 +57,12 @@ router.delete('/sightings/:sightingId', requireProjectRole(['admin', 'project_le
 // Cameras
 router.get('/cameras', camerasController.getCameras);
 router.post('/cameras', requireProjectRole(['admin', 'project_lead']), camerasController.createCamera);
+
+// Map — Phase 5
+// GeoJSON export must come before /:sightingId to avoid route ambiguity
+router.get('/map/sightings/geojson-export', mapController.exportMapGeoJSON);
+router.get('/map/sightings/:sightingId', mapController.getMapSightingDetail);
+router.get('/map/sightings', mapController.getMapSightings);
 
 // Documents
 router.get('/documents', documentsController.getDocuments);

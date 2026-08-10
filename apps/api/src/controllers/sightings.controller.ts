@@ -213,11 +213,31 @@ export const uploadMedia = async (req: AuthenticatedRequest, res: Response, next
 export const createManualSighting = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
     const { projectId } = req.params;
-    const { species_id, folder_id, location, timestamp, notes, tags } = req.body;
+    const { species_id, folder_id, camera_id, location, timestamp, notes, tags } = req.body;
     
-    let locationPoint = null;
-    if (location && location.lat && location.lng) {
+    // Write-time location resolution (Architecture.md §3.6):
+    // If a manual lat/lng is provided, use it and set location_source = 'manual'.
+    // Else if a camera is linked, inherit the camera's location and set location_source = 'camera'.
+    let locationPoint: string | null = null;
+    let locationSource: 'manual' | 'camera' | null = null;
+
+    if (location && location.lat !== undefined && location.lng !== undefined) {
       locationPoint = `POINT(${location.lng} ${location.lat})`;
+      locationSource = 'manual';
+    } else if (camera_id) {
+      const { data: camera } = await supabase
+        .from('cameras')
+        .select('location')
+        .eq('id', camera_id)
+        .single();
+      if (camera?.location) {
+        // camera.location is returned as GeoJSON by Supabase
+        const camLoc = camera.location as { coordinates?: [number, number] };
+        if (camLoc.coordinates) {
+          locationPoint = `POINT(${camLoc.coordinates[0]} ${camLoc.coordinates[1]})`;
+          locationSource = 'camera';
+        }
+      }
     }
 
     const { data: sighting, error } = await supabase
@@ -226,7 +246,9 @@ export const createManualSighting = async (req: AuthenticatedRequest, res: Respo
         project_id: projectId,
         species_id: species_id || null,
         folder_id: folder_id || null,
+        camera_id: camera_id || null,
         location: locationPoint,
+        location_source: locationSource,
         timestamp: timestamp || new Date().toISOString(),
         notes,
         status: 'verified' // manual field observations are verified
@@ -237,7 +259,7 @@ export const createManualSighting = async (req: AuthenticatedRequest, res: Respo
     if (error) throw error;
 
     if (tags && Array.isArray(tags) && tags.length > 0) {
-      const tagInserts = tags.map(tag_id => ({ sighting_id: sighting.id, tag_id }));
+      const tagInserts = tags.map((tag_id: string) => ({ sighting_id: sighting.id, tag_id }));
       const { error: tagError } = await supabase.from('sighting_tags').insert(tagInserts);
       if (tagError) throw tagError;
     }
@@ -414,11 +436,31 @@ export const getNeedsReviewSightings = async (req: AuthenticatedRequest, res: Re
 export const updateSighting = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
     const { sightingId } = req.params;
-    const { notes, folder_id } = req.body;
+    const { notes, folder_id, location } = req.body;
+
+    const updatePayload: Record<string, unknown> = {
+      notes,
+      folder_id: folder_id !== undefined ? (folder_id || null) : undefined,
+    };
+
+    // Write-time location resolution for updates:
+    // If a manual location is explicitly provided, use it and set location_source = 'manual'.
+    if (location && location.lat !== undefined && location.lng !== undefined) {
+      updatePayload.location = `POINT(${location.lng} ${location.lat})`;
+      updatePayload.location_source = 'manual';
+    } else if (location === null) {
+      // Explicit null means "clear the manual override" — the API caller is responsible
+      // for recomputing from camera if needed, or leaving location null.
+      updatePayload.location = null;
+      updatePayload.location_source = null;
+    }
+
+    // Remove undefined fields
+    Object.keys(updatePayload).forEach(k => updatePayload[k] === undefined && delete updatePayload[k]);
 
     const { data, error } = await supabase
       .from('sightings')
-      .update({ notes, folder_id: folder_id || null })
+      .update(updatePayload)
       .eq('id', sightingId)
       .select()
       .single();

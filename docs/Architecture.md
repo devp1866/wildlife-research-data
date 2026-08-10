@@ -12,7 +12,8 @@
 | Frontend | Next.js (React) | App Router |
 | Styling | Tailwind CSS + ShadCN UI | Design tokens in `Design.md` |
 | Charts | Recharts | Analytics dashboards |
-| Maps | Leaflet or Mapbox GL | GPS sighting plots |
+| Maps | **Leaflet** (react-leaflet) + OpenStreetMap tiles | GPS sighting plots — decided over Mapbox GL in Phase 5: no API key, no usage-based cost ceiling, consistent with this project's free/self-hostable positioning |
+| Map clustering | Supercluster | Client-side clustering of bbox-limited point data — see §3.6 |
 | API Gateway | Node.js + Express | All client traffic goes through here |
 | Database | **Supabase (Postgres)** | Single database — see §5 on the MongoDB decision |
 | Flexible data | Postgres `JSONB` columns | Replaces the originally-planned MongoDB |
@@ -141,6 +142,16 @@ Storage is deliberately **not** on Supabase. This is a conscious choice, not an 
 4. Two delivery paths share the same generation logic: direct download response, or "Save to Documents" (written through `storage.service.ts`, creates a `documents` row so it appears in the Documents tab)
 5. Empty result sets still produce a valid file with headers — never an error for "no data matched"
 
+### 3.6 Map Flow (Phase 5)
+1. **Location resolution at write-time:** if a sighting has a manual location override, use it (`location_source = manual`); otherwise inherit the parent camera's `location` (`location_source = camera`). This resolution happens once, at write-time, not recomputed on every read.
+2. **Viewport-scoped fetching:** the frontend requests only points within the current map bounding box (`GET /projects/:id/map/sightings?bbox=...`), never the whole project's points at once. This is a PostGIS bounding-box query (`&&` operator) against a **GIST index** on the `location` column — the index is what keeps this fast as data grows; without it, this query degrades badly at scale.
+3. **Client-side clustering via Supercluster** — the bbox-limited point set (lightweight fields only: id, lat/lng, species, status, thumbnail key) is clustered in the browser. Full sighting detail is fetched separately, only when a marker's popup is actually opened — never embedded in the bulk response.
+4. **"Live" behavior:** a Supabase Realtime subscription (scoped to the active project) listens for relevant `sightings` changes. On a relevant event, the frontend re-fetches the current viewport rather than hand-patching individual markers/clusters — deliberately simpler and less bug-prone than fine-grained client-side state surgery, at the cost of a small extra network round-trip per update, which is the right tradeoff for reliability over cleverness here.
+5. **Sightings with no location** are never silently dropped from view — they're counted and surfaced ("N sightings have no location set") rather than just missing from the map with no explanation.
+6. **GeoJSON export** reuses the same bbox/filter query pattern as the Excel export in §3.5 — one consistent "export what's currently filtered" convention across both formats, not two different approaches.
+
+**Explicitly deferred (documented, not forgotten):** continuous GPS telemetry ingestion (no data source exists in this app); sensitive-species coordinate fuzzing/generalization for conservation-status-flagged species (a real technique used by platforms like eBird — logged in `PRD.md` §6 as a future enhancement, not built now).
+
 ---
 
 ## 4. Database Schema Summary
@@ -152,7 +163,7 @@ Full schema lives in migration files (`apps/api/src/db/migrations/`), not duplic
 - `project_members` — join table: user ↔ project ↔ role (this is where RBAC role actually lives)
 - `projects` — belongs to an organization; includes `empty_frame_policy` (`keep` | `discard`, default `keep`)
 - `species` — reference table (common name, scientific name, conservation status)
-- `sightings` — core data table: project_id, species_id (nullable until classified), folder_id, `s3_object_key`, location (geography point), timestamp, `metadata JSONB`, `status` (`unprocessed | processing | empty | needs_review | auto_tagged | ml_failed | verified`)
+- `sightings` — core data table: project_id, species_id (nullable until classified), folder_id, `s3_object_key`, location (geography point), `location_source` (`camera` | `manual` — see §3.6), timestamp, `metadata JSONB`, `status` (`unprocessed | processing | empty | needs_review | auto_tagged | ml_failed | verified`)
 - `folders` — self-referencing tree, scoped to a project. Shared by both `sightings` and `documents` — one folder hierarchy, two content types filtered into separate tabs at the UI layer (Explorer vs. Documents), not two separate hierarchies
 - `tags` — scoped to a project. Shared by both `sighting_tags` and `document_tags`
 - `sighting_tags` — join table, many-to-many

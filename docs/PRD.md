@@ -61,6 +61,7 @@ A centralized platform where wildlife researchers and forest departments can ing
 - Automated report generation (PDF summary per project)
 - Notification system (e.g., rare species detected)
 - Public read-only dashboard for a project (for outreach/transparency)
+- Sensitive-species coordinate fuzzing/generalization on map display and exports, gated by `species.conservation_status` — a real technique used by platforms like eBird to reduce poaching risk from precise endangered-species location data. Deferred during Phase 5 (mapping) to keep that phase's scope tight; the data needed (`conservation_status`) already exists, so this is cheap to add later
 
 ## 7. Explicitly Out of Scope
 

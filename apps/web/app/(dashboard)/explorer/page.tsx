@@ -40,6 +40,7 @@ interface FolderItem {
 interface SightingItem {
   id: string;
   created_at: string;
+  timestamp?: string | null;
   status: string;
   mediaUrl?: string;
   s3_object_key?: string;
@@ -860,7 +861,7 @@ export default function ExplorerPage() {
                                 <p className="text-xs text-accent-forest font-medium capitalize mb-1 truncate">{cls.species}</p>
                               )}
                               <p className="font-mono text-[10px] text-muted-foreground">
-                                {new Date(s.timestamp).toLocaleDateString()} {new Date(s.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                {(() => { const ts = s.timestamp || s.created_at; return ts ? `${new Date(ts).toLocaleDateString()} ${new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : '—'; })()}
                               </p>
                               <div className="flex flex-wrap items-center gap-1.5 mt-2">
                                 {s.status === 'needs_review' && (
