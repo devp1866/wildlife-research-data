@@ -14,13 +14,6 @@ Camera Management UI is now complete. Phase 5 (Map & GIS) and Phase 6 partial (C
   - Migration `005_phase5_map.sql`: `location_source` enum, GIST indexes on `sightings.location` + `cameras.location`.
   - `map.controller.ts`: viewport-scoped sighting fetch, popup detail, GeoJSON export.
   - Map page (`/map`): Leaflet + OSM, Supercluster clustering, status-color markers, popup with camera name + demo badge, filter bar, Realtime refetch, manual location picker.
-- **Phase 6 (Analytics Redesign & Map UX — complete):**
-  - Map cluster click handler checks `getClusterExpansionZoom()`; falls back to rendering a scrollable list of cluster leaves (`ClusterListPanel`) if zooming isn't possible (e.g. multiple sightings at same exact camera coordinates).
-  - Backend Analytics API (`analytics.controller.ts`) overhauled for single-pass memory aggregation (time series, species counts, confidence buckets, review queue health, camera statuses).
-  - Frontend Analytics Page (`analytics/page.tsx`) entirely rebuilt with ShadCN and Recharts for a detailed, interactive dashboard.
-  - Fixed aggressive Next.js client-side router caching on `fetchProjectAnalytics` by using `cache: 'no-store'`.
-  - Fixed a stringification bug where `'undefined'` was being sent as a query parameter in `api.ts`.
-  - Dashboard Page (`dashboard/page.tsx`) updated to read from the new nested `stats.headerStats` API structure.
 - **Camera Management (Phase 6 partial — complete):**
   - Migration `006_camera_is_demo.sql`: `is_demo BOOLEAN NOT NULL DEFAULT false` on `cameras`. Labeling only — does not change any existing query's results unless explicitly filtered. A sighting's demo status is derived through its camera's `is_demo` (single source of truth per Architecture.md §4).
   - Expanded `cameras.controller.ts`: full CRUD (getCameras, createCamera, updateCamera, deleteCamera). **Server-side coordinate validation** (lat: -90–90, lng: -180–180) on create and update. Project-scope enforcement on every write (cross-project tampering rejected via double-scoped Supabase query).
@@ -34,11 +27,15 @@ Camera Management UI is now complete. Phase 5 (Map & GIS) and Phase 6 partial (C
   - `UploadDialog`: camera selector added — loads project cameras on open, passes `camera_id` in FormData for every file in the batch. Shows demo badge warning when a demo camera is selected.
   - `is_demo` badge visible in: Camera list page, map popup detail panel, upload dialog camera selector.
   - Installed ShadCN `alert-dialog` component (no new external libraries — ShadCN is on the rules.md allow-list).
+- **Map Cluster UX & Race Condition (Phase 6 root-cause fix):** 
+  - The previous implementation for cluster lists incorrectly opened new tabs to Explorer instead of natively showing the modal.
+  - Sighting Detail Modal suffered from a race condition where fast switching between sightings caused a slow image fetch to resolve *after* the new text data rendered, leaving a stale image. 
+  - **Fix:** Implemented `SightingSelectionContext` in `apps/web/contexts/SightingSelectionContext.tsx` to centralize all detail-view requests (from clusters, map markers, and Explorer). It atomically tracks fetches, discards responses that resolve after the user has moved on, and synchronously resets the image to a loading state to prevent the stale image bug. Added in-modal next/prev navigation for cluster browsing.
 
 ## Current Phase & Status
 **Phase 7 (Multi-User Collaboration & Concurrency Safety)**
 - **Status:** Pending start.
-- **Pending user action:** Review the Analytics dashboard and ensure everything works before moving to Phase 7.
+- **Pending user action:** Verify the centralized Sighting Selection fix, then move to Phase 7.
 
 ## Key Decisions Log
 - **Phase 0–4:** see previous entries.
@@ -50,6 +47,7 @@ Camera Management UI is now complete. Phase 5 (Map & GIS) and Phase 6 partial (C
   - `deleteCamera` preserves sighting history: `camera_id` goes NULL (FK ON DELETE SET NULL from 002_core_crud.sql), `location_source` stays as-is (reflects how location was resolved at write-time — historical accuracy).
   - LocationPicker extracted as a shared component (`components/location-picker.tsx`) so the camera page and map view share the same pick UX.
   - Demo cameras and their sightings are cascade-safely deletable before any real deployment — delete the camera, sightings' `camera_id` goes NULL, `location_source` remains as a historical record.
+  - **Sighting Selection Centralization:** Created `useSightingSelection()` in `apps/web/contexts/SightingSelectionContext.tsx`. Any future entry point that opens the `SightingDetailModal` MUST use this hook instead of managing its own state, to prevent re-introducing the race condition that causes stale images.
 
 ## Known Issues
 - `001_core_schema.sql`, `002_core_crud.sql`, `003_phase4_ml.sql`, `004_documents.sql`, `005_phase5_map.sql`, and **`006_camera_is_demo.sql`** must all be run manually in Supabase SQL Editor.

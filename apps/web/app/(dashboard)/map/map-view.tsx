@@ -6,12 +6,12 @@ import L from "leaflet";
 import Supercluster from "supercluster";
 import type { BBox } from "geojson";
 import type { PointFeature } from "supercluster";
+import { useSightingSelection } from "@/contexts/SightingSelectionContext";
 import "leaflet/dist/leaflet.css";
 import { useProject } from "@/contexts/ProjectContext";
 import { supabase } from "@/lib/supabase-client";
 import {
   fetchMapSightings,
-  fetchMapSightingDetail,
   exportMapGeoJSON,
   MapSightingPoint,
   fetchCameras,
@@ -32,7 +32,6 @@ import {
   Download,
   RefreshCw,
   X,
-  ExternalLink,
   Crosshair,
   Camera as CameraIcon,
 } from "lucide-react";
@@ -110,17 +109,6 @@ interface Filters {
   locationStatus?: string;
 }
 
-interface PopupDetail {
-  id: string;
-  species?: { common_name?: string; scientific_name?: string };
-  cameras?: { name?: string; is_demo?: boolean } | null;
-  status: string;
-  timestamp?: string;
-  mediaUrl?: string | null;
-  metadata?: { confidence?: number };
-  notes?: string;
-}
-
 // --- Map event component: fires on pan/zoom ---
 function BboxWatcher({
   onBboxChange,
@@ -147,29 +135,28 @@ function BboxWatcher({
 // --- Markers layer rendered imperatively (not via react-leaflet Marker to avoid re-render overhead) ---
 function MarkersLayer({
   points,
-  zoom,
-  onPopupRequest,
   onMapClick,
   isPickingLocation,
   onLocationPicked,
   onClusterListRequest,
 }: {
   points: MapSightingPoint[];
-  zoom: number;
-  onPopupRequest: (id: string) => void;
+  zoom?: number; // kept for dep-array stability; internal zoom read from map directly
   onMapClick?: (lat: number, lng: number) => void;
-  isPickingLocation: boolean;
-  onLocationPicked: (lat: number, lng: number) => void;
+  isPickingLocation?: boolean;
+  onLocationPicked?: (lat: number, lng: number) => void;
   onClusterListRequest: (points: MapSightingPoint[]) => void;
 }) {
   const map = useMap();
   const markersRef = useRef<L.Layer[]>([]);
+  const { selectSighting } = useSightingSelection();
 
   useMapEvents({
-    click: (e) => {
-      if (isPickingLocation) {
+    click(e: L.LeafletMouseEvent) {
+      if (isPickingLocation && onLocationPicked) {
         onLocationPicked(e.latlng.lat, e.latlng.lng);
-        if (onMapClick) onMapClick(e.latlng.lat, e.latlng.lng);
+      } else if (onMapClick) {
+        onMapClick(e.latlng.lat, e.latlng.lng);
       }
     },
   });
@@ -199,7 +186,13 @@ function MarkersLayer({
       bounds.getNorth(),
     ];
 
-    const clusters = sc.getClusters(bbox, zoom);
+    const clusters = sc.getClusters(bbox, map.getZoom());
+
+    // Collect IDs of all individual (non-cluster) visible sightings for navigation
+    const visibleSingleIds: string[] = clusters
+      .filter(c => !c.properties.cluster)
+      .map(c => (c.properties as { id?: string }).id!)
+      .filter(Boolean);
 
     clusters.forEach((cluster) => {
       const [lng, lat] = cluster.geometry.coordinates;
@@ -226,9 +219,15 @@ function MarkersLayer({
           if (expansionZoom > currentZoom && expansionZoom <= maxZoom) {
             map.setView([lat, lng], Math.min(expansionZoom, maxZoom), { animate: true });
           } else {
-            // Points are geographically identical or max zoom reached
+            // Points are geographically identical or max zoom reached — show list panel
             const allLeaves = sc.getLeaves(props.cluster_id!, Infinity);
-            onClusterListRequest(allLeaves.map((l) => l.properties as MapSightingPoint));
+            const clusterPoints = allLeaves.map((l) => l.properties as MapSightingPoint);
+            if (clusterPoints.length === 1) {
+              // Only one point — open modal directly with no navigation
+              selectSighting(clusterPoints[0].id);
+            } else {
+              onClusterListRequest(clusterPoints);
+            }
           }
         });
         marker.addTo(map);
@@ -239,7 +238,14 @@ function MarkersLayer({
         const color = getStatusColor(status);
         const icon = makeMarkerIcon(color);
         const marker = L.marker([lat, lng], { icon });
-        marker.on("click", () => onPopupRequest(id));
+        marker.on("click", () => {
+          const idx = visibleSingleIds.indexOf(id);
+          // Pass all visible sightings as nav context so arrows appear in the modal
+          selectSighting(id, undefined, {
+            clusterSightings: visibleSingleIds,
+            currentIndex: idx !== -1 ? idx : 0,
+          });
+        });
         marker.addTo(map);
         markersRef.current.push(marker);
       }
@@ -249,132 +255,9 @@ function MarkersLayer({
       markersRef.current.forEach((m) => map.removeLayer(m));
       markersRef.current = [];
     };
-  }, [points, zoom, map, onPopupRequest, isPickingLocation, onLocationPicked, onClusterListRequest]);
+  }, [points, map, isPickingLocation, onLocationPicked, onClusterListRequest, selectSighting]);
 
   return null;
-}
-
-// --- Popup panel (rendered as a React sidebar panel, not a Leaflet popup) ---
-function PopupPanel({
-  detail,
-  loading,
-  onClose,
-}: {
-  detail: PopupDetail | null;
-  loading: boolean;
-  onClose: () => void;
-}) {
-  if (!detail && !loading) return null;
-
-  const statusColor = detail ? getStatusColor(detail.status) : "#9CA3AF";
-  const confidence = detail?.metadata?.confidence;
-
-  return (
-    <div className="absolute right-4 top-4 w-72 bg-white rounded-xl shadow-2xl border border-border-subtle overflow-hidden" style={{ zIndex: 1000 }}>
-      <div className="flex items-center justify-between px-4 py-3 border-b border-border-subtle">
-        <span className="font-heading font-semibold text-sm text-foreground">
-          Sighting Detail
-        </span>
-        <button
-          onClick={onClose}
-          className="text-muted-foreground hover:text-foreground transition-colors"
-        >
-          <X className="h-4 w-4" />
-        </button>
-      </div>
-
-      {loading ? (
-        <div className="flex items-center justify-center h-32">
-          <div className="h-6 w-6 rounded-full border-4 border-accent-forest border-t-transparent animate-spin" />
-        </div>
-      ) : detail ? (
-        <div className="p-4 space-y-3">
-          {detail.mediaUrl && (
-            <div className="aspect-video rounded-lg overflow-hidden bg-surface-sunken">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={detail.mediaUrl}
-                alt="Sighting"
-                className="w-full h-full object-cover"
-              />
-            </div>
-          )}
-          <div className="space-y-2">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span
-                className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium text-white"
-                style={{ backgroundColor: statusColor }}
-              >
-                {detail.status.replace(/_/g, " ")}
-              </span>
-              {detail.cameras?.is_demo && (
-                <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-accent-amber/15 text-accent-amber border border-accent-amber/30 uppercase tracking-wide">
-                  Demo
-                </span>
-              )}
-            </div>
-            {detail.cameras?.name && (
-              <div>
-                <p className="text-xs text-muted-foreground">Camera</p>
-                <p className="text-xs font-medium text-foreground">{detail.cameras.name}</p>
-              </div>
-            )}
-            {detail.species?.common_name && (
-              <div>
-                <p className="text-xs text-muted-foreground">Species</p>
-                <p className="text-sm font-medium text-foreground">
-                  {detail.species.common_name}
-                </p>
-                {detail.species?.scientific_name && (
-                  <p className="text-xs text-muted-foreground font-mono italic">
-                    {detail.species.scientific_name}
-                  </p>
-                )}
-              </div>
-            )}
-            {confidence !== undefined && confidence !== null && (
-              <div>
-                <p className="text-xs text-muted-foreground">Confidence</p>
-                <div className="flex items-center gap-2">
-                  <div className="flex-1 h-1.5 rounded-full bg-surface-sunken overflow-hidden">
-                    <div
-                      className="h-full rounded-full bg-accent-forest transition-all"
-                      style={{ width: `${Math.round(confidence * 100)}%` }}
-                    />
-                  </div>
-                  <span className="text-xs font-mono text-foreground">
-                    {Math.round(confidence * 100)}%
-                  </span>
-                </div>
-              </div>
-            )}
-            {detail.timestamp && (
-              <div>
-                <p className="text-xs text-muted-foreground">Timestamp</p>
-                <p className="text-xs font-mono text-foreground">
-                  {new Date(detail.timestamp).toLocaleString()}
-                </p>
-              </div>
-            )}
-            {detail.notes && (
-              <div>
-                <p className="text-xs text-muted-foreground">Notes</p>
-                <p className="text-xs text-foreground">{detail.notes}</p>
-              </div>
-            )}
-          </div>
-          <a
-            href={`/explorer?sightingId=${detail.id}`}
-            className="flex items-center gap-1.5 text-xs font-medium text-accent-forest hover:underline"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            View Full Details <ExternalLink className="h-3 w-3" />
-          </a>
-        </div>
-      ) : null}
-    </div>
-  );
 }
 
 // --- Cluster List Panel ---
@@ -387,6 +270,8 @@ function ClusterListPanel({
   projectId: string;
   onClose: () => void;
 }) {
+  const { selectSighting } = useSightingSelection();
+
   return (
     <div className="absolute top-4 right-4 w-80 bg-white shadow-xl rounded-xl border border-border-subtle z-1000 overflow-hidden flex flex-col max-h-[80vh]">
       <div className="flex items-center justify-between px-4 py-3 border-b border-border-subtle bg-surface-sunken">
@@ -398,12 +283,13 @@ function ClusterListPanel({
         </Button>
       </div>
       <div className="overflow-y-auto p-2 space-y-2">
-        {points.map((p) => (
-          <a
+        {points.map((p, index) => (
+          <div
             key={p.id}
-            href={`/explorer?sightingId=${p.id}`}
-            target="_blank"
-            rel="noopener noreferrer"
+            onClick={() => selectSighting(p.id, p as unknown as Record<string, unknown>, {
+              clusterSightings: points.map(pt => pt.id),
+              currentIndex: index
+            })}
             className="flex items-center gap-3 p-2 hover:bg-surface-sunken rounded-lg cursor-pointer border border-transparent hover:border-border-subtle transition-colors"
           >
             {p.thumbnail_key ? (
@@ -434,7 +320,7 @@ function ClusterListPanel({
                 {p.timestamp ? new Date(p.timestamp).toLocaleString() : "No date"}
               </p>
             </div>
-          </a>
+          </div>
         ))}
       </div>
     </div>
@@ -460,11 +346,6 @@ export default function MapView() {
     locationStatus: "",
   });
   const [cameras, setCameras] = useState<Camera[]>([]);
-
-  // Popup state
-  const [popupId, setPopupId] = useState<string | null>(null);
-  const [popupDetail, setPopupDetail] = useState<PopupDetail | null>(null);
-  const [popupLoading, setPopupLoading] = useState(false);
 
   // Manual location picking
   const [isPickingLocation, setIsPickingLocation] = useState(false);
@@ -535,15 +416,11 @@ export default function MapView() {
     setZoom(newZoom);
   }, []);
 
-  // Handle single marker popup request
-  const handlePopupRequest = useCallback((id: string) => {
-    setPopupId(id);
-    setClusterListPoints(null);
-  }, []);
+  // Remove popup logic as we now use centralized sighting selection directly
 
+  // Handle cluster list clicks
   const handleClusterListRequest = useCallback((points: MapSightingPoint[]) => {
     setClusterListPoints(points);
-    setPopupId(null);
   }, []);
 
   // Supabase Realtime subscription — triggers viewport refetch on relevant changes
@@ -572,28 +449,7 @@ export default function MapView() {
     };
   }, [activeProjectId, fetchPoints]);
 
-  // Popup detail fetch
-  useEffect(() => {
-    if (!popupId || !activeProjectId) return;
-    let active = true;
-    
-    const fetchDetail = async () => {
-      try {
-        const d = await fetchMapSightingDetail(activeProjectId, popupId);
-        if (active) setPopupDetail(d as PopupDetail);
-      } catch (err) {
-        console.error(err);
-      } finally {
-        if (active) setPopupLoading(false);
-      }
-    };
-    
-    fetchDetail();
-    
-    return () => {
-      active = false;
-    };
-  }, [popupId, activeProjectId]);
+
 
   const handleFilterChange = (key: keyof Filters, value: string) => {
     const next = { ...filters, [key]: value };
@@ -817,21 +673,11 @@ export default function MapView() {
           <MarkersLayer
             points={memoPoints}
             zoom={zoom}
-            onPopupRequest={handlePopupRequest}
             isPickingLocation={isPickingLocation}
             onLocationPicked={handleLocationPicked}
             onClusterListRequest={handleClusterListRequest}
           />
         </MapContainer>
-
-        {/* Detail Panel */}
-        {popupId && (
-          <PopupPanel
-            detail={popupDetail}
-            loading={popupLoading}
-            onClose={() => setPopupId(null)}
-          />
-        )}
 
         {/* Cluster List Panel */}
         {clusterListPoints && (

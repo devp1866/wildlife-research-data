@@ -7,15 +7,15 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useState, useEffect } from 'react';
-import { updateSighting, deleteSighting, assignTagToSighting, removeTagFromSighting, getMediaUrl, verifySighting, rescanSighting, fetchCameras, Camera } from '@/lib/api';
+import { updateSighting, deleteSighting, assignTagToSighting, removeTagFromSighting, verifySighting, rescanSighting, fetchCameras, Camera } from '@/lib/api';
 import { useRouter } from 'next/navigation';
 import { 
   X, Trash2, Edit3, Check, ExternalLink, Tag, Plus,
   BarChart2, FileText, AlertTriangle, Calendar, Hash, RefreshCw, MapPin, Camera as CameraIcon
 } from 'lucide-react';
-import { LazyImage } from './lazy-image';
 import { LocationPicker, LatLng } from './location-picker';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useSightingSelection } from '@/contexts/SightingSelectionContext';
 
 interface TagItem { id: string; name: string; type?: string; }
 
@@ -69,12 +69,12 @@ export function SightingDetailModal({
   projectTags?: TagItem[];
 }) {
   const router = useRouter();
+  const { navigationContext, selectSighting } = useSightingSelection();
   const [isEditing, setIsEditing] = useState(false);
   const [notes, setNotes] = useState(sighting?.notes || '');
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
-  const [mediaUrl, setMediaUrl] = useState<string | null>(sighting?.mediaUrl || null);
   const [sightingTags, setSightingTags] = useState<string[]>(sighting?.tags || []);
   const [addingTag, setAddingTag] = useState(false);
   const [tagLoading, setTagLoading] = useState<string | null>(null);
@@ -96,7 +96,6 @@ export function SightingDetailModal({
     setPrevSightingId(sighting.id);
     setNotes(sighting.notes || '');
     setSightingTags(sighting.tags || []);
-    setMediaUrl(sighting.mediaUrl || null);
     setIsEditing(false);
     setIsEditingLocation(false);
     setShowDeleteConfirm(false);
@@ -110,13 +109,8 @@ export function SightingDetailModal({
       .catch(() => setCameras([]));
   }, [isOpen, projectId]);
 
-  // Lazily fetch media URL if not already available
-  useEffect(() => {
-    if (!isOpen || mediaUrl || !sighting?.s3_object_key) return;
-    getMediaUrl(projectId, sighting.id)
-      .then(url => setMediaUrl(url))
-      .catch(console.error);
-  }, [isOpen, mediaUrl, sighting, projectId]);
+  // Media URL is now fetched by the centralized context and passed in sighting.mediaUrl
+  const mediaUrl = sighting?.mediaUrl || null;
 
   if (!sighting) return null;
 
@@ -262,25 +256,59 @@ export function SightingDetailModal({
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
       <DialogContent
         showCloseButton={false}
-        style={{ maxWidth: '64rem', width: '90vw' }}
+        style={{ maxWidth: '56rem', width: '90vw' }}
         className="block! p-0! bg-base! ring-0! overflow-hidden border border-border-subtle rounded-xl"
       >
-        <div className="flex w-full h-[88vh] max-h-205">
+        <div className="flex w-full h-[75vh] max-h-160">
 
           {/* ── Image Panel ── */}
           <div className="flex-1 bg-[#0a0a0a] relative overflow-hidden min-w-0 flex items-center justify-center">
-            <LazyImage 
-              projectId={projectId} 
-              sighting={sighting} 
-              className="w-full h-full"
-              imgClassName="object-contain"
-            />
+            {mediaUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img 
+                key={mediaUrl} // Force re-render for transition
+                src={mediaUrl} 
+                alt="Sighting"
+                className="w-full h-full object-contain animate-in fade-in duration-300"
+              />
+            ) : (
+              <div className="absolute inset-0 bg-[#0a0a0a] flex items-center justify-center">
+                <div className="w-8 h-8 rounded-full border-4 border-accent-forest border-t-transparent animate-spin opacity-50" />
+              </div>
+            )}
 
-            {/* Status badge overlay */}
-            <div className="absolute top-4 left-4">
-              <Badge className={`${statusCfg.color} border-none shadow-lg text-xs`}>
+            {/* Status badge and navigation overlay */}
+            <div className="absolute top-4 left-4 flex flex-col gap-2 z-10">
+              <Badge className={`${statusCfg.color} border-none shadow-lg text-xs w-fit`}>
                 {statusCfg.label}
               </Badge>
+              {navigationContext && navigationContext.clusterSightings.length > 1 && (
+                <div className="bg-black/60 text-white text-xs px-2.5 py-1.5 rounded-lg flex items-center gap-3 backdrop-blur-sm shadow-lg w-fit">
+                   <span className="font-medium">{navigationContext.currentIndex + 1} of {navigationContext.clusterSightings.length}</span>
+                   <div className="flex gap-0.5 border-l border-white/20 pl-2">
+                     <button 
+                       disabled={navigationContext.currentIndex === 0}
+                       onClick={(e) => {
+                         e.stopPropagation();
+                         selectSighting(navigationContext.clusterSightings[navigationContext.currentIndex - 1], undefined, { ...navigationContext, currentIndex: navigationContext.currentIndex - 1 });
+                       }}
+                       className="hover:bg-white/20 p-1 rounded disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                     >
+                       <svg width="14" height="14" viewBox="0 0 15 15" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M8.84182 3.13514C9.04327 3.32401 9.05348 3.64042 8.86462 3.84188L5.43521 7.49991L8.86462 11.1579C9.05348 11.3594 9.04327 11.6758 8.84182 11.8647C8.64036 12.0535 8.32394 12.0433 8.13508 11.8419L4.38508 7.84188C4.20477 7.64955 4.20477 7.35027 4.38508 7.15794L8.13508 3.15794C8.32394 2.95648 8.64036 2.94628 8.84182 3.13514Z" fill="currentColor" fillRule="evenodd" clipRule="evenodd"></path></svg>
+                     </button>
+                     <button
+                       disabled={navigationContext.currentIndex === navigationContext.clusterSightings.length - 1}
+                       onClick={(e) => {
+                         e.stopPropagation();
+                         selectSighting(navigationContext.clusterSightings[navigationContext.currentIndex + 1], undefined, { ...navigationContext, currentIndex: navigationContext.currentIndex + 1 });
+                       }}
+                       className="hover:bg-white/20 p-1 rounded disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                     >
+                       <svg width="14" height="14" viewBox="0 0 15 15" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M6.1584 3.13508C6.35985 2.94621 6.67627 2.95642 6.86514 3.15788L10.6151 7.15788C10.7954 7.3502 10.7954 7.64949 10.6151 7.84182L6.86514 11.8418C6.67627 12.0433 6.35985 12.0535 6.1584 11.8646C5.95694 11.6757 5.94673 11.3593 6.1356 11.1579L9.565 7.49985L6.1356 3.84182C5.94673 3.64036 5.95694 3.32394 6.1584 3.13508Z" fill="currentColor" fillRule="evenodd" clipRule="evenodd"></path></svg>
+                     </button>
+                   </div>
+                </div>
+              )}
             </div>
 
             {/* Close button */}

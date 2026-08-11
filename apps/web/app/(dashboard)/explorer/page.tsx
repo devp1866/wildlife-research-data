@@ -24,7 +24,7 @@ import {
   copySighting, exportSightings, fetchCameras, Camera
 } from "../../../lib/api";
 import { UploadDialog } from "../../../components/upload-dialog";
-import { SightingDetailModal } from "../../../components/sighting-detail-modal";
+import { useSightingSelection } from "@/contexts/SightingSelectionContext";
 import { ProjectSettingsPanel } from "../../../components/project-settings-panel";
 import { useProject } from "../../../contexts/ProjectContext";
 import { useRouter } from "next/navigation";
@@ -196,6 +196,7 @@ export default function ExplorerPage() {
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set());
   const [dragOverFolder, setDragOverFolder] = useState<string | null>(null);
   const [folderCounts, setFolderCounts] = useState<Record<string, { total: number, needs_review: number, verified: number }>>({});
+  const initialLoadDone = useRef(false);
 
   // Selection
   const [isSelectionMode, setIsSelectionMode] = useState(false);
@@ -209,7 +210,7 @@ export default function ExplorerPage() {
   const [newFolderName, setNewFolderName] = useState("");
   const [parentFolderId, setParentFolderId] = useState<string | null>(null);
   const [folderToEdit, setFolderToEdit] = useState<{id: string, name: string} | null>(null);
-  const [selectedSighting, setSelectedSighting] = useState<SightingItem | null>(null);
+  const { selectSighting } = useSightingSelection();
 
   // Delete folder caution dialog
   const [deleteFolderDialog, setDeleteFolderDialog] = useState<{id: string, name: string} | null>(null);
@@ -263,9 +264,19 @@ export default function ExplorerPage() {
     const camId = activeCamera === 'all' ? undefined : activeCamera;
     const locStatus = activeLocationStatus === 'all' ? undefined : activeLocationStatus;
     fetchSightings(projectId, activeFolder || undefined, activeTags.join(',') || undefined, activeStatus, activeSort, camId, locStatus)
-      .then(res => setSightings(res.data))
+      .then(res => {
+        setSightings(res.data);
+        // Check URL for sightingId to open modal automatically
+        const params = new URLSearchParams(window.location.search);
+        const sid = params.get('sightingId');
+        if (sid && !initialLoadDone.current) {
+          initialLoadDone.current = true;
+          const found = res.data.find((s: SightingItem) => s.id === sid);
+          if (found) selectSighting(sid, found);
+        }
+      })
       .catch(console.error);
-  }, [projectId, activeFolder, activeTags, activeStatus, activeSort, activeCamera, activeLocationStatus]);
+  }, [projectId, activeFolder, activeTags, activeStatus, activeSort, activeCamera, activeLocationStatus, selectSighting]);
 
   // Auto-refresh processing sightings every 5 seconds
   useEffect(() => {
@@ -301,6 +312,20 @@ export default function ExplorerPage() {
         setTags(tagsRes.data);
         setSightings(sightingsRes.data);
         setCameras(camerasRes);
+        
+        // Check URL for sightingId to open modal automatically
+        const params = new URLSearchParams(window.location.search);
+        const sid = params.get('sightingId');
+        if (sid && !initialLoadDone.current) {
+          initialLoadDone.current = true;
+          const foundIndex = sightingsRes.data.findIndex((s: SightingItem) => s.id === sid);
+          if (foundIndex !== -1) {
+            selectSighting(sid, sightingsRes.data[foundIndex] as unknown as Record<string, unknown>, {
+              clusterSightings: sightingsRes.data.map((x: SightingItem) => x.id),
+              currentIndex: foundIndex
+            });
+          }
+        }
       } catch (err) {
         console.error(err);
       } finally {
@@ -877,8 +902,15 @@ export default function ExplorerPage() {
                             draggable={!isSelectionMode}
                             onDragStart={(e) => handleDragStart(e, s.id)}
                             onClick={() => {
-                              if (isSelectionMode) toggleSelection(s.id);
-                              else setSelectedSighting(s);
+                              if (isSelectionMode) {
+                                toggleSelection(s.id);
+                              } else {
+                                const index = sightings.findIndex(x => x.id === s.id);
+                                selectSighting(s.id, s as unknown as Record<string, unknown>, {
+                                  clusterSightings: sightings.map(x => x.id),
+                                  currentIndex: index !== -1 ? index : 0
+                                });
+                              }
                             }}
                             className={`border rounded-xl overflow-hidden transition-all cursor-pointer group relative bg-surface
                               ${isSelected ? 'border-accent-forest ring-2 ring-accent-forest/30 shadow-md' : 'border-border-subtle hover:border-accent-forest/40 hover:shadow-md'}
@@ -988,19 +1020,6 @@ export default function ExplorerPage() {
           projectId={projectId}
           folderId={activeFolder || undefined}
           onUploadComplete={() => { setIsUploadModalOpen(false); refreshSightings(); }}
-        />
-      )}
-
-      {/* ── Sighting Detail Modal ── */}
-      {projectId && selectedSighting && (
-        <SightingDetailModal
-          isOpen={!!selectedSighting}
-          onClose={() => setSelectedSighting(null)}
-          sighting={selectedSighting}
-          projectId={projectId}
-          projectTags={tags}
-          onUpdated={() => { refreshSightings(); setSelectedSighting(null); }}
-          onDelete={() => { refreshSightings(); setSelectedSighting(null); }}
         />
       )}
 
