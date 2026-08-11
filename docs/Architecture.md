@@ -159,6 +159,16 @@ Storage is deliberately **not** on Supabase. This is a conscious choice, not an 
 - **Filtering:** `camera_id` (including an explicit "Unlinked/Manual" option) and a location-status filter (has location / no location) are available anywhere the existing folder/tag/species/date filter bar appears (Explorer, Map, Analytics) — same query-param convention as every other filter, not a separate mechanism.
 - **Export:** Camera name and coordinates are added as columns to the existing Excel export (§3.5) and included in GeoJSON feature properties — using data that already exists, not a new export path.
 
+### 3.8 Map Cluster Interaction (Phase 6 fix)
+Sightings sharing one camera share that camera's exact coordinates by design (per §3.6) — this means Supercluster clusters can contain points that are geographically identical and can never visually separate by zooming further. The click handler must check whether `getClusterExpansionZoom()` actually changes the view; if not (identical points, or max zoom reached), it opens a **cluster contents list** (thumbnail + species/status + timestamp per sighting, each linking to the full Sighting Detail Modal) instead of attempting a zoom that will never resolve anything. Treat this as the primary interaction for camera-linked clusters, not just a fallback — it will be the common case, not an edge case.
+
+### 3.9 Concurrency Safety (Phase 7)
+Multi-user editing introduces real race conditions that don't show up in casual single-user testing — this section exists so the pattern is documented, not reinvented ad hoc per table.
+- **Optimistic concurrency:** writes to `sightings`, `folders`, and `tags` check a `version`/`updated_at` value the client last read. A write against a stale version is rejected with a distinguishable error (never a silent overwrite) so the client can show "this was changed by someone else, please refresh."
+- **Database constraints over application logic:** duplicate-name prevention for folders/tags within a project uses a unique constraint, not a check-then-insert pattern in application code, which is inherently racy under concurrent requests.
+- **Transactions around multi-step writes:** cascade delete and any other multi-table operation runs inside a real database transaction — a failure partway through must not leave orphaned rows.
+- **Atomic status transitions:** the BullMQ worker updates a sighting's status using `UPDATE ... WHERE status = 'unprocessed'` (or equivalent conditional update), not a read-then-write pattern, so two workers can never both pick up and process the same sighting.
+
 ---
 
 ## 4. Database Schema Summary
@@ -177,6 +187,9 @@ Full schema lives in migration files (`apps/api/src/db/migrations/`), not duplic
 - `cameras` — physical camera trap devices, location, install date, `is_demo` (boolean, default false — flags placeholder/demo cameras registered for showcasing the app without live field hardware; purely a labeling field, does not change location resolution logic in §3.6. A sighting's demo status is derived from its linked camera's `is_demo` — not duplicated onto `sightings`, single source of truth)
 - `documents` — general file storage (PDF/Excel/Word), deliberately separate from `sightings`: project_id, folder_id, `s3_object_key`, filename, file_type, file_size, uploaded_by, uploaded_at. No ML-pipeline fields (status/confidence/etc.) — those are meaningless for a document and were kept off this table on purpose rather than adding a pile of nullable columns to one shared table
 - `document_tags` — join table, many-to-many, mirrors `sighting_tags`
+- `activity_log` — append-only: project_id, user_id, action, target_type, target_id, timestamp. Powers the Phase 7 activity feed; never updated after insert, only ever inserted into
+- `sighting_comments` — project collaboration: sighting_id, user_id, body, created_at
+- `sightings`, `folders`, `tags` each carry a `version` (or reuse `updated_at`) column for the optimistic concurrency check described in §3.9 — added via migration in Phase 7, not a new table
 
 **Rule:** any schema change must be a migration file, and must be logged in `memory.md` with a one-line reason. No silent schema drift.
 

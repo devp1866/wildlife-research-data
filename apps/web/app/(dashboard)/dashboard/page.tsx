@@ -11,7 +11,10 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 
 interface ProjectStats {
-  totalSightings: number;
+  headerStats?: {
+    totalSightings: number;
+    needsReviewCount?: number;
+  };
   statusCounts: {
     needs_review?: number;
     verified?: number;
@@ -67,7 +70,7 @@ export default function DashboardPage() {
   const needsReview = stats?.statusCounts?.needs_review || 0;
   const verified = stats?.statusCounts?.verified || 0;
   const mlFailed = stats?.statusCounts?.ml_failed || 0;
-  const total = stats?.totalSightings || 0;
+  const total = stats?.headerStats?.totalSightings || 0;
 
   return (
     <div className="bg-base min-h-screen flex flex-col">

@@ -14,6 +14,13 @@ Camera Management UI is now complete. Phase 5 (Map & GIS) and Phase 6 partial (C
   - Migration `005_phase5_map.sql`: `location_source` enum, GIST indexes on `sightings.location` + `cameras.location`.
   - `map.controller.ts`: viewport-scoped sighting fetch, popup detail, GeoJSON export.
   - Map page (`/map`): Leaflet + OSM, Supercluster clustering, status-color markers, popup with camera name + demo badge, filter bar, Realtime refetch, manual location picker.
+- **Phase 6 (Analytics Redesign & Map UX — complete):**
+  - Map cluster click handler checks `getClusterExpansionZoom()`; falls back to rendering a scrollable list of cluster leaves (`ClusterListPanel`) if zooming isn't possible (e.g. multiple sightings at same exact camera coordinates).
+  - Backend Analytics API (`analytics.controller.ts`) overhauled for single-pass memory aggregation (time series, species counts, confidence buckets, review queue health, camera statuses).
+  - Frontend Analytics Page (`analytics/page.tsx`) entirely rebuilt with ShadCN and Recharts for a detailed, interactive dashboard.
+  - Fixed aggressive Next.js client-side router caching on `fetchProjectAnalytics` by using `cache: 'no-store'`.
+  - Fixed a stringification bug where `'undefined'` was being sent as a query parameter in `api.ts`.
+  - Dashboard Page (`dashboard/page.tsx`) updated to read from the new nested `stats.headerStats` API structure.
 - **Camera Management (Phase 6 partial — complete):**
   - Migration `006_camera_is_demo.sql`: `is_demo BOOLEAN NOT NULL DEFAULT false` on `cameras`. Labeling only — does not change any existing query's results unless explicitly filtered. A sighting's demo status is derived through its camera's `is_demo` (single source of truth per Architecture.md §4).
   - Expanded `cameras.controller.ts`: full CRUD (getCameras, createCamera, updateCamera, deleteCamera). **Server-side coordinate validation** (lat: -90–90, lng: -180–180) on create and update. Project-scope enforcement on every write (cross-project tampering rejected via double-scoped Supabase query).
@@ -29,10 +36,9 @@ Camera Management UI is now complete. Phase 5 (Map & GIS) and Phase 6 partial (C
   - Installed ShadCN `alert-dialog` component (no new external libraries — ShadCN is on the rules.md allow-list).
 
 ## Current Phase & Status
-**Camera Management (Phase 6 partial)**
-- **Status:** Complete — all schema, API, and frontend work done.
-- **Pending user action:** Run `006_camera_is_demo.sql` in Supabase SQL Editor.
-- **Seed demo data step:** Create 2–3 demo cameras via `/cameras` page, then upload image batches against them via Explorer → Upload (camera selector). ML pipeline runs normally on all uploads.
+**Phase 7 (Multi-User Collaboration & Concurrency Safety)**
+- **Status:** Pending start.
+- **Pending user action:** Review the Analytics dashboard and ensure everything works before moving to Phase 7.
 
 ## Key Decisions Log
 - **Phase 0–4:** see previous entries.
@@ -51,7 +57,4 @@ Camera Management UI is now complete. Phase 5 (Map & GIS) and Phase 6 partial (C
 - LocationPicker inner component uses a window-scoped `__leafletMap` ref as a workaround for passing the Leaflet map instance between sibling components without React context — this is isolated to the picker and doesn't affect production correctness.
 
 ## Next Steps
-- **Run `006_camera_is_demo.sql`** in Supabase SQL Editor.
-- **Seed demo data:** Create 2–3 cameras via `/cameras` (is_demo checked, approximate coordinates), then upload image batches via Explorer, each batch assigned to a different camera.
-- **Verify DB:** After upload, confirm `sightings.location_source = 'camera'` and `sightings.camera_id` is set — can be checked in Supabase Table Editor.
-- **Phase 6 remainder:** Collaboration features (shared annotations, comments) — see `phases.md`.
+- **Start Phase 7:** Implement multi-user collaboration and concurrency safety (optimistic locking, invite flow) as detailed in `phases.md`.

@@ -48,10 +48,13 @@ export async function createProject(data: { name: string, description?: string }
 export async function fetchProjectAnalytics(projectId: string, cameraId?: string, locationStatus?: string) {
   const headers = await getAuthHeaders();
   const params = new URLSearchParams();
-  if (cameraId) params.append('camera_id', cameraId);
-  if (locationStatus) params.append('location_status', locationStatus);
+  if (cameraId && cameraId !== 'undefined') params.append('camera_id', cameraId);
+  if (locationStatus && locationStatus !== 'undefined') params.append('location_status', locationStatus);
   const qs = params.toString() ? `?${params.toString()}` : '';
-  const res = await fetch(`${API_URL}/projects/${projectId}/analytics${qs}`, { headers });
+  const res = await fetch(`${API_URL}/projects/${projectId}/analytics${qs}`, { 
+    headers,
+    cache: 'no-store'
+  });
   if (!res.ok) {
     const text = await res.text();
     throw new Error('Failed to fetch analytics: ' + text);

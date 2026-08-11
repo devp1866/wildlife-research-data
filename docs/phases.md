@@ -210,20 +210,70 @@
 
 ---
 
-## Phase 6 — Collaboration & Polish *(DEFERRED — resume after Presentation 1)*
-**Goal:** Multi-user project workflows feel solid; UI is coherent and presentable.
+## Phase 6 — Analytics Redesign & Map/Sightings UX Fixes
+**Goal:** Analytics page becomes a fine-grained, project-connected dashboard reflecting every feature built so far; the map cluster interaction bug is fixed at its root cause.
 
-- [ ] Invite/add collaborators to a project with a specific role
-- [ ] Role permissions actually restrict UI actions (not just API — buttons/actions hidden appropriately per role)
-- [ ] Empty states, loading states, and error states implemented across all major views (per `Design.md` writing guidance)
-- [ ] Responsive check down to mobile width for core flows
-- [ ] Full pass against `Design.md` for visual consistency
+**Map/Sightings fix**
+- [ ] Cluster click handler checks whether `getClusterExpansionZoom()` would actually change the view (below max zoom, greater than current zoom). If not — because points are geographically identical (the common case for camera-linked sightings sharing one exact coordinate) or max zoom is reached — open a **cluster contents list** (thumbnail, species/status, timestamp per sighting) instead of attempting to zoom further. Each list item opens the full Sighting Detail Modal directly.
+- [ ] Verified with a camera that has 3+ sightings at its exact location — confirm every one of them is individually reachable, not just the first
+
+**Analytics redesign**
+- [ ] Header stat cards: total sightings, total cameras, total species detected, needs-review count, verified %, empty-frame %, documents count
+- [ ] Sightings-over-time chart, stacked by verified / auto-tagged / needs-review (unverified data visually distinguished, per `rules.md` §4)
+- [ ] Species distribution chart (overall and per-project)
+- [ ] Per-camera breakdown: sightings count, empty-frame rate, **last-activity timestamp per camera**
+- [ ] Confidence distribution histogram
+- [ ] Review-queue health: backlog trend over time, average time-to-verify
+- [ ] Location coverage: linked vs. unlocated sightings, with a shortcut into Map filtered to "no location"
+- [ ] **Camera-gone-quiet indicator:** a lightweight banner/badge (no new notification infrastructure) surfacing cameras with no new sightings in an unusually long window — computed from the same per-camera data already being aggregated above, not a separate system
 - [ ] `memory.md` updated
 
 ---
 
-## Phase 7 — Testing, Deployment & Documentation (Final — after Presentation 1)
-**Goal:** Project is fully deployed with Phase 5 and Phase 6 included, demoable for the final presentation, and documentation is submission-ready. *(This redeploys/updates the same Oracle VM stood up in Phase 4.9 — that phase was an interim deploy, this is the full one.)*
+## Phase 7 — Multi-User Collaboration & Concurrency Safety
+**Goal:** Real multi-user project workflows — full invite-by-email (including users without existing accounts), and genuine concurrency safety under simultaneous editing. This phase deserves focused, careful implementation and real concurrent-load testing — do not rush it alongside cosmetic work.
+
+**Invite flow**
+- [ ] Full invite-by-email using **Supabase Auth's native invite mechanism** (`inviteUserByEmail` or equivalent) — deliberately not a new third-party email service, consistent with this project's existing pattern of reusing infrastructure already in the stack rather than adding dependencies
+- [ ] Pending invitation state (sent, not yet accepted) visible in Project Settings
+- [ ] Invited user, once they accept, lands in `project_members` with the role they were invited at
+- [ ] Full member management UI: invite, change role, remove member — respecting RBAC (a Viewer cannot invite/remove/promote)
+
+**Concurrency safety (the core of this phase — test this for real, not just happy-path)**
+- [ ] Optimistic concurrency: a `version` or `updated_at`-based check on writes to sightings, folders, and tags — a stale write is rejected with a clear "this was changed by someone else, please refresh" error, never a silent overwrite
+- [ ] Database-level unique constraints (not application check-then-act) preventing duplicate folder/tag names within a project under concurrent creation
+- [ ] Multi-step operations (cascade delete, etc.) wrapped in real database transactions
+- [ ] Atomic `UPDATE ... WHERE status = 'unprocessed'`-style guards on sighting status transitions, so two concurrent BullMQ workers can never double-process the same sighting
+- [ ] Actual concurrent-load test: two sessions editing the same sighting/folder simultaneously, confirm one gets a proper conflict error rather than silent data loss
+
+**Collaboration features (accepted scope)**
+- [ ] Append-only activity log per project (who uploaded/verified/edited what, when) — reuses `uploaded_by`/`verified_by` data already tracked, plus a lightweight log table
+- [ ] Presence indicators via Supabase Realtime ("N people viewing this project")
+- [ ] Comments/annotations on individual sightings
+
+**Explicitly deferred:** offline-friendly PWA shell — real future value, genuinely bigger effort, not this phase
+
+- [ ] `memory.md` updated
+
+---
+
+## Phase 8 — Production Hardening, Compliance & Full App Audit
+**Goal:** Runs LAST, after collaboration exists, so it audits everything — not just what existed before Phase 6/7.
+
+- [ ] React error boundaries around major layout sections — one broken component must not blank the whole app
+- [ ] Custom 404 and 500/error pages
+- [ ] Startup environment-variable validation in `apps/api` and `apps/ml-service` — fail fast with a clear message, not a cryptic crash
+- [ ] Full manual link/navigation audit — every nav item, button, and internal link clicked, no dead routes, no console errors
+- [ ] Re-verification that the rate-limiting/security hardening from `rules.md` §4a still holds after everything built since it was added
+- [ ] Accessibility re-check against `Design.md` §7
+- [ ] Privacy Policy and Terms of Service pages, linked in the footer alongside the existing About/Support
+- [ ] 2FA via Supabase Auth's native MFA support
+- [ ] `memory.md` updated with a full audit summary — what was found and fixed, not just "audit complete"
+
+---
+
+## Phase 9 — Testing, Deployment & Documentation (Final — after Presentation 1)
+**Goal:** Project is fully deployed with Phase 5, 6, 7, and 8 included, demoable for the final presentation, and documentation is submission-ready. *(This redeploys/updates the same Oracle VM stood up in Phase 4.9 — that phase was an interim deploy, this is the full one.)*
 
 - [ ] Critical-path tests passing (auth/RBAC, detect→classify pipeline) per `rules.md` §6
 - [ ] Oracle Cloud Always Free VM provisioned on the **Ampere A1 (ARM)** shape, not AMD Micro, per `Architecture.md` §6.2

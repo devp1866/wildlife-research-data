@@ -34,7 +34,9 @@ import {
   X,
   ExternalLink,
   Crosshair,
+  Camera as CameraIcon,
 } from "lucide-react";
+import { LazyImage } from "@/components/lazy-image";
 
 // Fix Leaflet default icon path issue with webpack/Next.js
 delete (L.Icon.Default.prototype as unknown as Record<string, unknown>)._getIconUrl;
@@ -150,6 +152,7 @@ function MarkersLayer({
   onMapClick,
   isPickingLocation,
   onLocationPicked,
+  onClusterListRequest,
 }: {
   points: MapSightingPoint[];
   zoom: number;
@@ -157,6 +160,7 @@ function MarkersLayer({
   onMapClick?: (lat: number, lng: number) => void;
   isPickingLocation: boolean;
   onLocationPicked: (lat: number, lng: number) => void;
+  onClusterListRequest: (points: MapSightingPoint[]) => void;
 }) {
   const map = useMap();
   const markersRef = useRef<L.Layer[]>([]);
@@ -178,10 +182,10 @@ function MarkersLayer({
     if (points.length === 0) return;
 
     // Build GeoJSON features for Supercluster
-    const features: PointFeature<{ id: string; status: string }>[] = points.map((p) => ({
+    const features: PointFeature<MapSightingPoint & { cluster?: boolean; cluster_id?: number; point_count?: number }>[] = points.map((p) => ({
       type: "Feature",
       geometry: { type: "Point", coordinates: [p.lng, p.lat] },
-      properties: { id: p.id, status: p.status },
+      properties: p,
     }));
 
     const sc = new Supercluster({ radius: 60, maxZoom: 18 });
@@ -217,7 +221,15 @@ function MarkersLayer({
         const marker = L.marker([lat, lng], { icon });
         marker.on("click", () => {
           const expansionZoom = sc.getClusterExpansionZoom(props.cluster_id!);
-          map.setView([lat, lng], Math.min(expansionZoom, 18), { animate: true });
+          const currentZoom = map.getZoom();
+          const maxZoom = map.getMaxZoom();
+          if (expansionZoom > currentZoom && expansionZoom <= maxZoom) {
+            map.setView([lat, lng], Math.min(expansionZoom, maxZoom), { animate: true });
+          } else {
+            // Points are geographically identical or max zoom reached
+            const allLeaves = sc.getLeaves(props.cluster_id!, Infinity);
+            onClusterListRequest(allLeaves.map((l) => l.properties as MapSightingPoint));
+          }
         });
         marker.addTo(map);
         markersRef.current.push(marker);
@@ -237,7 +249,7 @@ function MarkersLayer({
       markersRef.current.forEach((m) => map.removeLayer(m));
       markersRef.current = [];
     };
-  }, [points, zoom, map, onPopupRequest, isPickingLocation, onLocationPicked]);
+  }, [points, zoom, map, onPopupRequest, isPickingLocation, onLocationPicked, onClusterListRequest]);
 
   return null;
 }
@@ -357,11 +369,74 @@ function PopupPanel({
             target="_blank"
             rel="noopener noreferrer"
           >
-            <ExternalLink className="h-3.5 w-3.5" />
-            Open in Explorer
+            View Full Details <ExternalLink className="h-3 w-3" />
           </a>
         </div>
       ) : null}
+    </div>
+  );
+}
+
+// --- Cluster List Panel ---
+function ClusterListPanel({
+  points,
+  projectId,
+  onClose,
+}: {
+  points: MapSightingPoint[];
+  projectId: string;
+  onClose: () => void;
+}) {
+  return (
+    <div className="absolute top-4 right-4 w-80 bg-white shadow-xl rounded-xl border border-border-subtle z-1000 overflow-hidden flex flex-col max-h-[80vh]">
+      <div className="flex items-center justify-between px-4 py-3 border-b border-border-subtle bg-surface-sunken">
+        <h3 className="font-heading font-semibold text-sm">
+          {points.length} Sightings here
+        </h3>
+        <Button variant="ghost" size="icon" className="h-7 w-7" onClick={onClose}>
+          <X className="h-4 w-4" />
+        </Button>
+      </div>
+      <div className="overflow-y-auto p-2 space-y-2">
+        {points.map((p) => (
+          <a
+            key={p.id}
+            href={`/explorer?sightingId=${p.id}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-center gap-3 p-2 hover:bg-surface-sunken rounded-lg cursor-pointer border border-transparent hover:border-border-subtle transition-colors"
+          >
+            {p.thumbnail_key ? (
+              <div className="w-12 h-12 rounded border border-border-subtle shrink-0 overflow-hidden relative">
+                <LazyImage
+                  projectId={projectId}
+                  sighting={{ id: p.id, s3_object_key: p.thumbnail_key }}
+                  imgClassName="object-cover"
+                />
+              </div>
+            ) : (
+              <div className="w-12 h-12 rounded bg-surface-sunken flex items-center justify-center border border-border-subtle shrink-0 text-muted-foreground/30">
+                <CameraIcon className="h-5 w-5" />
+              </div>
+            )}
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center justify-between mb-0.5">
+                <p className="text-sm font-medium truncate">
+                  {p.species || "Unknown Species"}
+                </p>
+                <div
+                  className="w-2.5 h-2.5 rounded-full shrink-0"
+                  style={{ backgroundColor: getStatusColor(p.status) }}
+                  title={p.status}
+                />
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {p.timestamp ? new Date(p.timestamp).toLocaleString() : "No date"}
+              </p>
+            </div>
+          </a>
+        ))}
+      </div>
     </div>
   );
 }
@@ -394,6 +469,9 @@ export default function MapView() {
   // Manual location picking
   const [isPickingLocation, setIsPickingLocation] = useState(false);
   const [pickedLocation, setPickedLocation] = useState<{ lat: number; lng: number } | null>(null);
+  
+  // Cluster list panel state
+  const [clusterListPoints, setClusterListPoints] = useState<MapSightingPoint[] | null>(null);
 
   // Refs to avoid stale closures in event handlers
   const activeProjectIdRef = useRef(activeProjectId);
@@ -440,8 +518,6 @@ export default function MapView() {
     []
   );
 
-
-
   const handleMapRef = useCallback(
     (map: L.Map | null) => {
       if (!map) return;
@@ -457,6 +533,17 @@ export default function MapView() {
 
   const handleZoom = useCallback((newZoom: number) => {
     setZoom(newZoom);
+  }, []);
+
+  // Handle single marker popup request
+  const handlePopupRequest = useCallback((id: string) => {
+    setPopupId(id);
+    setClusterListPoints(null);
+  }, []);
+
+  const handleClusterListRequest = useCallback((points: MapSightingPoint[]) => {
+    setClusterListPoints(points);
+    setPopupId(null);
   }, []);
 
   // Supabase Realtime subscription — triggers viewport refetch on relevant changes
@@ -730,25 +817,30 @@ export default function MapView() {
           <MarkersLayer
             points={memoPoints}
             zoom={zoom}
-            onPopupRequest={(id) => {
-              setPopupId(id);
-              setPopupLoading(true);
-              setPopupDetail(null);
-            }}
+            onPopupRequest={handlePopupRequest}
             isPickingLocation={isPickingLocation}
             onLocationPicked={handleLocationPicked}
+            onClusterListRequest={handleClusterListRequest}
           />
         </MapContainer>
 
-        {/* Popup panel (React-rendered, overlaid on map) */}
-        <PopupPanel
-          detail={popupDetail}
-          loading={popupLoading}
-          onClose={() => {
-            setPopupId(null);
-            setPopupDetail(null);
-          }}
-        />
+        {/* Detail Panel */}
+        {popupId && (
+          <PopupPanel
+            detail={popupDetail}
+            loading={popupLoading}
+            onClose={() => setPopupId(null)}
+          />
+        )}
+
+        {/* Cluster List Panel */}
+        {clusterListPoints && (
+          <ClusterListPanel
+            points={clusterListPoints}
+            projectId={activeProjectId}
+            onClose={() => setClusterListPoints(null)}
+          />
+        )}
 
         {/* Loading overlay */}
         {loading && (
