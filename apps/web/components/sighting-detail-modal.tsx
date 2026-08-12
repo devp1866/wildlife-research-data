@@ -10,12 +10,15 @@ import { useState, useEffect } from 'react';
 import { updateSighting, deleteSighting, assignTagToSighting, removeTagFromSighting, verifySighting, rescanSighting, fetchCameras, Camera } from '@/lib/api';
 import { useRouter } from 'next/navigation';
 import { 
-  X, Trash2, Edit3, Check, ExternalLink, Tag, Plus,
+  X, Trash2, Edit3, Check, ExternalLink, Tag,
   BarChart2, FileText, AlertTriangle, Calendar, Hash, RefreshCw, MapPin, Camera as CameraIcon
 } from 'lucide-react';
+import { toast } from 'sonner';
 import { LocationPicker, LatLng } from './location-picker';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useSightingSelection } from '@/contexts/SightingSelectionContext';
+import { SightingComments } from './sighting-comments';
+import { useProject } from '@/contexts/ProjectContext';
 
 interface TagItem { id: string; name: string; type?: string; }
 
@@ -24,7 +27,8 @@ interface Sighting {
   created_at: string;
   notes?: string;
   status: string;
-  mediaUrl?: string;
+  mediaUrl?: string | null;
+  version?: number;
   s3_object_key?: string;
   metadata?: {
     classification?: {
@@ -70,6 +74,10 @@ export function SightingDetailModal({
 }) {
   const router = useRouter();
   const { navigationContext, selectSighting } = useSightingSelection();
+  const { activeProject } = useProject();
+  const myRole = activeProject?.role || 'viewer';
+  const canEdit = myRole !== 'viewer';
+
   const [isEditing, setIsEditing] = useState(false);
   const [notes, setNotes] = useState(sighting?.notes || '');
   const [saving, setSaving] = useState(false);
@@ -127,15 +135,22 @@ export function SightingDetailModal({
   const handleSave = async () => {
     setSaving(true);
     try {
-      await updateSighting(projectId, sighting.id, { notes });
+      await updateSighting(projectId, sighting.id, { notes, version: sighting.version });
       setIsEditing(false);
       onUpdated?.();
     } catch (err) {
       console.error(err);
+      const error = err as Error;
+      if (error.message && error.message.includes('CONFLICT_STALE_VERSION')) {
+        toast.error('Conflict: This sighting was updated by someone else. Please refresh to see the latest data.');
+      } else {
+        toast.error('Failed to save changes');
+      }
     } finally {
       setSaving(false);
     }
   };
+
 
   const handleDelete = async () => {
     setDeleting(true);
@@ -176,12 +191,17 @@ export function SightingDetailModal({
   const handleCorrect = async (correctedSpecies: string) => {
     try {
       setCorrecting(true);
-      await verifySighting(projectId, sighting.id, correctedSpecies);
+      await verifySighting(projectId, sighting.id, correctedSpecies, sighting.version);
       setCorrection("");
       if (onUpdated) onUpdated();
     } catch (err) {
       console.error(err);
-      alert('Failed to correct sighting');
+      const error = err as Error;
+      if (error.message && (error.message.includes('changed by someone else') || error.message.includes('CONFLICT_STALE_VERSION'))) {
+        toast.error('Conflict: This sighting was updated by someone else. Please refresh to see the latest data.');
+      } else {
+        alert('Failed to correct sighting');
+      }
     } finally {
       setCorrecting(false);
     }
@@ -204,7 +224,7 @@ export function SightingDetailModal({
   const handleSaveLocation = async () => {
     setSavingLocation(true);
     try {
-      const payload: { camera_id?: string | null, location?: { lat: number, lng: number } | null } = {};
+      const payload: { camera_id?: string | null, location?: { lat: number, lng: number } | null, version?: number } = { version: sighting.version };
       
       if (locationMode === 'none') {
         payload.camera_id = null;
@@ -227,7 +247,12 @@ export function SightingDetailModal({
       onUpdated?.();
     } catch (err) {
       console.error(err);
-      alert('Failed to update location');
+      const error = err as Error;
+      if (error.message && (error.message.includes('changed by someone else') || error.message.includes('CONFLICT_STALE_VERSION'))) {
+        toast.error('Conflict: This sighting was updated by someone else. Please refresh to see the latest data.');
+      } else {
+        toast.error('Failed to update location');
+      }
     } finally {
       setSavingLocation(false);
     }
@@ -414,25 +439,27 @@ export function SightingDetailModal({
                             </div>
                           </div>
 
-                          <div className="mt-4 pt-4 border-t border-border-subtle">
-                            <p className="text-xs font-semibold uppercase text-muted-foreground tracking-wider mb-2">Manual Correction</p>
-                            <div className="flex gap-2">
-                              <Input
-                                placeholder="Correct species..."
-                                value={correction}
-                                onChange={e => setCorrection(e.target.value)}
-                                className="h-8 text-xs"
-                              />
-                              <Button
-                                size="sm"
-                                className="h-8"
-                                disabled={correcting || !correction.trim()}
-                                onClick={() => handleCorrect(correction.trim())}
-                              >
-                                {correcting ? 'Saving...' : 'Update'}
-                              </Button>
+                          {canEdit && (
+                            <div className="mt-4 pt-4 border-t border-border-subtle">
+                              <p className="text-xs font-semibold uppercase text-muted-foreground tracking-wider mb-2">Manual Correction</p>
+                              <div className="flex gap-2">
+                                <Input
+                                  placeholder="Correct species..."
+                                  value={correction}
+                                  onChange={e => setCorrection(e.target.value)}
+                                  className="h-8 text-xs"
+                                />
+                                <Button 
+                                  size="sm" 
+                                  onClick={() => handleCorrect(correction)}
+                                  disabled={!correction.trim() || correcting}
+                                  className="bg-accent-forest hover:bg-accent-forest/90 text-white"
+                                >
+                                  {correcting ? 'Saving...' : 'Confirm'}
+                                </Button>
+                              </div>
                             </div>
-                          </div>
+                          )}
                         </div>
 
                         {top5.length > 1 && (
@@ -476,6 +503,23 @@ export function SightingDetailModal({
                             </div>
                           </div>
                         )}
+
+                        {canEdit && (
+                          <div className="pt-4 border-t border-border-subtle">
+                            <Button 
+                              variant="outline" 
+                              onClick={handleRescan}
+                              disabled={rescanning}
+                              className="w-full bg-surface-sunken hover:bg-surface border-border-subtle"
+                            >
+                              <RefreshCw className={`w-4 h-4 mr-2 ${rescanning ? 'animate-spin' : ''}`} />
+                              {rescanning ? 'Re-running Detection...' : 'Re-run AI Detection'}
+                            </Button>
+                            <p className="text-xs text-muted-foreground text-center mt-2">
+                              Force the AI model to re-analyze this image
+                            </p>
+                          </div>
+                        )}
                       </>
                     ) : (
                       <div className="text-center py-8 text-muted-foreground">
@@ -505,7 +549,7 @@ export function SightingDetailModal({
                   <div className="space-y-3">
                     <div className="flex items-center justify-between">
                       <p className="text-xs font-semibold uppercase text-muted-foreground tracking-wider">Field Notes</p>
-                      {!isEditing && (
+                      {!isEditing && canEdit && (
                         <Button variant="ghost" size="sm" className="h-6 text-xs px-2" onClick={() => setIsEditing(true)}>
                           <Edit3 className="h-3 w-3 mr-1" /> Edit
                         </Button>
@@ -534,10 +578,12 @@ export function SightingDetailModal({
                         {notes ? (
                           <p className="text-sm whitespace-pre-wrap leading-relaxed">{notes}</p>
                         ) : (
-                          <p className="text-sm text-muted-foreground italic">No notes added. Click Edit to add observations.</p>
+                          <p className="text-sm text-muted-foreground italic">No notes added. {canEdit && 'Click Edit to add observations.'}</p>
                         )}
                       </div>
                     )}
+                    
+                    <SightingComments projectId={projectId} sightingId={sighting.id} />
                   </div>
                 )}
 
@@ -546,7 +592,7 @@ export function SightingDetailModal({
                   <div className="space-y-4">
                     <div className="flex items-center justify-between mb-2">
                       <p className="text-xs font-semibold uppercase text-muted-foreground tracking-wider">Location & Camera</p>
-                      {!isEditingLocation && (
+                      {!isEditingLocation && canEdit && (
                         <Button variant="ghost" size="sm" className="h-6 text-xs px-2" onClick={startEditingLocation}>
                           <Edit3 className="h-3 w-3 mr-1" /> Edit
                         </Button>
@@ -682,14 +728,16 @@ export function SightingDetailModal({
                           return (
                             <div key={tagId} className="flex items-center gap-1 bg-accent-forest/10 text-accent-forest border border-accent-forest/20 rounded-full px-2.5 py-1 text-xs">
                               <span>{tag.name}</span>
-                              <button
-                                onClick={() => handleRemoveTag(tagId)}
-                                disabled={tagLoading === tagId}
-                                title="Remove tag"
-                                className="ml-0.5 text-accent-forest/60 hover:text-error transition-colors"
-                              >
-                                <X className="h-3 w-3" />
-                              </button>
+                              {canEdit && (
+                                <button
+                                  onClick={() => handleRemoveTag(tagId)}
+                                  disabled={tagLoading === tagId}
+                                  title="Remove tag"
+                                  className="ml-0.5 text-accent-forest/60 hover:text-error transition-colors"
+                                >
+                                  <X className="h-3 w-3" />
+                                </button>
+                              )}
                             </div>
                           );
                         })}
@@ -699,38 +747,24 @@ export function SightingDetailModal({
                     )}
 
                     {/* Add tag */}
-                    {availableTags.length > 0 && (
-                      <>
-                        {addingTag ? (
-                          <div className="space-y-2">
-                            <p className="text-xs text-muted-foreground">Select a tag to add:</p>
-                            <div className="flex flex-wrap gap-1.5">
-                              {availableTags.map(tag => (
-                                <button
-                                  key={tag.id}
-                                  onClick={() => handleAddTag(tag.id)}
-                                  disabled={tagLoading === tag.id}
-                                  className="flex items-center gap-1 bg-surface-sunken hover:bg-accent-forest/10 border border-border-subtle hover:border-accent-forest/30 rounded-full px-2.5 py-1 text-xs transition-colors text-muted-foreground hover:text-accent-forest"
-                                >
-                                  {tagLoading === tag.id ? '...' : tag.name}
-                                </button>
-                              ))}
-                            </div>
-                            <Button variant="ghost" size="sm" className="h-6 text-xs" onClick={() => setAddingTag(false)}>
-                              Cancel
-                            </Button>
-                          </div>
-                        ) : (
-                          <Button 
-                            variant="outline" 
-                            size="sm" 
-                            className="h-7 text-xs border-dashed border-border-subtle w-full"
-                            onClick={() => setAddingTag(true)}
-                          >
-                            <Plus className="h-3 w-3 mr-1" /> Add Tag
-                          </Button>
-                        )}
-                      </>
+                    {canEdit && availableTags.length > 0 && (
+                      <div className="flex gap-2 items-center">
+                        <select 
+                          className="flex-1 h-9 rounded-md border border-border-subtle bg-surface-sunken px-3 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-accent-forest"
+                          onChange={(e) => {
+                            if (e.target.value) {
+                              handleAddTag(e.target.value);
+                              e.target.value = ''; // reset
+                            }
+                          }}
+                          disabled={addingTag}
+                        >
+                          <option value="">Add a tag...</option>
+                          {projectTags.filter(pt => !sightingTags.includes(pt.id)).map(pt => (
+                            <option key={pt.id} value={pt.id}>{pt.name}</option>
+                          ))}
+                        </select>
+                      </div>
                     )}
                   </div>
                 )}
@@ -739,7 +773,8 @@ export function SightingDetailModal({
 
             {/* Footer Actions */}
             <div className="p-4 border-t border-border-subtle space-y-2">
-              {needsReview && (
+              
+              {needsReview && canEdit && (
                 <Button
                   className="w-full bg-warning text-white hover:bg-warning/90 h-9 text-sm"
                   onClick={() => { onClose(); router.push('/review'); }}
@@ -750,20 +785,22 @@ export function SightingDetailModal({
 
               {!showDeleteConfirm ? (
                 <div className="flex gap-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="flex-1 h-8 text-xs border-error/30 text-error hover:bg-error/5"
-                    onClick={() => setShowDeleteConfirm(true)}
-                  >
-                    <Trash2 className="h-3.5 w-3.5 mr-1" /> Delete
-                  </Button>
+                  {canEdit && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="flex-1 h-8 text-xs border-error/30 text-error hover:bg-error/5"
+                      onClick={() => setShowDeleteConfirm(true)}
+                    >
+                      <Trash2 className="h-3.5 w-3.5 mr-1" /> Delete
+                    </Button>
+                  )}
                   <Button variant="outline" size="sm" className="flex-1 h-8 text-xs" onClick={onClose}>
                     Close
                   </Button>
                 </div>
               ) : (
-                <div className="space-y-2">
+                <div className="space-y-2 mt-2">
                   <div className="flex items-center gap-2 p-2 bg-error/5 border border-error/20 rounded-lg">
                     <AlertTriangle className="h-4 w-4 text-error shrink-0" />
                     <p className="text-xs text-muted-foreground">This will delete the image from S3. Are you sure?</p>

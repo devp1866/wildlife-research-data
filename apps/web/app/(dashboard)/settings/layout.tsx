@@ -14,6 +14,12 @@ export default function SettingsLayout({ children }: { children: React.ReactNode
             <User className="h-4 w-4" /> Profile
           </Link>
           <div className="pt-4 pb-1 px-3">
+            <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Project</h3>
+          </div>
+          <Link href="/settings/members" className="flex items-center gap-2 px-3 py-2 rounded-md text-sm hover:bg-surface-sunken text-muted-foreground hover:text-foreground">
+            <User className="h-4 w-4" /> Members & Invites
+          </Link>
+          <div className="pt-4 pb-1 px-3">
             <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Help & Support</h3>
           </div>
           <Link href="/about-us" className="flex items-center gap-2 px-3 py-2 rounded-md text-sm hover:bg-surface-sunken text-muted-foreground hover:text-foreground">

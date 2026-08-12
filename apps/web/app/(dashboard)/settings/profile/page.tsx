@@ -5,7 +5,6 @@ import { supabase } from "@/lib/supabase-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { AlertTriangle, User } from "lucide-react";
 
 export default function ProfileSettingsPage() {
   const [email, setEmail] = useState("");
@@ -34,8 +33,9 @@ export default function ProfileSettingsPage() {
       });
       if (error) throw error;
       setMessage({ type: 'success', text: 'Profile updated successfully.' });
-    } catch (err: any) {
-      setMessage({ type: 'error', text: err.message || 'Failed to update profile.' });
+    } catch (err: unknown) {
+      const e = err as { message?: string };
+      setMessage({ type: 'error', text: e.message || 'Failed to update profile.' });
     } finally {
       setSaving(false);
     }
@@ -49,8 +49,9 @@ export default function ProfileSettingsPage() {
       });
       if (error) throw error;
       setMessage({ type: 'success', text: 'Password reset email sent.' });
-    } catch (err: any) {
-      setMessage({ type: 'error', text: err.message || 'Failed to send reset email.' });
+    } catch (err: unknown) {
+      const e = err as { message?: string };
+      setMessage({ type: 'error', text: e.message || 'Failed to send reset email.' });
     }
   };
 

@@ -12,6 +12,38 @@ export async function getAuthHeaders() {
   };
 }
 
+async function apiRequest(method: string, endpoint: string, body?: unknown) {
+  const headers = await getAuthHeaders();
+  const options: RequestInit = { method, headers };
+  if (body) {
+    options.body = JSON.stringify(body);
+  }
+  const res = await fetch(`${API_URL}${endpoint}`, options);
+  
+  if (!res.ok) {
+    let errorMsg = 'An error occurred';
+    try {
+      const data = await res.json();
+      errorMsg = data.error?.message || JSON.stringify(data);
+      throw { response: { data } };
+    } catch (e: unknown) {
+      if (typeof e === 'object' && e !== null && 'response' in e) throw e;
+      throw new Error(errorMsg);
+    }
+  }
+  
+  if (res.status === 204) return { data: null };
+  const data = await res.json();
+  return { data };
+}
+
+export const api = {
+  get: (endpoint: string) => apiRequest('GET', endpoint),
+  post: (endpoint: string, body?: unknown) => apiRequest('POST', endpoint, body),
+  put: (endpoint: string, body?: unknown) => apiRequest('PUT', endpoint, body),
+  delete: (endpoint: string) => apiRequest('DELETE', endpoint),
+};
+
 export async function fetchProjects() {
   const headers = await getAuthHeaders();
   const res = await fetch(`${API_URL}/projects`, { headers });
@@ -24,25 +56,13 @@ export async function fetchProjects() {
 }
 
 export async function createProject(data: { name: string, description?: string }) {
-  const headers = await getAuthHeaders();
-  const res = await fetch(`${API_URL}/projects`, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(data)
-  });
-  if (!res.ok) {
-    let errMessage = 'Failed to create project';
-    const text = await res.text();
-    try {
-      const err = JSON.parse(text);
-      errMessage = err.error?.message || errMessage;
-    } catch {
-      // Not JSON, might be HTML
-      console.error('Non-JSON error response:', text.substring(0, 500));
-    }
-    throw new Error(errMessage);
-  }
-  return res.json();
+  const res = await apiRequest('POST', '/projects', data);
+  return res.data;
+}
+
+export async function syncUser() {
+  const res = await apiRequest('POST', '/users/sync');
+  return res.data;
 }
 
 export async function fetchProjectAnalytics(projectId: string, cameraId?: string, locationStatus?: string) {
@@ -139,16 +159,19 @@ export async function fetchNeedsReview(projectId: string, sort: string = 'date_d
   return res.json();
 }
 
-export async function verifySighting(projectId: string, sightingId: string, correctedSpecies?: string) {
+export async function verifySighting(projectId: string, sightingId: string, correctedSpecies?: string, version?: number) {
   const headers = await getAuthHeaders();
   const res = await fetch(`${API_URL}/projects/${projectId}/sightings/${sightingId}/verify`, {
     method: 'POST',
     headers,
-    body: JSON.stringify(correctedSpecies ? { corrected_species: correctedSpecies } : {}),
+    body: JSON.stringify({ 
+      ...(correctedSpecies ? { corrected_species: correctedSpecies } : {}),
+      version
+    }),
   });
   if (!res.ok) {
-    const err = await res.json();
-    throw new Error(err.error?.message || 'Failed to verify sighting');
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.message || err.error?.message || 'Failed to verify sighting');
   }
   return res.json();
 }
@@ -178,14 +201,17 @@ export async function createFolder(projectId: string, name: string, parent_id?: 
   return res.json();
 }
 
-export async function updateFolder(projectId: string, folderId: string, name: string) {
+export async function updateFolder(projectId: string, folderId: string, name: string, version?: number) {
   const headers = await getAuthHeaders();
   const res = await fetch(`${API_URL}/projects/${projectId}/folders/${folderId}`, {
     method: 'PUT',
     headers,
-    body: JSON.stringify({ name })
+    body: JSON.stringify({ name, version })
   });
-  if (!res.ok) throw new Error('Failed to update folder');
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.message || 'Failed to update folder');
+  }
   return res.json();
 }
 
@@ -217,14 +243,17 @@ export async function createTag(projectId: string, name: string, type: string) {
   return res.json();
 }
 
-export async function updateTag(projectId: string, tagId: string, name: string) {
+export async function updateTag(projectId: string, tagId: string, name: string, version?: number) {
   const headers = await getAuthHeaders();
   const res = await fetch(`${API_URL}/projects/${projectId}/tags/${tagId}`, {
     method: 'PUT',
     headers,
-    body: JSON.stringify({ name })
+    body: JSON.stringify({ name, version })
   });
-  if (!res.ok) throw new Error('Failed to update tag');
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.message || 'Failed to update tag');
+  }
   return res.json();
 }
 
@@ -246,6 +275,7 @@ export async function updateSighting(
     folder_id?: string | null;
     location?: { lat: number; lng: number } | null;
     camera_id?: string | null;
+    version?: number;
   }
 ) {
   const headers = await getAuthHeaders();
@@ -254,7 +284,10 @@ export async function updateSighting(
     headers,
     body: JSON.stringify(data)
   });
-  if (!res.ok) throw new Error('Failed to update sighting');
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.message || 'Failed to update sighting');
+  }
   return res.json();
 }
 

@@ -70,6 +70,7 @@ function CameraFormDialog({
 
   // Reset form when dialog opens with new initial values
   useEffect(() => {
+    // eslint-disable-next-line
     if (open) setForm(initial);
   }, [open, initial]);
 
@@ -198,6 +199,7 @@ export default function CamerasPage() {
   }, [activeProjectId]);
 
   useEffect(() => {
+    // eslint-disable-next-line
     loadCameras();
   }, [loadCameras]);
 

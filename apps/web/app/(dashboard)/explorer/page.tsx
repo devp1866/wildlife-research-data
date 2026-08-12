@@ -29,12 +29,14 @@ import { ProjectSettingsPanel } from "../../../components/project-settings-panel
 import { useProject } from "../../../contexts/ProjectContext";
 import { useRouter } from "next/navigation";
 import { useVirtualizer } from "@tanstack/react-virtual";
+import { toast } from 'sonner';
 
 interface FolderItem {
   id: string;
   name: string;
   parent_folder_id?: string | null;
   children?: FolderItem[];
+  version?: number;
 }
 
 interface SightingItem {
@@ -42,7 +44,8 @@ interface SightingItem {
   created_at: string;
   timestamp?: string | null;
   status: string;
-  mediaUrl?: string;
+  mediaUrl?: string | null;
+  version?: number;
   s3_object_key?: string;
   metadata?: {
     original_filename?: string;
@@ -70,7 +73,7 @@ import { LazyImage } from "../../../components/lazy-image";
 // Folder tree node
 function FolderNode({ 
   folder, activeFolder, expandedFolders, onSelect, onToggleExpand, onCreateSubfolder,
-  onRename, onDelete, onDragOver, onDrop, isDragOver, folderCounts
+  onRename, onDelete, onDragOver, onDrop, isDragOver, folderCounts, canManageFolders
 }: {
   folder: FolderItem;
   activeFolder: string | null;
@@ -78,12 +81,13 @@ function FolderNode({
   onSelect: (id: string) => void;
   onToggleExpand: (id: string) => void;
   onCreateSubfolder: (parentId: string) => void;
-  onRename: (folder: { id: string; name: string }) => void;
+  onRename: (folder: { id: string; name: string; version?: number }) => void;
   onDelete: (folderId: string, folderName: string) => void;
   onDragOver: (e: React.DragEvent, folderId: string) => void;
   onDrop: (e: React.DragEvent, folderId: string) => void;
   isDragOver: boolean;
   folderCounts: Record<string, { total: number, needs_review: number, verified: number }>;
+  canManageFolders?: boolean;
 }) {
   const isActive = activeFolder === folder.id;
   const isExpanded = expandedFolders.has(folder.id);
@@ -95,8 +99,8 @@ function FolderNode({
         className={`flex items-center w-full rounded-md transition-colors group ${
           isDragOver ? 'bg-accent-forest/10 ring-1 ring-accent-forest/30' : ''
         }`}
-        onDragOver={(e) => onDragOver(e, folder.id)}
-        onDrop={(e) => onDrop(e, folder.id)}
+        onDragOver={(e) => canManageFolders && onDragOver(e, folder.id)}
+        onDrop={(e) => canManageFolders && onDrop(e, folder.id)}
       >
         {/* Expand/collapse toggle */}
         <button
@@ -131,23 +135,25 @@ function FolderNode({
         </button>
 
         {/* Context menu */}
-        <DropdownMenu>
-          <DropdownMenuTrigger className="h-6 w-6 opacity-0 group-hover:opacity-100 transition-opacity shrink-0 inline-flex items-center justify-center rounded hover:bg-accent hover:text-accent-foreground text-muted-foreground mr-1">
-            <MoreHorizontal className="h-3.5 w-3.5" />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-44">
-            <DropdownMenuItem onClick={() => onCreateSubfolder(folder.id)}>
-              <FolderPlus className="h-4 w-4 mr-2" /> New Subfolder
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => onRename(folder)}>
-              <Edit className="h-4 w-4 mr-2" /> Rename
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem className="text-error focus:bg-error/10" onClick={() => onDelete(folder.id, folder.name)}>
-              <Trash className="h-4 w-4 mr-2" /> Delete Folder
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        {canManageFolders && (
+          <DropdownMenu>
+            <DropdownMenuTrigger className="h-6 w-6 opacity-0 group-hover:opacity-100 transition-opacity shrink-0 inline-flex items-center justify-center rounded hover:bg-accent hover:text-accent-foreground text-muted-foreground mr-1">
+              <MoreHorizontal className="h-3.5 w-3.5" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-44">
+              <DropdownMenuItem onClick={(e) => { e.stopPropagation(); onCreateSubfolder(folder.id); }}>
+                <FolderPlus className="h-4 w-4 mr-2" /> New Subfolder
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={(e) => { e.stopPropagation(); onRename(folder); }}>
+                <Edit className="h-4 w-4 mr-2" /> Rename
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem className="text-error focus:bg-error/10" onClick={(e) => { e.stopPropagation(); onDelete(folder.id, folder.name); }}>
+                <Trash className="h-4 w-4 mr-2" /> Delete Folder
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
       </div>
 
       {/* Children */}
@@ -168,6 +174,7 @@ function FolderNode({
               onDrop={onDrop}
               isDragOver={false}
               folderCounts={folderCounts}
+              canManageFolders={canManageFolders}
             />
           ))}
         </div>
@@ -178,7 +185,11 @@ function FolderNode({
 
 export default function ExplorerPage() {
   const router = useRouter();
-  const { activeProjectId: projectId } = useProject();
+  const { activeProjectId: projectId, activeProject } = useProject();
+  
+  const myRole = activeProject?.role || 'viewer';
+  const canManageFolders = myRole !== 'viewer';
+  const canUpload = myRole !== 'viewer';
   
   const [folders, setFolders] = useState<FolderItem[]>([]);
   const [flatFolders, setFlatFolders] = useState<FolderItem[]>([]);
@@ -209,7 +220,7 @@ export default function ExplorerPage() {
   const [isCreateFolderOpen, setIsCreateFolderOpen] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
   const [parentFolderId, setParentFolderId] = useState<string | null>(null);
-  const [folderToEdit, setFolderToEdit] = useState<{id: string, name: string} | null>(null);
+  const [folderToEdit, setFolderToEdit] = useState<{id: string, name: string, version?: number} | null>(null);
   const { selectSighting } = useSightingSelection();
 
   // Delete folder caution dialog
@@ -237,6 +248,7 @@ export default function ExplorerPage() {
 
   const rowCount = Math.ceil(sightings.length / gridCols);
   
+  // eslint-disable-next-line
   const rowVirtualizer = useVirtualizer({
     count: rowCount,
     getScrollElement: () => scrollElementRef.current,
@@ -395,7 +407,7 @@ export default function ExplorerPage() {
     if (!projectId || !newFolderName.trim()) return;
     try {
       if (folderToEdit) {
-        await updateFolder(projectId, folderToEdit.id, newFolderName.trim());
+        await updateFolder(projectId, folderToEdit.id, newFolderName.trim(), folderToEdit.version);
       } else {
         await createFolder(projectId, newFolderName.trim(), parentFolderId);
       }
@@ -406,6 +418,14 @@ export default function ExplorerPage() {
       await refreshFolders();
     } catch (err) {
       console.error(err);
+      const error = err as Error;
+      if (error.message && error.message.includes('CONFLICT_DUPLICATE')) {
+        toast.error('A folder with this name already exists in this location.');
+      } else if (error.message && error.message.includes('CONFLICT_STALE_VERSION')) {
+        toast.error('Conflict: This folder was changed by someone else. Please refresh.');
+      } else {
+        toast.error('Failed to save folder');
+      }
     }
   };
 
@@ -562,20 +582,22 @@ export default function ExplorerPage() {
             <div className="p-2 space-y-0.5">
               <div className="flex items-center justify-between px-2 mb-2">
                 <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Folders</span>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  title="New Root Folder"
-                  onClick={() => {
-                    setFolderToEdit(null);
-                    setParentFolderId(null);
-                    setNewFolderName("");
-                    setIsCreateFolderOpen(true);
-                  }}
-                  className="h-6 w-6 text-muted-foreground hover:text-accent-forest hover:bg-accent-forest/10"
-                >
-                  <FolderPlus className="h-4 w-4" />
-                </Button>
+                {canManageFolders && (
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    title="New Root Folder"
+                    onClick={() => {
+                      setFolderToEdit(null);
+                      setParentFolderId(null);
+                      setNewFolderName("");
+                      setIsCreateFolderOpen(true);
+                    }}
+                    className="h-6 w-6 text-muted-foreground hover:text-accent-forest hover:bg-accent-forest/10"
+                  >
+                    <FolderPlus className="h-4 w-4" />
+                  </Button>
+                )}
               </div>
 
               {/* All Sightings root item */}
@@ -626,6 +648,7 @@ export default function ExplorerPage() {
                     onDrop={(e, folderId) => handleDropToFolder(e, folderId)}
                     isDragOver={dragOverFolder === folder.id}
                     folderCounts={folderCounts}
+                    canManageFolders={canManageFolders}
                   />
                 ))
               )}
@@ -760,7 +783,7 @@ export default function ExplorerPage() {
               </DropdownMenuContent>
             </DropdownMenu>
 
-            {isSelectionMode && selectedSightings.length > 0 && (
+            {isSelectionMode && selectedSightings.length > 0 && canManageFolders && (
               <>
                 {/* Select All */}
                 <Button size="sm" variant="ghost" className="h-8 text-xs" onClick={selectAll}>
@@ -809,18 +832,20 @@ export default function ExplorerPage() {
               </>
             )}
 
-            <Button
-              size="sm"
-              variant={isSelectionMode ? "default" : "outline"}
-              onClick={() => {
-                setIsSelectionMode(!isSelectionMode);
-                if (isSelectionMode) setSelectedSightings([]);
-              }}
-              className={`h-8 text-xs ${isSelectionMode ? "bg-accent-forest text-white hover:bg-accent-forest/90" : "border-border-subtle"}`}
-            >
-              <CheckSquare className="h-3.5 w-3.5 mr-1" />
-              {isSelectionMode ? <><X className="h-3 w-3 mr-1" />Exit</>  : 'Select'}
-            </Button>
+            {canManageFolders && (
+              <Button
+                size="sm"
+                variant={isSelectionMode ? "default" : "outline"}
+                onClick={() => {
+                  setIsSelectionMode(!isSelectionMode);
+                  if (isSelectionMode) setSelectedSightings([]);
+                }}
+                className={`h-8 text-xs ${isSelectionMode ? "bg-accent-forest text-white hover:bg-accent-forest/90" : "border-border-subtle"}`}
+              >
+                <CheckSquare className="h-3.5 w-3.5 mr-1" />
+                {isSelectionMode ? <><X className="h-3 w-3 mr-1" />Exit</>  : 'Select'}
+              </Button>
+            )}
             <DropdownMenu>
               <DropdownMenuTrigger title="Export" disabled={isExporting} className="inline-flex items-center justify-center whitespace-nowrap rounded-md transition-colors focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50 h-8 px-3 text-xs border border-border-subtle bg-surface-sunken hover:bg-surface text-foreground">
                 {isExporting ? 'Exporting...' : 'Export'} <ChevronDown className="ml-1 h-3.5 w-3.5" />
@@ -835,9 +860,11 @@ export default function ExplorerPage() {
               </DropdownMenuContent>
             </DropdownMenu>
 
-            <Button size="sm" variant="outline" onClick={() => setIsUploadModalOpen(true)} className="h-8 text-xs border-border-subtle bg-accent-forest text-white hover:bg-accent-forest/90 border-none">
-              <UploadCloud className="h-3.5 w-3.5 mr-1" /> Upload
-            </Button>
+            {canUpload && (
+              <Button size="sm" variant="outline" onClick={() => setIsUploadModalOpen(true)} className="h-8 text-xs border-border-subtle bg-accent-forest text-white hover:bg-accent-forest/90 border-none">
+                <UploadCloud className="h-3.5 w-3.5 mr-1" /> Upload
+              </Button>
+            )}
           </div>
         </div>
 

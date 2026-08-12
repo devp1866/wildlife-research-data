@@ -44,11 +44,19 @@ async function processJob(job: Job<DetectSpeciesJobData>): Promise<void> {
 
   console.log(`[Worker] Processing job ${job.id} — sighting ${sightingId}`);
 
-  // ── Step 1: Update status to 'processing' ─────────────────────────────────
-  await supabase
+  // ── Step 1: Update status to 'processing' (Atomic) ──────────────────────
+  const { data: updatedSighting, error: updateError } = await supabase
     .from('sightings')
     .update({ status: 'processing' })
-    .eq('id', sightingId);
+    .eq('id', sightingId)
+    .eq('status', 'unprocessed')
+    .select()
+    .single();
+
+  if (updateError || !updatedSighting) {
+    console.log(`[Worker] Sighting ${sightingId} is already processing or not found. Skipping.`);
+    return;
+  }
 
   try {
     // ── Step 2: Fetch image from S3 ───────────────────────────────────────────

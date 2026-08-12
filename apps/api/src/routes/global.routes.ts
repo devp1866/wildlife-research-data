@@ -1,10 +1,14 @@
 import { Router } from 'express';
 import { getSpecies } from '../controllers/species.controller';
 import { createProject } from '../controllers/projects.controller';
+import { syncUser } from '../controllers/users.controller';
 import { authMiddleware, AuthenticatedRequest } from '../middleware/auth.middleware';
 import { supabase } from '../db/supabase';
 
 const router = Router();
+
+// Users
+router.post('/users/sync', authMiddleware, syncUser);
 
 // Projects
 router.post('/projects', authMiddleware, createProject);

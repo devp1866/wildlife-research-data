@@ -1,13 +1,14 @@
 'use client';
 
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { fetchProjects } from '@/lib/api';
+import { fetchProjects, syncUser } from '@/lib/api';
 
 export interface Project {
   id: string;
   name: string;
   description: string | null;
   created_at: string;
+  role?: string;
 }
 
 interface ProjectContextType {
@@ -28,6 +29,12 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const loadProjects = useCallback(async () => {
     try {
+      try {
+        await syncUser();
+      } catch (e) {
+        console.error('Failed to sync user invitations', e);
+      }
+      
       const res = await fetchProjects();
       const projectList = Array.isArray(res) ? res : [];
       setProjects(projectList);

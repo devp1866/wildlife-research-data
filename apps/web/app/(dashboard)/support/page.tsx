@@ -10,7 +10,7 @@ export default function SupportPage() {
         </div>
         <h1 className="text-3xl font-heading font-bold mb-4">How can we help?</h1>
         <p className="text-muted-foreground max-w-md">
-          Need assistance with the Wildlife Research Platform? We're here to help you resolve issues, configure projects, or understand the ML pipeline.
+          Need assistance with the Wildlife Research Platform? We&apos;re here to help you resolve issues, configure projects, or understand the ML pipeline.
         </p>
       </div>
 

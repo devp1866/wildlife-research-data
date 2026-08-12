@@ -29,7 +29,12 @@ export const createTag = async (req: AuthenticatedRequest, res: Response, next: 
       .select()
       .single();
       
-    if (error) throw error;
+    if (error) {
+      if (error.code === '23505') {
+        return res.status(409).json({ error: 'CONFLICT_DUPLICATE', message: 'A tag with this name already exists in this project.' });
+      }
+      throw error;
+    }
     res.status(201).json({ data });
   } catch (error) {
     next(error);
@@ -39,18 +44,42 @@ export const createTag = async (req: AuthenticatedRequest, res: Response, next: 
 export const updateTag = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
     const { projectId, tagId } = req.params;
-    const { name, color } = req.body;
+    const { name, color, version } = req.body;
     
-    const { data, error } = await supabase
+    const updatePayload: Record<string, unknown> = {
+      name,
+      color,
+      updated_at: new Date().toISOString()
+    };
+
+    if (version !== undefined) {
+      updatePayload.version = Number(version) + 1;
+    }
+
+    let query = supabase
       .from('tags')
-      .update({ name, color, updated_at: new Date().toISOString() })
+      .update(updatePayload)
       .eq('id', tagId)
-      .eq('project_id', projectId)
-      .select()
-      .single();
+      .eq('project_id', projectId);
+
+    if (version !== undefined) {
+      query = query.eq('version', version);
+    }
+
+    const { data, error } = await query.select();
       
-    if (error) throw error;
-    res.json({ data });
+    if (error) {
+      if (error.code === '23505') {
+        return res.status(409).json({ error: 'CONFLICT_DUPLICATE', message: 'A tag with this name already exists in this project.' });
+      }
+      throw error;
+    }
+
+    if (version !== undefined && (!data || data.length === 0)) {
+      return res.status(409).json({ error: 'CONFLICT_STALE_VERSION', message: 'This tag was changed by someone else. Please refresh.' });
+    }
+
+    res.json({ data: data?.[0] });
   } catch (error) {
     next(error);
   }

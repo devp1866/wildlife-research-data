@@ -4,8 +4,9 @@ import { getMediaUrl } from "@/lib/api";
 
 interface SightingItem {
   id: string;
-  mediaUrl?: string;
+  mediaUrl?: string | null;
   s3_object_key?: string;
+  version?: number;
 }
 
 export function LazyImage({ projectId, sighting, className = "", imgClassName = "object-cover" }: { projectId: string; sighting: SightingItem, className?: string, imgClassName?: string }) {

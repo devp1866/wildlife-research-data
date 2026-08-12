@@ -6,6 +6,7 @@ import * as sightingsController from '../controllers/sightings.controller';
 import * as camerasController from '../controllers/cameras.controller';
 import * as documentsController from '../controllers/documents.controller';
 import * as mapController from '../controllers/map.controller';
+import * as commentsController from '../controllers/comments.controller';
 import multer from 'multer';
 
 const upload = multer({ 
@@ -20,11 +21,22 @@ router.use(requireProjectRole(['admin', 'project_lead', 'researcher', 'viewer'])
 
 import * as projectsController from '../controllers/projects.controller';
 import * as analyticsController from '../controllers/analytics.controller';
+import * as invitesController from '../controllers/invites.controller';
+import * as membersController from '../controllers/members.controller';
 
 router.put('/', requireProjectRole(['admin', 'project_lead']), projectsController.updateProject);
 router.delete('/', requireProjectRole(['admin']), projectsController.deleteProject);
 router.get('/analytics', analyticsController.getProjectAnalytics);
 
+// Invites
+router.get('/invites', requireProjectRole(['admin', 'project_lead', 'researcher', 'viewer']), invitesController.getInvites);
+router.post('/invites', requireProjectRole(['admin', 'project_lead']), invitesController.createInvite);
+router.post('/invites/:inviteId/revoke', requireProjectRole(['admin', 'project_lead']), invitesController.revokeInvite);
+
+// Members
+router.get('/members', requireProjectRole(['admin', 'project_lead', 'researcher', 'viewer']), membersController.getMembers);
+router.put('/members/:userId', requireProjectRole(['admin', 'project_lead']), membersController.updateMemberRole);
+router.delete('/members/:userId', requireProjectRole(['admin', 'project_lead']), membersController.removeMember);
 // Folders
 router.get('/folders', foldersController.getFolders);
 router.get('/folders/counts', foldersController.getFolderCounts);
@@ -53,6 +65,12 @@ router.post('/sightings/:sightingId/copy', requireProjectRole(['admin', 'project
 router.post('/sightings/:sightingId/rescan', requireProjectRole(['admin', 'project_lead', 'researcher']), sightingsController.rescanSighting);
 router.patch('/sightings/:sightingId', requireProjectRole(['admin', 'project_lead', 'researcher']), sightingsController.updateSighting);
 router.delete('/sightings/:sightingId', requireProjectRole(['admin', 'project_lead', 'researcher']), sightingsController.deleteSighting);
+
+// Comments
+router.get('/sightings/:sightingId/comments', requireProjectRole(['admin', 'project_lead', 'researcher', 'viewer']), commentsController.getComments);
+router.post('/sightings/:sightingId/comments', requireProjectRole(['admin', 'project_lead', 'researcher', 'viewer']), commentsController.createComment);
+router.put('/sightings/:sightingId/comments/:commentId', requireProjectRole(['admin', 'project_lead', 'researcher', 'viewer']), commentsController.updateComment);
+router.delete('/sightings/:sightingId/comments/:commentId', requireProjectRole(['admin', 'project_lead', 'researcher', 'viewer']), commentsController.deleteComment);
 
 // Cameras
 router.get('/cameras', camerasController.getCameras);

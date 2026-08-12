@@ -75,7 +75,12 @@ export const createFolder = async (req: AuthenticatedRequest, res: Response, nex
       .select()
       .single();
       
-    if (error) throw error;
+    if (error) {
+      if (error.code === '23505') {
+        return res.status(409).json({ error: 'CONFLICT_DUPLICATE', message: 'A folder with this name already exists in this location.' });
+      }
+      throw error;
+    }
     res.status(201).json({ data });
   } catch (error) {
     next(error);
@@ -85,18 +90,42 @@ export const createFolder = async (req: AuthenticatedRequest, res: Response, nex
 export const updateFolder = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
     const { projectId, folderId } = req.params;
-    const { name, parent_folder_id } = req.body;
+    const { name, parent_folder_id, version } = req.body;
     
-    const { data, error } = await supabase
+    const updatePayload: Record<string, unknown> = {
+      name,
+      parent_folder_id: parent_folder_id || null,
+      updated_at: new Date().toISOString()
+    };
+
+    if (version !== undefined) {
+      updatePayload.version = Number(version) + 1;
+    }
+
+    let query = supabase
       .from('folders')
-      .update({ name, parent_folder_id: parent_folder_id || null, updated_at: new Date().toISOString() })
+      .update(updatePayload)
       .eq('id', folderId)
-      .eq('project_id', projectId)
-      .select()
-      .single();
+      .eq('project_id', projectId);
+
+    if (version !== undefined) {
+      query = query.eq('version', version);
+    }
+
+    const { data, error } = await query.select();
       
-    if (error) throw error;
-    res.json({ data });
+    if (error) {
+      if (error.code === '23505') {
+        return res.status(409).json({ error: 'CONFLICT_DUPLICATE', message: 'A folder with this name already exists in this location.' });
+      }
+      throw error;
+    }
+
+    if (version !== undefined && (!data || data.length === 0)) {
+      return res.status(409).json({ error: 'CONFLICT_STALE_VERSION', message: 'This folder was changed by someone else. Please refresh.' });
+    }
+
+    res.json({ data: data?.[0] });
   } catch (error) {
     next(error);
   }
@@ -136,28 +165,26 @@ export const deleteFolder = async (req: AuthenticatedRequest, res: Response, nex
     
     if (sightingsError) throw sightingsError;
     
-    // Step 3: Delete S3 objects for each sighting
+    // Step 3: Run the transactional cascade delete in Postgres
+    const { data: rpcData, error: rpcError } = await supabase.rpc('delete_folder_cascade_rpc', {
+      p_folder_id: folderId,
+      p_project_id: projectId
+    });
+
+    if (rpcError) throw rpcError;
+
+    // Step 4: Delete S3 objects for each sighting (fire-and-forget or await allSettled)
+    // Doing this AFTER the DB transaction succeeds ensures we don't accidentally
+    // delete images from S3 if the DB delete fails partway.
     if (sightings && sightings.length > 0) {
       await Promise.allSettled(
         sightings
           .filter(s => s.s3_object_key)
           .map(s => deleteFile(s.s3_object_key))
       );
-      
-      // Step 4: Delete sighting records
-      await supabase
-        .from('sightings')
-        .delete()
-        .in('id', sightings.map(s => s.id));
-    }
-    
-    // Step 5: Delete sub-folders (children first, then parent)
-    const reversedFolderIds = [...allFolderIds].reverse();
-    for (const id of reversedFolderIds) {
-      await supabase.from('folders').delete().eq('id', id);
     }
       
-    res.json({ success: true, deleted_sightings: sightings?.length || 0 });
+    res.json({ success: true, deleted_sightings: rpcData?.deleted_count || 0 });
   } catch (error) {
     next(error);
   }

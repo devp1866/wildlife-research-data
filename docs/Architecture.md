@@ -175,6 +175,15 @@ Multi-user editing introduces real race conditions that don't show up in casual 
 - **Transactions around multi-step writes:** cascade delete and any other multi-table operation runs inside a real database transaction — a failure partway through must not leave orphaned rows.
 - **Atomic status transitions:** the BullMQ worker updates a sighting's status using `UPDATE ... WHERE status = 'unprocessed'` (or equivalent conditional update), not a read-then-write pattern, so two workers can never both pick up and process the same sighting.
 
+### 3.10 Invite Flow & Collaboration Features (Phase 7)
+- **Invite mechanism:** Supabase Auth's native admin invite (`supabase.auth.admin.inviteUserByEmail`, called server-side with the service role key — never from the frontend). This sends the actual invite email through Supabase's configured mail provider — no separate email service dependency.
+- **`invitations` table** (new): `id`, `project_id`, `email`, `role`, `invited_by`, `status` (`pending | accepted | expired | revoked`), `created_at`, `accepted_at`. Created at the moment an invite is sent, independent of whether the invitee has an account yet.
+- **Acceptance flow:** when an invited person completes signup/first login, the backend checks for any `pending` invitations matching their email, creates the corresponding `project_members` row(s) for each, and marks those invitations `accepted`. This is what lets "full invite" work for people who don't have an account yet — the pending row is the bridge between "invite sent" and "account exists."
+- **Revoking a pending invite** (before acceptance) simply flips its status to `revoked` — no `project_members` row was ever created, so there's nothing else to undo.
+- **Activity log:** every write to sightings/folders/tags/documents/cameras that matters for accountability appends a row to `activity_log` (§4) — this is additive and append-only, it must never block or slow down the primary write it's logging.
+- **Presence:** a Supabase Realtime presence channel scoped per-project, showing which project members currently have it open — purely informational, no write-locking or access-control behavior tied to it.
+- **Comments:** `sighting_comments` (§4) are simple, project-member-only, RBAC-scoped the same as any other write to a sighting's related data.
+
 ---
 
 ## 4. Database Schema Summary
@@ -193,6 +202,7 @@ Full schema lives in migration files (`apps/api/src/db/migrations/`), not duplic
 - `cameras` — physical camera trap devices, location, install date, `is_demo` (boolean, default false — flags placeholder/demo cameras registered for showcasing the app without live field hardware; purely a labeling field, does not change location resolution logic in §3.6. A sighting's demo status is derived from its linked camera's `is_demo` — not duplicated onto `sightings`, single source of truth)
 - `documents` — general file storage (PDF/Excel/Word), deliberately separate from `sightings`: project_id, folder_id, `s3_object_key`, filename, file_type, file_size, uploaded_by, uploaded_at. No ML-pipeline fields (status/confidence/etc.) — those are meaningless for a document and were kept off this table on purpose rather than adding a pile of nullable columns to one shared table
 - `document_tags` — join table, many-to-many, mirrors `sighting_tags`
+- `invitations` — project_id, email, role, invited_by, status (`pending | accepted | expired | revoked`), created_at, accepted_at — the bridge between "invite sent" and "account exists," per §3.10
 - `activity_log` — append-only: project_id, user_id, action, target_type, target_id, timestamp. Powers the Phase 7 activity feed; never updated after insert, only ever inserted into
 - `sighting_comments` — project collaboration: sighting_id, user_id, body, created_at
 - `sightings`, `folders`, `tags` each carry a `version` (or reuse `updated_at`) column for the optimistic concurrency check described in §3.9 — added via migration in Phase 7, not a new table

@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { fetchTags, createTag, updateTag, deleteTag } from "../../../lib/api";
 import { useProject } from "../../../contexts/ProjectContext";
+import { toast } from 'sonner';
 
 export default function TagsPage() {
   const { activeProjectId: projectId } = useProject();
@@ -27,7 +28,7 @@ export default function TagsPage() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [newTagName, setNewTagName] = useState("");
   const [newTagType, setNewTagType] = useState("manual");
-  const [tagToEdit, setTagToEdit] = useState<{id: string, name: string} | null>(null);
+  const [tagToEdit, setTagToEdit] = useState<{id: string, name: string, version: number} | null>(null);
 
   const loadTags = () => {
     if (!projectId) return;
@@ -53,7 +54,7 @@ export default function TagsPage() {
     if (!projectId || !newTagName) return;
     try {
       if (tagToEdit) {
-        await updateTag(projectId, tagToEdit.id, newTagName);
+        await updateTag(projectId, tagToEdit.id, newTagName, tagToEdit.version);
       } else {
         await createTag(projectId, newTagName, newTagType);
       }
@@ -61,8 +62,16 @@ export default function TagsPage() {
       setNewTagName("");
       setTagToEdit(null);
       loadTags();
-    } catch (err) {
+    } catch (err: unknown) {
       console.error(err);
+      const error = err as Error;
+      if (error.message && error.message.includes('CONFLICT_DUPLICATE')) {
+        toast.error('A tag with this name already exists in this project.');
+      } else if (error.message && error.message.includes('CONFLICT_STALE_VERSION')) {
+        toast.error('Conflict: This tag was changed by someone else. Please refresh.');
+      } else {
+        toast.error('Failed to save tag');
+      }
     }
   };
 

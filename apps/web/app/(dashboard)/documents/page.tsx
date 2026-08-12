@@ -17,16 +17,18 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { 
   fetchFolders, createFolder, updateFolder, deleteFolder,
-  fetchDocuments, uploadDocument, updateDocument, deleteDocument, getDocumentDownloadUrl,
-  fetchTags
+  fetchDocuments, uploadDocument, updateDocument, deleteDocument, getDocumentDownloadUrl
 } from "../../../lib/api";
 import { useProject } from "../../../contexts/ProjectContext";
+
+import { toast } from 'sonner';
 
 interface FolderItem {
   id: string;
   name: string;
   parent_folder_id?: string | null;
   children?: FolderItem[];
+  version?: number;
 }
 
 interface DocumentItem {
@@ -36,11 +38,6 @@ interface DocumentItem {
   file_size: number;
   uploaded_at: string;
   tags: string[];
-}
-
-interface TagItem {
-  id: string;
-  name: string;
 }
 
 // Folder tree node
@@ -54,7 +51,7 @@ function FolderNode({
   onSelect: (id: string) => void;
   onToggleExpand: (id: string) => void;
   onCreateSubfolder: (parentId: string) => void;
-  onRename: (folder: { id: string; name: string }) => void;
+  onRename: (folder: { id: string; name: string; version?: number }) => void;
   onDelete: (folderId: string, folderName: string) => void;
   onDragOver: (e: React.DragEvent, folderId: string) => void;
   onDrop: (e: React.DragEvent, folderId: string) => void;
@@ -158,7 +155,7 @@ export default function DocumentsPage() {
   const [uploadError, setUploadError] = useState('');
 
   // Dialogs
-  const [folderDialog, setFolderDialog] = useState<{ isOpen: boolean; parentId?: string; editId?: string; initialName?: string }>({ isOpen: false });
+  const [folderDialog, setFolderDialog] = useState<{ isOpen: boolean; parentId?: string | null; editId?: string; version?: number }>({ isOpen: false });
   const [newFolderName, setNewFolderName] = useState('');
   
   const [deleteFolderDialog, setDeleteFolderDialog] = useState<{ isOpen: boolean; id?: string; name?: string }>({ isOpen: false });
@@ -267,15 +264,23 @@ export default function DocumentsPage() {
     if (!activeProjectId || !newFolderName.trim()) return;
     try {
       if (folderDialog.editId) {
-        await updateFolder(activeProjectId, folderDialog.editId, newFolderName);
+        await updateFolder(activeProjectId, folderDialog.editId, newFolderName, folderDialog.version);
       } else {
         await createFolder(activeProjectId, newFolderName, folderDialog.parentId);
       }
       setFolderDialog({ isOpen: false });
       setNewFolderName('');
       await loadFolders();
-    } catch (error) {
-      console.error(error);
+    } catch (err) {
+      console.error(err);
+      const error = err as Error;
+      if (error.message && error.message.includes('CONFLICT_DUPLICATE')) {
+        toast.error('A folder with this name already exists in this location.');
+      } else if (error.message && error.message.includes('CONFLICT_STALE_VERSION')) {
+        toast.error('Conflict: This folder was changed by someone else. Please refresh.');
+      } else {
+        toast.error('Failed to save folder');
+      }
     }
   };
 
@@ -351,7 +356,7 @@ export default function DocumentsPage() {
                 onSelect={setActiveFolder}
                 onToggleExpand={toggleFolderExpand}
                 onCreateSubfolder={(parentId) => setFolderDialog({ isOpen: true, parentId })}
-                onRename={(f) => { setFolderDialog({ isOpen: true, editId: f.id, initialName: f.name }); setNewFolderName(f.name); }}
+                onRename={(f) => { setFolderDialog({ isOpen: true, editId: f.id, version: f.version }); setNewFolderName(f.name); }}
                 onDelete={(id, name) => setDeleteFolderDialog({ isOpen: true, id, name })}
                 onDragOver={(e) => e.preventDefault()}
                 onDrop={() => {}}

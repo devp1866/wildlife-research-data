@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import ProjectSwitcher from "@/components/project-switcher";
 import { LogoutButton } from "@/components/logout-button";
 import { useState } from "react";
+import { PresenceIndicator } from "@/components/presence-indicator";
 
 const navItems = [
   { name: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
@@ -50,10 +51,16 @@ export function Sidebar() {
         </Button>
       </div>
 
-      <div className={`px-2 mb-6 ${collapsed ? "w-full flex justify-center" : "w-full"}`}>
+      <div className={`px-2 mb-2 ${collapsed ? "w-full flex justify-center" : "w-full"}`}>
         <ProjectSwitcher collapsed={collapsed} />
       </div>
       
+      {!collapsed && (
+        <div className="px-4 mb-4 h-6">
+          <PresenceIndicator />
+        </div>
+      )}
+
       <nav className={`flex-1 flex flex-col gap-1 px-2 ${collapsed ? "items-center" : ""}`}>
         {navItems.map((item) => {
           const isActive = pathname.startsWith(item.href);

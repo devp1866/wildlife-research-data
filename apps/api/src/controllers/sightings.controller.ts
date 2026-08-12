@@ -367,7 +367,7 @@ export const removeTag = async (req: AuthenticatedRequest, res: Response, next: 
 export const verifySighting = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
     const { sightingId } = req.params;
-    const { corrected_species } = req.body; // optional ΓÇö if user corrects the AI guess
+    const { corrected_species, version } = req.body; // optional — if user corrects the AI guess
 
     const updatePayload: Record<string, unknown> = {
       status: 'verified',
@@ -429,16 +429,28 @@ export const verifySighting = async (req: AuthenticatedRequest, res: Response, n
       }
     }
 
-    const { data, error } = await supabase
+    if (version !== undefined) {
+      updatePayload.version = Number(version) + 1;
+    }
+
+    let query = supabase
       .from('sightings')
       .update(updatePayload)
-      .eq('id', sightingId)
-      .select()
-      .single();
+      .eq('id', sightingId);
+
+    if (version !== undefined) {
+      query = query.eq('version', version);
+    }
+
+    const { data, error } = await query.select();
 
     if (error) throw error;
 
-    res.json({ data });
+    if (version !== undefined && (!data || data.length === 0)) {
+      return res.status(409).json({ error: 'CONFLICT_STALE_VERSION', message: 'This sighting was changed by someone else. Please refresh.' });
+    }
+
+    res.json({ data: data?.[0] });
   } catch (error) {
     next(error);
   }
@@ -496,7 +508,7 @@ export const getNeedsReviewSightings = async (req: AuthenticatedRequest, res: Re
 export const updateSighting = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
     const { projectId, sightingId } = req.params;
-    const { notes, folder_id, location, camera_id } = req.body;
+    const { notes, folder_id, location, camera_id, version } = req.body;
 
     const updatePayload: Record<string, unknown> = {
       notes,
@@ -644,15 +656,28 @@ export const updateSighting = async (req: AuthenticatedRequest, res: Response, n
     // Remove undefined fields
     Object.keys(updatePayload).forEach(k => updatePayload[k] === undefined && delete updatePayload[k]);
 
-    const { data, error } = await supabase
+    if (version !== undefined) {
+      updatePayload.version = Number(version) + 1;
+    }
+
+    let query = supabase
       .from('sightings')
       .update(updatePayload)
-      .eq('id', sightingId)
-      .select()
-      .single();
+      .eq('id', sightingId);
+
+    if (version !== undefined) {
+      query = query.eq('version', version);
+    }
+
+    const { data, error } = await query.select();
 
     if (error) throw error;
-    res.json({ data });
+    
+    if (version !== undefined && (!data || data.length === 0)) {
+      return res.status(409).json({ error: 'CONFLICT_STALE_VERSION', message: 'This sighting was changed by someone else. Please refresh.' });
+    }
+
+    res.json({ data: data?.[0] });
   } catch (error) {
     next(error);
   }

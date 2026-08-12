@@ -11,6 +11,9 @@ import { updateProject, deleteProject } from "@/lib/api";
 
 export function ProjectSettingsPanel() {
   const { activeProject, refreshProjects, setActiveProjectId, projects } = useProject();
+  const myRole = activeProject?.role || 'viewer';
+  const canEditSettings = ['admin', 'project_lead'].includes(myRole);
+  const canDeleteProject = myRole === 'admin';
   
   const [name, setName] = useState("");
   const [emptyFramePolicy, setEmptyFramePolicy] = useState("keep");
@@ -23,6 +26,7 @@ export function ProjectSettingsPanel() {
 
   useEffect(() => {
     if (activeProject) {
+      // eslint-disable-next-line
       setName(activeProject.name);
       setEmptyFramePolicy(((activeProject as unknown) as Record<string, unknown>).empty_frame_policy as string || 'keep');
     }
@@ -74,21 +78,25 @@ export function ProjectSettingsPanel() {
 
       <form onSubmit={handleSave} className="space-y-4">
         <div className="space-y-2">
-          <Label className="text-xs">Project Name</Label>
+          <Label htmlFor="project-name">Project Name</Label>
           <Input 
+            id="project-name" 
             value={name} 
-            onChange={(e) => setName(e.target.value)} 
+            onChange={e => setName(e.target.value)} 
             placeholder="e.g. Serengeti Camera Traps"
-            className="h-8 text-sm"
+            className="bg-surface-sunken border-border-subtle"
+            disabled={!canEditSettings}
           />
         </div>
-        
+
         <div className="space-y-2">
-          <Label className="text-xs">Empty Frame Policy</Label>
+          <Label htmlFor="empty-frame">Empty Frame Policy</Label>
           <select 
+            id="empty-frame"
             value={emptyFramePolicy}
-            onChange={(e) => setEmptyFramePolicy(e.target.value)}
-            className="w-full h-8 px-2 text-sm border border-border-subtle rounded-md bg-surface text-foreground focus:outline-none focus:ring-1 focus:ring-accent-forest"
+            onChange={e => setEmptyFramePolicy(e.target.value)}
+            className="flex h-10 w-full rounded-md border border-border-subtle bg-surface-sunken px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+            disabled={!canEditSettings}
           >
             <option value="keep">Keep empty frames</option>
             <option value="discard">Discard empty frames</option>
@@ -98,52 +106,54 @@ export function ProjectSettingsPanel() {
           </p>
         </div>
 
-        <Button type="submit" disabled={saving || !name.trim()} size="sm" className="w-full text-xs">
-          {saving ? 'Saving...' : 'Save Settings'}
-        </Button>
+        {canEditSettings && (
+          <Button type="submit" disabled={saving || !name.trim()} size="sm" className="w-full text-xs">
+            {saving ? 'Saving...' : 'Save Settings'}
+          </Button>
+        )}
       </form>
 
-      <div className="border-t border-border-subtle pt-4 mt-auto">
-        <Button 
-          variant="ghost" 
-          onClick={() => setShowDeleteDialog(true)}
-          className="w-full text-xs text-error hover:text-error hover:bg-error/10 h-8 justify-start"
-        >
-          <Trash className="h-3.5 w-3.5 mr-2" /> Delete Project
-        </Button>
-      </div>
-
-      <Dialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle className="text-error flex items-center gap-2">
-              <AlertTriangle className="h-5 w-5" /> Delete Project
-            </DialogTitle>
-          </DialogHeader>
-          <DialogDescription>
-            This action cannot be undone. This will permanently delete the project <strong className="text-foreground">{activeProject.name}</strong>, 
-            along with all sightings, tags, folders, and associated data.
-          </DialogDescription>
-          <div className="space-y-2 py-4">
-            <Label>Type <span className="font-mono font-bold">{activeProject.name}</span> to confirm</Label>
-            <Input 
-              value={deleteConfirm} 
-              onChange={e => setDeleteConfirm(e.target.value)} 
-              placeholder={activeProject.name}
-            />
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setShowDeleteDialog(false)}>Cancel</Button>
+      {canDeleteProject && (
+        <>
+          <div className="border-t border-border-subtle pt-4 mt-auto">
             <Button 
-              variant="destructive" 
-              onClick={handleDelete}
-              disabled={deleteConfirm !== activeProject.name || deleting}
+              variant="ghost" 
+              onClick={() => setShowDeleteDialog(true)}
+              className="w-full text-xs text-error hover:text-error hover:bg-error/10 h-8 justify-start"
             >
-              {deleting ? 'Deleting...' : 'Delete Permanently'}
+              <Trash className="h-3.5 w-3.5 mr-2" /> Delete Project
             </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+          </div>
+
+          <Dialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle className="text-error flex items-center gap-2">
+                  <AlertTriangle className="h-5 w-5" /> Delete Project
+                </DialogTitle>
+              </DialogHeader>
+              <DialogDescription>
+                This action cannot be undone. This will permanently delete the project <strong className="text-foreground">{activeProject.name}</strong>, 
+                along with all sightings, tags, folders, and associated data.
+              </DialogDescription>
+              <div className="space-y-2 py-4">
+                <Label>Type <span className="font-mono font-bold">{activeProject.name}</span> to confirm</Label>
+                <Input 
+                  value={deleteConfirm} 
+                  onChange={e => setDeleteConfirm(e.target.value)} 
+                  placeholder={activeProject.name}
+                />
+              </div>
+              <DialogFooter>
+                <Button variant="outline" onClick={() => setShowDeleteDialog(false)}>Cancel</Button>
+                <Button variant="destructive" onClick={handleDelete} disabled={deleting || deleteConfirm !== activeProject.name}>
+                  {deleting ? 'Deleting...' : 'Permanently Delete'}
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+        </>
+      )}
     </div>
   );
 }
