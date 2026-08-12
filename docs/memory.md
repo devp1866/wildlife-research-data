@@ -33,9 +33,9 @@ Camera Management UI is now complete. Phase 5 (Map & GIS) and Phase 6 partial (C
   - **Fix:** Implemented `SightingSelectionContext` in `apps/web/contexts/SightingSelectionContext.tsx` to centralize all detail-view requests (from clusters, map markers, and Explorer). It atomically tracks fetches, discards responses that resolve after the user has moved on, and synchronously resets the image to a loading state to prevent the stale image bug. Added in-modal next/prev navigation for cluster browsing.
 
 ## Current Phase & Status
-**Phase 7 (Multi-User Collaboration & Concurrency Safety)**
+**Phase 8 (Offline Desktop App)**
 - **Status:** Pending start.
-- **Pending user action:** Verify the centralized Sighting Selection fix, then move to Phase 7.
+- **Completed:** Phase 7 (User Roles) & Phase 7.5 (Fine-Grained Permissions).
 
 ## Key Decisions Log
 - **Phase 0–4:** see previous entries.

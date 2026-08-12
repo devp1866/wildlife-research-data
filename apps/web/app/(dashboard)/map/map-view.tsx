@@ -329,7 +329,7 @@ function ClusterListPanel({
 
 // --- Main MapView component ---
 export default function MapView() {
-  const { activeProjectId } = useProject();
+  const { activeProjectId, hasPermission } = useProject();
 
   const [bbox, setBbox] = useState<string>("");
   const [zoom, setZoom] = useState(10);
@@ -593,15 +593,17 @@ export default function MapView() {
           Refresh
         </Button>
 
-        <Button
-          variant="outline"
-          size="sm"
-          className="h-8 text-xs"
-          onClick={handleGeoJSONExport}
-        >
-          <Download className="h-3.5 w-3.5 mr-1.5" />
-          Export GeoJSON
-        </Button>
+        {hasPermission('sightings.download') && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-8 text-xs"
+            onClick={handleGeoJSONExport}
+          >
+            <Download className="h-3.5 w-3.5 mr-1.5" />
+            Export GeoJSON
+          </Button>
+        )}
 
         <Button
           variant={isPickingLocation ? "default" : "outline"}

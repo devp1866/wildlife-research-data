@@ -185,11 +185,10 @@ function FolderNode({
 
 export default function ExplorerPage() {
   const router = useRouter();
-  const { activeProjectId: projectId, activeProject } = useProject();
+  const { activeProjectId: projectId, hasPermission } = useProject();
   
-  const myRole = activeProject?.role || 'viewer';
-  const canManageFolders = myRole !== 'viewer';
-  const canUpload = myRole !== 'viewer';
+  const canManageFolders = hasPermission('folders.manage');
+  const canUpload = hasPermission('sightings.upload');
   
   const [folders, setFolders] = useState<FolderItem[]>([]);
   const [flatFolders, setFlatFolders] = useState<FolderItem[]>([]);

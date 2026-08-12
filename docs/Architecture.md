@@ -184,9 +184,37 @@ Multi-user editing introduces real race conditions that don't show up in casual 
 - **Presence:** a Supabase Realtime presence channel scoped per-project, showing which project members currently have it open — purely informational, no write-locking or access-control behavior tied to it.
 - **Comments:** `sighting_comments` (§4) are simple, project-member-only, RBAC-scoped the same as any other write to a sighting's related data.
 
----
+### 3.11 Fine-Grained Permission System (Phase 7.5)
+Extends, does not replace, the existing 4-role system (`viewer`, `researcher`, `project_lead`, `admin`) from Phase 7. Each role has a **default permission set**; an `admin` can grant or revoke individual permissions per member, per project — matching the GitHub custom-role / Supabase team-permission pattern.
 
-## 4. Database Schema Summary
+**Permission catalog** (the fixed list of overridable capabilities):
+`sightings.upload`, `sightings.download`, `sightings.delete`, `sightings.verify`, `map.edit_location`, `folders.manage`, `tags.manage`, `cameras.manage`, `documents.upload`, `documents.download`, `documents.delete`, `project.edit_settings`, `project.delete`, `members.invite`, `members.remove`, `members.change_role`. Plain viewing (sightings/map/analytics) is baseline membership access, not part of this overridable set.
+
+**One meta-permission is never overridable, on purpose:** `permissions.manage_overrides` (who can grant/revoke overrides at all) is hardcoded to `admin` only — if this were itself delegatable, a non-admin could be granted the ability to grant themselves admin-equivalent power, an escalation loop. This is a deliberate, permanent exception, not an oversight to "fix" later.
+
+**Default role → permission matrix** (implement this baseline; if it changes, the change and reasoning belong in `memory.md`, not silent drift):
+- `viewer`: none of the catalog above (view-only, via baseline membership)
+- `researcher`: `sightings.upload`, `sightings.download`, `documents.upload`, `documents.download`
+- `project_lead`: everything `researcher` has, plus `sightings.delete`, `sightings.verify`, `map.edit_location`, `folders.manage`, `tags.manage`, `cameras.manage`, `documents.delete`, `members.invite`
+- `admin`: everything, including `project.delete`, `members.remove`, `members.change_role`, `permissions.manage_overrides`
+
+**Resolution rule (single source of truth, used everywhere — no duplicated logic per route):**
+```
+resolvePermission(userId, projectId, key):
+  role = project_members role for (userId, projectId)
+  if role is null → deny (not a member)
+  override = permission_overrides row for (projectId, userId, key), if any
+  if override exists → return override.effect == 'grant'
+  return key in ROLE_DEFAULTS[role]
+```
+Deny-by-default: an unrecognized or future permission key not yet added to any role's defaults resolves to denied, never allowed.
+
+**Guardrails (test these explicitly, not just the happy path):**
+- Only `admin` may call override-management endpoints — enforced via the permission system checking `permissions.manage_overrides` on those endpoints themselves.
+- A project may never end up with zero members holding `members.change_role`/`permissions.manage_overrides` — block an action that would remove the last such member, the same category of footgun as GitHub blocking removal of a repo's last owner.
+- Every override grant/revoke is written to `activity_log` (Phase 7) — who changed what, for whom, when.
+
+---
 
 Full schema lives in migration files (`apps/api/src/db/migrations/`), not duplicated here to avoid drift. Summary of core tables:
 
@@ -203,6 +231,7 @@ Full schema lives in migration files (`apps/api/src/db/migrations/`), not duplic
 - `documents` — general file storage (PDF/Excel/Word), deliberately separate from `sightings`: project_id, folder_id, `s3_object_key`, filename, file_type, file_size, uploaded_by, uploaded_at. No ML-pipeline fields (status/confidence/etc.) — those are meaningless for a document and were kept off this table on purpose rather than adding a pile of nullable columns to one shared table
 - `document_tags` — join table, many-to-many, mirrors `sighting_tags`
 - `invitations` — project_id, email, role, invited_by, status (`pending | accepted | expired | revoked`), created_at, accepted_at — the bridge between "invite sent" and "account exists," per §3.10
+- `permission_overrides` — project_id, user_id, permission_key, effect (`grant | revoke`), granted_by, created_at. Unique constraint on (project_id, user_id, permission_key). Per §3.11 — resolved on top of the member's role default, never a replacement for it
 - `activity_log` — append-only: project_id, user_id, action, target_type, target_id, timestamp. Powers the Phase 7 activity feed; never updated after insert, only ever inserted into
 - `sighting_comments` — project collaboration: sighting_id, user_id, body, created_at
 - `sightings`, `folders`, `tags` each carry a `version` (or reuse `updated_at`) column for the optimistic concurrency check described in §3.9 — added via migration in Phase 7, not a new table

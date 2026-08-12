@@ -6,7 +6,7 @@ import { testS3Connection } from './services/storage.service';
 import { testQueueConnection } from './services/queue.service';
 import { errorMiddleware } from './middleware/error.middleware';
 import { authMiddleware } from './middleware/auth.middleware';
-import { requireProjectRole } from './middleware/rbac.middleware';
+import { requireMembership } from './middleware/rbac.middleware';
 import projectRoutes from './routes/project.routes';
 import globalRoutes from './routes/global.routes';
 import { startDetectWorker } from './jobs/detect-species.worker';
@@ -57,12 +57,9 @@ app.use('/api', authMiddleware);
 // Test Route for RBAC (Phase 1 Manual Test)
 // Requires the user to have at least 'viewer' role on the project
 app.get('/api/projects/:projectId/data', 
-  requireProjectRole(['admin', 'project_lead', 'researcher', 'viewer']),
+  requireMembership(),
   (req, res) => {
-    res.json({
-      message: 'Access granted to project data',
-      projectId: req.params.projectId
-    });
+    res.json({ message: `Access granted to project data for project ${req.params.projectId}` });
   }
 );
 

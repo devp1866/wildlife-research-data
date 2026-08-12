@@ -59,7 +59,7 @@ export function SightingComments({ projectId, sightingId }: { projectId: string,
       await api.post(`/projects/${projectId}/sightings/${sightingId}/comments`, { body: newComment });
       setNewComment('');
       fetchComments();
-    } catch (_err) {
+    } catch {
       toast.error('Failed to post comment');
     }
   };

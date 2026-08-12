@@ -257,6 +257,24 @@
 
 ---
 
+## Phase 7.5 — Fine-Grained Permission System
+**Goal:** Extend the 4-role system with per-member permission overrides, matching the GitHub custom-role / Supabase team-permission pattern. Full spec in `Architecture.md` §3.11 — read it before starting, the permission catalog and default matrix are defined there, don't invent a different one.
+
+- [ ] Migration: `permission_overrides` table per `Architecture.md` §4
+- [ ] Centralized `resolvePermission(userId, projectId, key)` function — the ONLY place permission logic is evaluated
+- [ ] Existing RBAC middleware migrated to a `requirePermission(key)` pattern using the resolver — audit every existing route that currently hardcodes a role check (e.g. "must be project_lead or admin") and migrate it to a specific permission key, so overrides actually take effect everywhere, not just on new endpoints
+- [ ] `permissions.manage_overrides` hardcoded to admin-only, never itself overridable (per §3.11 — this is deliberate, not a gap)
+- [ ] API: fetch resolved permissions for a member, catalog of overridable keys, grant/revoke/remove an override — all admin-only
+- [ ] Frontend: admin-only permissions panel per project member (role's defaults shown, each catalog key togglable to Default/Granted/Revoked)
+- [ ] Frontend: existing upload/download/delete/invite/map-edit UI actions conditionally rendered based on resolved permissions, not just role name
+- [ ] Guardrail: action blocked if it would leave the project with zero members holding `members.change_role`/`permissions.manage_overrides`
+- [ ] Every override change logged to `activity_log`
+- [ ] Manual test: as a non-admin, confirm override-management endpoints are unreachable even with a crafted request, not just hidden in the UI
+- [ ] Manual test: grant a researcher `sightings.delete` via override, confirm they can now delete; revoke a project_lead's `folders.manage`, confirm they're now blocked despite their role
+- [ ] `memory.md` updated
+
+---
+
 ## Phase 8 — Production Hardening, Compliance & Full App Audit
 **Goal:** Runs LAST, after collaboration exists, so it audits everything — not just what existed before Phase 6/7.
 

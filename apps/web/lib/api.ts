@@ -1,6 +1,6 @@
 import { supabase } from './supabase-client';
 
-const API_URL = 'http://localhost:3001/api';
+const getApiUrl = () => typeof window !== 'undefined' ? '/api' : (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api');
 
 export async function getAuthHeaders() {
   const { data: { session } } = await supabase.auth.getSession();
@@ -18,7 +18,7 @@ async function apiRequest(method: string, endpoint: string, body?: unknown) {
   if (body) {
     options.body = JSON.stringify(body);
   }
-  const res = await fetch(`${API_URL}${endpoint}`, options);
+  const res = await fetch(`${getApiUrl()}${endpoint}`, options);
   
   if (!res.ok) {
     let errorMsg = 'An error occurred';
@@ -44,9 +44,29 @@ export const api = {
   delete: (endpoint: string) => apiRequest('DELETE', endpoint),
 };
 
+export async function fetchMemberPermissions(projectId: string, userId: string = 'me') {
+  const { data } = await api.get(`/projects/${projectId}/permissions/${userId}`);
+  return data as { role: string, resolved: Record<string, boolean>, overrides: { permission_key: string, effect: string }[] };
+}
+
+export async function fetchPermissionCatalog(projectId: string) {
+  const { data } = await api.get(`/projects/${projectId}/permissions/catalog/all`);
+  return data as { catalog: string[], defaults: Record<string, string[]> };
+}
+
+export async function setPermissionOverride(projectId: string, userId: string, permissionKey: string, effect: 'grant' | 'revoke') {
+  const { data } = await api.put(`/projects/${projectId}/permissions/${userId}/${permissionKey}`, { effect });
+  return data;
+}
+
+export async function clearPermissionOverride(projectId: string, userId: string, permissionKey: string) {
+  const { data } = await api.delete(`/projects/${projectId}/permissions/${userId}/${permissionKey}`);
+  return data;
+}
+
 export async function fetchProjects() {
   const headers = await getAuthHeaders();
-  const res = await fetch(`${API_URL}/projects`, { headers });
+  const res = await fetch(`${getApiUrl()}/projects`, { headers });
   if (!res.ok) {
     const text = await res.text();
     console.error('Projects Error:', text);
@@ -71,7 +91,7 @@ export async function fetchProjectAnalytics(projectId: string, cameraId?: string
   if (cameraId && cameraId !== 'undefined') params.append('camera_id', cameraId);
   if (locationStatus && locationStatus !== 'undefined') params.append('location_status', locationStatus);
   const qs = params.toString() ? `?${params.toString()}` : '';
-  const res = await fetch(`${API_URL}/projects/${projectId}/analytics${qs}`, { 
+  const res = await fetch(`${getApiUrl()}/projects/${projectId}/analytics${qs}`, { 
     headers,
     cache: 'no-store'
   });
@@ -84,7 +104,7 @@ export async function fetchProjectAnalytics(projectId: string, cameraId?: string
 
 export async function updateProject(projectId: string, data: { name: string, empty_frame_policy?: string }) {
   const headers = await getAuthHeaders();
-  const res = await fetch(`${API_URL}/projects/${projectId}`, {
+  const res = await fetch(`${getApiUrl()}/projects/${projectId}`, {
     method: 'PUT',
     headers,
     body: JSON.stringify(data)
@@ -98,7 +118,7 @@ export async function updateProject(projectId: string, data: { name: string, emp
 
 export async function deleteProject(projectId: string) {
   const headers = await getAuthHeaders();
-  const res = await fetch(`${API_URL}/projects/${projectId}`, {
+  const res = await fetch(`${getApiUrl()}/projects/${projectId}`, {
     method: 'DELETE',
     headers
   });
@@ -128,7 +148,7 @@ export async function fetchSightings(
   if (locationStatus && locationStatus !== 'all') params.append('location_status', locationStatus);
   
   const qs = params.toString();
-  const url = `${API_URL}/projects/${projectId}/sightings${qs ? `?${qs}` : ''}`;
+  const url = `${getApiUrl()}/projects/${projectId}/sightings${qs ? `?${qs}` : ''}`;
   
   const res = await fetch(url, { headers });
   if (!res.ok) throw new Error('Failed to fetch sightings');
@@ -137,7 +157,7 @@ export async function fetchSightings(
 
 export async function createManualSighting(projectId: string, data: Record<string, unknown>) {
   const headers = await getAuthHeaders();
-  const res = await fetch(`${API_URL}/projects/${projectId}/sightings`, {
+  const res = await fetch(`${getApiUrl()}/projects/${projectId}/sightings`, {
     method: 'POST',
     headers,
     body: JSON.stringify(data)
@@ -151,17 +171,16 @@ export async function createManualSighting(projectId: string, data: Record<strin
 
 export async function fetchNeedsReview(projectId: string, sort: string = 'date_desc') {
   const headers = await getAuthHeaders();
-  const url = new URL(`${API_URL}/projects/${projectId}/sightings/needs-review`);
-  url.searchParams.append('sort', sort);
+  const qs = new URLSearchParams({ sort }).toString();
   
-  const res = await fetch(url.toString(), { headers });
+  const res = await fetch(`${getApiUrl()}/projects/${projectId}/sightings/needs-review?${qs}`, { headers });
   if (!res.ok) throw new Error('Failed to fetch needs-review sightings');
   return res.json();
 }
 
 export async function verifySighting(projectId: string, sightingId: string, correctedSpecies?: string, version?: number) {
   const headers = await getAuthHeaders();
-  const res = await fetch(`${API_URL}/projects/${projectId}/sightings/${sightingId}/verify`, {
+  const res = await fetch(`${getApiUrl()}/projects/${projectId}/sightings/${sightingId}/verify`, {
     method: 'POST',
     headers,
     body: JSON.stringify({ 
@@ -178,21 +197,21 @@ export async function verifySighting(projectId: string, sightingId: string, corr
 
 export async function fetchFolders(projectId: string) {
   const headers = await getAuthHeaders();
-  const res = await fetch(`${API_URL}/projects/${projectId}/folders`, { headers });
+  const res = await fetch(`${getApiUrl()}/projects/${projectId}/folders`, { headers });
   if (!res.ok) throw new Error('Failed to fetch folders');
   return res.json();
 }
 
 export async function fetchFolderCounts(projectId: string) {
   const headers = await getAuthHeaders();
-  const res = await fetch(`${API_URL}/projects/${projectId}/folders/counts`, { headers });
+  const res = await fetch(`${getApiUrl()}/projects/${projectId}/folders/counts`, { headers });
   if (!res.ok) throw new Error('Failed to fetch folder counts');
   return res.json();
 }
 
 export async function createFolder(projectId: string, name: string, parent_id?: string | null) {
   const headers = await getAuthHeaders();
-  const res = await fetch(`${API_URL}/projects/${projectId}/folders`, {
+  const res = await fetch(`${getApiUrl()}/projects/${projectId}/folders`, {
     method: 'POST',
     headers,
     body: JSON.stringify({ name, parent_id })
@@ -203,7 +222,7 @@ export async function createFolder(projectId: string, name: string, parent_id?: 
 
 export async function updateFolder(projectId: string, folderId: string, name: string, version?: number) {
   const headers = await getAuthHeaders();
-  const res = await fetch(`${API_URL}/projects/${projectId}/folders/${folderId}`, {
+  const res = await fetch(`${getApiUrl()}/projects/${projectId}/folders/${folderId}`, {
     method: 'PUT',
     headers,
     body: JSON.stringify({ name, version })
@@ -217,7 +236,7 @@ export async function updateFolder(projectId: string, folderId: string, name: st
 
 export async function deleteFolder(projectId: string, folderId: string) {
   const headers = await getAuthHeaders();
-  const res = await fetch(`${API_URL}/projects/${projectId}/folders/${folderId}`, {
+  const res = await fetch(`${getApiUrl()}/projects/${projectId}/folders/${folderId}`, {
     method: 'DELETE',
     headers
   });
@@ -227,14 +246,14 @@ export async function deleteFolder(projectId: string, folderId: string) {
 
 export async function fetchTags(projectId: string) {
   const headers = await getAuthHeaders();
-  const res = await fetch(`${API_URL}/projects/${projectId}/tags`, { headers });
+  const res = await fetch(`${getApiUrl()}/projects/${projectId}/tags`, { headers });
   if (!res.ok) throw new Error('Failed to fetch tags');
   return res.json();
 }
 
 export async function createTag(projectId: string, name: string, type: string) {
   const headers = await getAuthHeaders();
-  const res = await fetch(`${API_URL}/projects/${projectId}/tags`, {
+  const res = await fetch(`${getApiUrl()}/projects/${projectId}/tags`, {
     method: 'POST',
     headers,
     body: JSON.stringify({ name, type })
@@ -245,7 +264,7 @@ export async function createTag(projectId: string, name: string, type: string) {
 
 export async function updateTag(projectId: string, tagId: string, name: string, version?: number) {
   const headers = await getAuthHeaders();
-  const res = await fetch(`${API_URL}/projects/${projectId}/tags/${tagId}`, {
+  const res = await fetch(`${getApiUrl()}/projects/${projectId}/tags/${tagId}`, {
     method: 'PUT',
     headers,
     body: JSON.stringify({ name, version })
@@ -259,7 +278,7 @@ export async function updateTag(projectId: string, tagId: string, name: string, 
 
 export async function deleteTag(projectId: string, tagId: string) {
   const headers = await getAuthHeaders();
-  const res = await fetch(`${API_URL}/projects/${projectId}/tags/${tagId}`, {
+  const res = await fetch(`${getApiUrl()}/projects/${projectId}/tags/${tagId}`, {
     method: 'DELETE',
     headers
   });
@@ -279,7 +298,7 @@ export async function updateSighting(
   }
 ) {
   const headers = await getAuthHeaders();
-  const res = await fetch(`${API_URL}/projects/${projectId}/sightings/${sightingId}`, {
+  const res = await fetch(`${getApiUrl()}/projects/${projectId}/sightings/${sightingId}`, {
     method: 'PATCH',
     headers,
     body: JSON.stringify(data)
@@ -293,7 +312,7 @@ export async function updateSighting(
 
 export async function deleteSighting(projectId: string, sightingId: string) {
   const headers = await getAuthHeaders();
-  const res = await fetch(`${API_URL}/projects/${projectId}/sightings/${sightingId}`, {
+  const res = await fetch(`${getApiUrl()}/projects/${projectId}/sightings/${sightingId}`, {
     method: 'DELETE',
     headers
   });
@@ -303,7 +322,7 @@ export async function deleteSighting(projectId: string, sightingId: string) {
 
 export async function rescanSighting(projectId: string, sightingId: string) {
   const headers = await getAuthHeaders();
-  const res = await fetch(`${API_URL}/projects/${projectId}/sightings/${sightingId}/rescan`, {
+  const res = await fetch(`${getApiUrl()}/projects/${projectId}/sightings/${sightingId}/rescan`, {
     method: 'POST',
     headers
   });
@@ -314,7 +333,7 @@ export async function rescanSighting(projectId: string, sightingId: string) {
 // On-demand presigned URL for a single sighting's media
 export async function getMediaUrl(projectId: string, sightingId: string): Promise<string> {
   const headers = await getAuthHeaders();
-  const res = await fetch(`${API_URL}/projects/${projectId}/sightings/${sightingId}/media-url`, { headers });
+  const res = await fetch(`${getApiUrl()}/projects/${projectId}/sightings/${sightingId}/media-url`, { headers });
   if (!res.ok) throw new Error('Failed to get media URL');
   const data = await res.json();
   return data.url;
@@ -323,7 +342,7 @@ export async function getMediaUrl(projectId: string, sightingId: string): Promis
 // Bulk move multiple sightings to a folder (or root if folder_id is null)
 export async function bulkMoveSightings(projectId: string, sightingIds: string[], folderId: string | null) {
   const headers = await getAuthHeaders();
-  const res = await fetch(`${API_URL}/projects/${projectId}/sightings/bulk-move`, {
+  const res = await fetch(`${getApiUrl()}/projects/${projectId}/sightings/bulk-move`, {
     method: 'POST',
     headers,
     body: JSON.stringify({ sighting_ids: sightingIds, folder_id: folderId })
@@ -335,7 +354,7 @@ export async function bulkMoveSightings(projectId: string, sightingIds: string[]
 // Copy a sighting to a target folder (same S3 key, new DB record)
 export async function copySighting(projectId: string, sightingId: string, folderId?: string | null) {
   const headers = await getAuthHeaders();
-  const res = await fetch(`${API_URL}/projects/${projectId}/sightings/${sightingId}/copy`, {
+  const res = await fetch(`${getApiUrl()}/projects/${projectId}/sightings/${sightingId}/copy`, {
     method: 'POST',
     headers,
     body: JSON.stringify({ folder_id: folderId })
@@ -347,7 +366,7 @@ export async function copySighting(projectId: string, sightingId: string, folder
 // Tag management for individual sightings
 export async function assignTagToSighting(projectId: string, sightingId: string, tagId: string) {
   const headers = await getAuthHeaders();
-  const res = await fetch(`${API_URL}/projects/${projectId}/sightings/${sightingId}/tags`, {
+  const res = await fetch(`${getApiUrl()}/projects/${projectId}/sightings/${sightingId}/tags`, {
     method: 'POST',
     headers,
     body: JSON.stringify({ tag_id: tagId })
@@ -358,7 +377,7 @@ export async function assignTagToSighting(projectId: string, sightingId: string,
 
 export async function removeTagFromSighting(projectId: string, sightingId: string, tagId: string) {
   const headers = await getAuthHeaders();
-  const res = await fetch(`${API_URL}/projects/${projectId}/sightings/${sightingId}/tags/${tagId}`, {
+  const res = await fetch(`${getApiUrl()}/projects/${projectId}/sightings/${sightingId}/tags/${tagId}`, {
     method: 'DELETE',
     headers
   });
@@ -376,7 +395,7 @@ export async function fetchDocuments(projectId: string, folderId?: string, tagId
   if (sort) params.append('sort', sort);
   
   const qs = params.toString();
-  const url = `${API_URL}/projects/${projectId}/documents${qs ? `?${qs}` : ''}`;
+  const url = `${getApiUrl()}/projects/${projectId}/documents${qs ? `?${qs}` : ''}`;
   
   const res = await fetch(url, { headers });
   if (!res.ok) throw new Error('Failed to fetch documents');
@@ -393,7 +412,7 @@ export async function uploadDocument(projectId: string, file: File, folderId: st
   const reqHeaders: Record<string, string> = { ...headers };
   delete reqHeaders['Content-Type'];
 
-  const res = await fetch(`${API_URL}/projects/${projectId}/documents/upload`, {
+  const res = await fetch(`${getApiUrl()}/projects/${projectId}/documents/upload`, {
     method: 'POST',
     headers: reqHeaders,
     body: formData
@@ -408,7 +427,7 @@ export async function uploadDocument(projectId: string, file: File, folderId: st
 
 export async function updateDocument(projectId: string, documentId: string, data: { filename?: string, folder_id?: string | null }) {
   const headers = await getAuthHeaders();
-  const res = await fetch(`${API_URL}/projects/${projectId}/documents/${documentId}`, {
+  const res = await fetch(`${getApiUrl()}/projects/${projectId}/documents/${documentId}`, {
     method: 'PATCH',
     headers,
     body: JSON.stringify(data)
@@ -419,7 +438,7 @@ export async function updateDocument(projectId: string, documentId: string, data
 
 export async function deleteDocument(projectId: string, documentId: string) {
   const headers = await getAuthHeaders();
-  const res = await fetch(`${API_URL}/projects/${projectId}/documents/${documentId}`, {
+  const res = await fetch(`${getApiUrl()}/projects/${projectId}/documents/${documentId}`, {
     method: 'DELETE',
     headers
   });
@@ -429,7 +448,7 @@ export async function deleteDocument(projectId: string, documentId: string) {
 
 export async function getDocumentDownloadUrl(projectId: string, documentId: string) {
   const headers = await getAuthHeaders();
-  const res = await fetch(`${API_URL}/projects/${projectId}/documents/${documentId}/download`, { headers });
+  const res = await fetch(`${getApiUrl()}/projects/${projectId}/documents/${documentId}/download`, { headers });
   if (!res.ok) throw new Error('Failed to get download URL');
   const data = await res.json();
   return data.url;
@@ -437,7 +456,7 @@ export async function getDocumentDownloadUrl(projectId: string, documentId: stri
 
 export async function assignTagToDocument(projectId: string, documentId: string, tagId: string) {
   const headers = await getAuthHeaders();
-  const res = await fetch(`${API_URL}/projects/${projectId}/documents/${documentId}/tags`, {
+  const res = await fetch(`${getApiUrl()}/projects/${projectId}/documents/${documentId}/tags`, {
     method: 'POST',
     headers,
     body: JSON.stringify({ tag_id: tagId })
@@ -448,7 +467,7 @@ export async function assignTagToDocument(projectId: string, documentId: string,
 
 export async function removeTagFromDocument(projectId: string, documentId: string, tagId: string) {
   const headers = await getAuthHeaders();
-  const res = await fetch(`${API_URL}/projects/${projectId}/documents/${documentId}/tags/${tagId}`, {
+  const res = await fetch(`${getApiUrl()}/projects/${projectId}/documents/${documentId}/tags/${tagId}`, {
     method: 'DELETE',
     headers
   });
@@ -469,7 +488,7 @@ export async function exportSightings(projectId: string, folderId?: string, tagI
   params.append('delivery', delivery);
   
   const qs = params.toString();
-  const url = `${API_URL}/projects/${projectId}/sightings/export${qs ? `?${qs}` : ''}`;
+  const url = `${getApiUrl()}/projects/${projectId}/sightings/export${qs ? `?${qs}` : ''}`;
   
   const res = await fetch(url, { headers });
   if (!res.ok) {
@@ -499,7 +518,7 @@ export interface Camera {
 
 export async function fetchCameras(projectId: string): Promise<Camera[]> {
   const headers = await getAuthHeaders();
-  const res = await fetch(`${API_URL}/projects/${projectId}/cameras`, { headers });
+  const res = await fetch(`${getApiUrl()}/projects/${projectId}/cameras`, { headers });
   if (!res.ok) throw new Error('Failed to fetch cameras');
   const body = await res.json();
   return body.data ?? [];
@@ -510,7 +529,7 @@ export async function createCamera(
   payload: { name: string; location?: { lat: number; lng: number } | null; install_date?: string | null; is_demo?: boolean }
 ): Promise<Camera> {
   const headers = await getAuthHeaders();
-  const res = await fetch(`${API_URL}/projects/${projectId}/cameras`, {
+  const res = await fetch(`${getApiUrl()}/projects/${projectId}/cameras`, {
     method: 'POST',
     headers,
     body: JSON.stringify(payload),
@@ -529,7 +548,7 @@ export async function updateCamera(
   payload: { name?: string; location?: { lat: number; lng: number } | null; install_date?: string | null; is_demo?: boolean }
 ): Promise<Camera> {
   const headers = await getAuthHeaders();
-  const res = await fetch(`${API_URL}/projects/${projectId}/cameras/${cameraId}`, {
+  const res = await fetch(`${getApiUrl()}/projects/${projectId}/cameras/${cameraId}`, {
     method: 'PATCH',
     headers,
     body: JSON.stringify(payload),
@@ -544,7 +563,7 @@ export async function updateCamera(
 
 export async function deleteCamera(projectId: string, cameraId: string): Promise<void> {
   const headers = await getAuthHeaders();
-  const res = await fetch(`${API_URL}/projects/${projectId}/cameras/${cameraId}`, {
+  const res = await fetch(`${getApiUrl()}/projects/${projectId}/cameras/${cameraId}`, {
     method: 'DELETE',
     headers,
   });
@@ -598,14 +617,14 @@ export async function fetchMapSightings(
   if (params.cameraId) qs.set('cameraId', params.cameraId);
   if (params.locationStatus) qs.set('locationStatus', params.locationStatus);
 
-  const res = await fetch(`${API_URL}/projects/${projectId}/map/sightings?${qs}`, { headers });
+  const res = await fetch(`${getApiUrl()}/projects/${projectId}/map/sightings?${qs}`, { headers });
   if (!res.ok) throw new Error('Failed to fetch map sightings');
   return res.json();
 }
 
 export async function fetchMapSightingDetail(projectId: string, sightingId: string) {
   const headers = await getAuthHeaders();
-  const res = await fetch(`${API_URL}/projects/${projectId}/map/sightings/${sightingId}`, { headers });
+  const res = await fetch(`${getApiUrl()}/projects/${projectId}/map/sightings/${sightingId}`, { headers });
   if (!res.ok) throw new Error('Failed to fetch sighting detail');
   const body = await res.json();
   return body.data;
@@ -637,7 +656,7 @@ export async function exportMapGeoJSON(
   if (params.cameraId) qs.set('cameraId', params.cameraId);
   if (params.locationStatus) qs.set('locationStatus', params.locationStatus);
 
-  const res = await fetch(`${API_URL}/projects/${projectId}/map/sightings/geojson-export?${qs}`, { headers });
+  const res = await fetch(`${getApiUrl()}/projects/${projectId}/map/sightings/geojson-export?${qs}`, { headers });
   if (!res.ok) throw new Error('Failed to export GeoJSON');
   return res.blob();
 }

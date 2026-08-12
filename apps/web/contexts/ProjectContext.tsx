@@ -1,7 +1,7 @@
 'use client';
 
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { fetchProjects, syncUser } from '@/lib/api';
+import { fetchProjects, syncUser, fetchMemberPermissions } from '@/lib/api';
 
 export interface Project {
   id: string;
@@ -18,6 +18,9 @@ interface ProjectContextType {
   setActiveProjectId: (id: string | null) => void;
   loading: boolean;
   refreshProjects: () => Promise<void>;
+  permissions: Record<string, boolean>;
+  hasPermission: (key: string) => boolean;
+  refreshPermissions: () => Promise<void>;
 }
 
 const ProjectContext = createContext<ProjectContextType | undefined>(undefined);
@@ -26,6 +29,17 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [projects, setProjects] = useState<Project[]>([]);
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [permissions, setPermissions] = useState<Record<string, boolean>>({});
+
+  const loadPermissions = useCallback(async (projectId: string) => {
+    try {
+      const data = await fetchMemberPermissions(projectId, 'me');
+      setPermissions(data.resolved);
+    } catch (err) {
+      console.error('Failed to load permissions', err);
+      setPermissions({});
+    }
+  }, []);
 
   const loadProjects = useCallback(async () => {
     try {
@@ -57,8 +71,13 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
   useEffect(() => {
     if (activeProjectId && typeof window !== 'undefined') {
       localStorage.setItem('wildlife_active_project_id', activeProjectId);
+      queueMicrotask(() => {
+        loadPermissions(activeProjectId);
+      });
+    } else {
+      queueMicrotask(() => setPermissions({}));
     }
-  }, [activeProjectId]);
+  }, [activeProjectId, loadPermissions]);
 
   useEffect(() => {
     let mounted = true;
@@ -75,8 +94,31 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const activeProject = projects.find(p => p.id === activeProjectId) ?? null;
 
+  const hasPermission = useCallback((key: string) => {
+    // If we have an explicit resolution, use it
+    if (key in permissions) {
+      return permissions[key];
+    }
+    // Fallback or deny if not loaded
+    return false;
+  }, [permissions]);
+
+  const refreshPermissions = useCallback(async () => {
+    if (activeProjectId) await loadPermissions(activeProjectId);
+  }, [activeProjectId, loadPermissions]);
+
   return (
-    <ProjectContext.Provider value={{ projects, activeProjectId, activeProject, setActiveProjectId, loading, refreshProjects: loadProjects }}>
+    <ProjectContext.Provider value={{ 
+      projects, 
+      activeProjectId, 
+      activeProject, 
+      setActiveProjectId, 
+      loading, 
+      refreshProjects: loadProjects,
+      permissions,
+      hasPermission,
+      refreshPermissions
+    }}>
       {children}
     </ProjectContext.Provider>
   );

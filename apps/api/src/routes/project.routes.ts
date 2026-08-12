@@ -1,5 +1,5 @@
-import { Router } from 'express';
-import { requireProjectRole } from '../middleware/rbac.middleware';
+import { Router, Request, Response, NextFunction } from 'express';
+import { requireMembership, requirePermission } from '../middleware/rbac.middleware';
 import * as foldersController from '../controllers/folders.controller';
 import * as tagsController from '../controllers/tags.controller';
 import * as sightingsController from '../controllers/sightings.controller';
@@ -8,6 +8,7 @@ import * as documentsController from '../controllers/documents.controller';
 import * as mapController from '../controllers/map.controller';
 import * as commentsController from '../controllers/comments.controller';
 import multer from 'multer';
+import permissionsRoutes from './permissions.routes';
 
 const upload = multer({ 
   storage: multer.memoryStorage(),
@@ -17,80 +18,91 @@ const upload = multer({
 const router = Router({ mergeParams: true });
 
 // Ensure all these routes require at least 'viewer' role on the project
-router.use(requireProjectRole(['admin', 'project_lead', 'researcher', 'viewer']));
+router.use(requireMembership());
+
+// Register permissions routes under /projects/:projectId/permissions
+router.use('/permissions', permissionsRoutes);
 
 import * as projectsController from '../controllers/projects.controller';
 import * as analyticsController from '../controllers/analytics.controller';
 import * as invitesController from '../controllers/invites.controller';
 import * as membersController from '../controllers/members.controller';
 
-router.put('/', requireProjectRole(['admin', 'project_lead']), projectsController.updateProject);
-router.delete('/', requireProjectRole(['admin']), projectsController.deleteProject);
-router.get('/analytics', analyticsController.getProjectAnalytics);
+router.put('/', requirePermission('project.edit_settings'), projectsController.updateProject);
+router.delete('/', requirePermission('project.delete'), projectsController.deleteProject);
+router.get('/analytics', analyticsController.getProjectAnalytics); // Baseline viewer
 
 // Invites
-router.get('/invites', requireProjectRole(['admin', 'project_lead', 'researcher', 'viewer']), invitesController.getInvites);
-router.post('/invites', requireProjectRole(['admin', 'project_lead']), invitesController.createInvite);
-router.post('/invites/:inviteId/revoke', requireProjectRole(['admin', 'project_lead']), invitesController.revokeInvite);
+router.get('/invites', requireMembership(), invitesController.getInvites); // Baseline viewer
+router.post('/invites', requirePermission('members.invite'), invitesController.createInvite);
+router.post('/invites/:inviteId/revoke', requirePermission('members.invite'), invitesController.revokeInvite);
 
 // Members
-router.get('/members', requireProjectRole(['admin', 'project_lead', 'researcher', 'viewer']), membersController.getMembers);
-router.put('/members/:userId', requireProjectRole(['admin', 'project_lead']), membersController.updateMemberRole);
-router.delete('/members/:userId', requireProjectRole(['admin', 'project_lead']), membersController.removeMember);
+router.get('/members', requireMembership(), membersController.getMembers); // Baseline viewer
+router.put('/members/:userId', requirePermission('members.change_role'), membersController.updateMemberRole);
+router.delete('/members/:userId', requirePermission('members.remove'), membersController.removeMember);
+
 // Folders
-router.get('/folders', foldersController.getFolders);
-router.get('/folders/counts', foldersController.getFolderCounts);
-router.post('/folders', requireProjectRole(['admin', 'project_lead', 'researcher']), foldersController.createFolder);
-router.put('/folders/:folderId', requireProjectRole(['admin', 'project_lead', 'researcher']), foldersController.updateFolder);
-router.delete('/folders/:folderId', requireProjectRole(['admin', 'project_lead', 'researcher']), foldersController.deleteFolder);
+router.get('/folders', foldersController.getFolders); // Baseline viewer
+router.get('/folders/counts', foldersController.getFolderCounts); // Baseline viewer
+router.post('/folders', requirePermission('folders.manage'), foldersController.createFolder);
+router.put('/folders/:folderId', requirePermission('folders.manage'), foldersController.updateFolder);
+router.delete('/folders/:folderId', requirePermission('folders.manage'), foldersController.deleteFolder);
 
 // Tags
-router.get('/tags', tagsController.getTags);
-router.post('/tags', requireProjectRole(['admin', 'project_lead', 'researcher']), tagsController.createTag);
-router.put('/tags/:tagId', requireProjectRole(['admin', 'project_lead', 'researcher']), tagsController.updateTag);
-router.delete('/tags/:tagId', requireProjectRole(['admin', 'project_lead', 'researcher']), tagsController.deleteTag);
+router.get('/tags', tagsController.getTags); // Baseline viewer
+router.post('/tags', requirePermission('tags.manage'), tagsController.createTag);
+router.put('/tags/:tagId', requirePermission('tags.manage'), tagsController.updateTag);
+router.delete('/tags/:tagId', requirePermission('tags.manage'), tagsController.deleteTag);
 
 // Sightings
-router.get('/sightings', sightingsController.getSightings);
-router.get('/sightings/export', sightingsController.exportSightings);
-router.get('/sightings/needs-review', sightingsController.getNeedsReviewSightings);
-router.post('/sightings', requireProjectRole(['admin', 'project_lead', 'researcher']), sightingsController.createManualSighting);
-router.post('/sightings/upload', requireProjectRole(['admin', 'project_lead', 'researcher']), upload.single('file'), sightingsController.uploadMedia);
-router.post('/sightings/bulk-move', requireProjectRole(['admin', 'project_lead', 'researcher']), sightingsController.bulkMoveSightings);
-router.get('/sightings/:sightingId/media-url', sightingsController.getMediaUrl);
-router.post('/sightings/:sightingId/verify', requireProjectRole(['admin', 'project_lead', 'researcher']), sightingsController.verifySighting);
-router.post('/sightings/:sightingId/tags', requireProjectRole(['admin', 'project_lead', 'researcher']), sightingsController.assignTag);
-router.delete('/sightings/:sightingId/tags/:tagId', requireProjectRole(['admin', 'project_lead', 'researcher']), sightingsController.removeTag);
-router.post('/sightings/:sightingId/copy', requireProjectRole(['admin', 'project_lead', 'researcher']), sightingsController.copySighting);
-router.post('/sightings/:sightingId/rescan', requireProjectRole(['admin', 'project_lead', 'researcher']), sightingsController.rescanSighting);
-router.patch('/sightings/:sightingId', requireProjectRole(['admin', 'project_lead', 'researcher']), sightingsController.updateSighting);
-router.delete('/sightings/:sightingId', requireProjectRole(['admin', 'project_lead', 'researcher']), sightingsController.deleteSighting);
+router.get('/sightings', sightingsController.getSightings); // Baseline viewer
+router.get('/sightings/export', requirePermission('sightings.download'), sightingsController.exportSightings);
+router.get('/sightings/needs-review', sightingsController.getNeedsReviewSightings); // Baseline viewer
+router.post('/sightings', requirePermission('sightings.upload'), sightingsController.createManualSighting);
+router.post('/sightings/upload', requirePermission('sightings.upload'), upload.single('file'), sightingsController.uploadMedia);
+router.post('/sightings/bulk-move', requirePermission('folders.manage'), sightingsController.bulkMoveSightings);
+router.get('/sightings/:sightingId/media-url', requireMembership(), sightingsController.getMediaUrl); // Baseline viewer
+router.post('/sightings/:sightingId/verify', requirePermission('sightings.verify'), sightingsController.verifySighting);
+router.post('/sightings/:sightingId/tags', requireMembership({ minRole: 'researcher' }), sightingsController.assignTag);
+router.delete('/sightings/:sightingId/tags/:tagId', requireMembership({ minRole: 'researcher' }), sightingsController.removeTag);
+router.post('/sightings/:sightingId/copy', requirePermission('sightings.upload'), sightingsController.copySighting);
+router.post('/sightings/:sightingId/rescan', requirePermission('sightings.verify'), sightingsController.rescanSighting);
+
+const checkSightingUpdatePermissions = (req: Request, res: Response, next: NextFunction) => {
+  if (req.body && (req.body.location !== undefined || req.body.camera_id !== undefined)) {
+    return requirePermission('map.edit_location')(req as any, res, next);
+  }
+  return requireMembership({ minRole: 'researcher' })(req as any, res, next);
+};
+
+router.patch('/sightings/:sightingId', checkSightingUpdatePermissions, sightingsController.updateSighting);
+router.delete('/sightings/:sightingId', requirePermission('sightings.delete'), sightingsController.deleteSighting);
 
 // Comments
-router.get('/sightings/:sightingId/comments', requireProjectRole(['admin', 'project_lead', 'researcher', 'viewer']), commentsController.getComments);
-router.post('/sightings/:sightingId/comments', requireProjectRole(['admin', 'project_lead', 'researcher', 'viewer']), commentsController.createComment);
-router.put('/sightings/:sightingId/comments/:commentId', requireProjectRole(['admin', 'project_lead', 'researcher', 'viewer']), commentsController.updateComment);
-router.delete('/sightings/:sightingId/comments/:commentId', requireProjectRole(['admin', 'project_lead', 'researcher', 'viewer']), commentsController.deleteComment);
+router.get('/sightings/:sightingId/comments', requireMembership(), commentsController.getComments);
+router.post('/sightings/:sightingId/comments', requireMembership({ minRole: 'researcher' }), commentsController.createComment);
+router.put('/sightings/:sightingId/comments/:commentId', requireMembership({ minRole: 'researcher' }), commentsController.updateComment);
+router.delete('/sightings/:sightingId/comments/:commentId', requireMembership({ minRole: 'researcher' }), commentsController.deleteComment);
 
 // Cameras
-router.get('/cameras', camerasController.getCameras);
-router.post('/cameras', requireProjectRole(['admin', 'project_lead']), camerasController.createCamera);
-router.patch('/cameras/:cameraId', requireProjectRole(['admin', 'project_lead']), camerasController.updateCamera);
-router.delete('/cameras/:cameraId', requireProjectRole(['admin', 'project_lead']), camerasController.deleteCamera);
+router.get('/cameras', camerasController.getCameras); // Baseline viewer
+router.post('/cameras', requirePermission('cameras.manage'), camerasController.createCamera);
+router.patch('/cameras/:cameraId', requirePermission('cameras.manage'), camerasController.updateCamera);
+router.delete('/cameras/:cameraId', requirePermission('cameras.manage'), camerasController.deleteCamera);
 
 // Map — Phase 5
-// GeoJSON export must come before /:sightingId to avoid route ambiguity
-router.get('/map/sightings/geojson-export', mapController.exportMapGeoJSON);
+router.get('/map/sightings/geojson-export', requirePermission('sightings.download'), mapController.exportMapGeoJSON);
 router.get('/map/sightings/:sightingId', mapController.getMapSightingDetail);
 router.get('/map/sightings', mapController.getMapSightings);
 
 // Documents
-router.get('/documents', documentsController.getDocuments);
-router.post('/documents/upload', requireProjectRole(['admin', 'project_lead', 'researcher']), upload.single('file'), documentsController.uploadDocument);
-router.get('/documents/:documentId/download', documentsController.getDocumentDownloadUrl);
-router.patch('/documents/:documentId', requireProjectRole(['admin', 'project_lead', 'researcher']), documentsController.updateDocument);
-router.delete('/documents/:documentId', requireProjectRole(['admin', 'project_lead', 'researcher']), documentsController.deleteDocument);
-router.post('/documents/:documentId/tags', requireProjectRole(['admin', 'project_lead', 'researcher']), documentsController.assignDocumentTag);
-router.delete('/documents/:documentId/tags/:tagId', requireProjectRole(['admin', 'project_lead', 'researcher']), documentsController.removeDocumentTag);
+router.get('/documents', documentsController.getDocuments); // Baseline viewer
+router.post('/documents/upload', requirePermission('documents.upload'), upload.single('file'), documentsController.uploadDocument);
+router.get('/documents/:documentId/download', requirePermission('documents.download'), documentsController.getDocumentDownloadUrl);
+router.patch('/documents/:documentId', requireMembership({ minRole: 'researcher' }), documentsController.updateDocument);
+router.delete('/documents/:documentId', requirePermission('documents.delete'), documentsController.deleteDocument);
+router.post('/documents/:documentId/tags', requireMembership({ minRole: 'researcher' }), documentsController.assignDocumentTag);
+router.delete('/documents/:documentId/tags/:tagId', requireMembership({ minRole: 'researcher' }), documentsController.removeDocumentTag);
 
 export default router;

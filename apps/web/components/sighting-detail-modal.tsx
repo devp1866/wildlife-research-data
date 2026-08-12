@@ -74,9 +74,16 @@ export function SightingDetailModal({
 }) {
   const router = useRouter();
   const { navigationContext, selectSighting } = useSightingSelection();
-  const { activeProject } = useProject();
+  const { activeProject, hasPermission } = useProject();
   const myRole = activeProject?.role || 'viewer';
+  
+  // Baseline edit rights (notes, applying tags)
   const canEdit = myRole !== 'viewer';
+  
+  // Specific permissions
+  const canDelete = hasPermission('sightings.delete');
+  const canVerify = hasPermission('sightings.verify');
+  const canEditLocation = hasPermission('map.edit_location');
 
   const [isEditing, setIsEditing] = useState(false);
   const [notes, setNotes] = useState(sighting?.notes || '');
@@ -355,8 +362,9 @@ export function SightingDetailModal({
               </button>
             )}
 
+
             {/* Rescan ML CTA */}
-            {sighting.status === 'ml_failed' && (
+            {sighting?.status === 'failed' && canVerify && (
               <button
                 onClick={handleRescan}
                 disabled={rescanning}
@@ -439,7 +447,7 @@ export function SightingDetailModal({
                             </div>
                           </div>
 
-                          {canEdit && (
+                          {canVerify && (
                             <div className="mt-4 pt-4 border-t border-border-subtle">
                               <p className="text-xs font-semibold uppercase text-muted-foreground tracking-wider mb-2">Manual Correction</p>
                               <div className="flex gap-2">
@@ -504,7 +512,7 @@ export function SightingDetailModal({
                           </div>
                         )}
 
-                        {canEdit && (
+                        {canVerify && (
                           <div className="pt-4 border-t border-border-subtle">
                             <Button 
                               variant="outline" 
@@ -592,7 +600,7 @@ export function SightingDetailModal({
                   <div className="space-y-4">
                     <div className="flex items-center justify-between mb-2">
                       <p className="text-xs font-semibold uppercase text-muted-foreground tracking-wider">Location & Camera</p>
-                      {!isEditingLocation && canEdit && (
+                      {!isEditingLocation && canEditLocation && (
                         <Button variant="ghost" size="sm" className="h-6 text-xs px-2" onClick={startEditingLocation}>
                           <Edit3 className="h-3 w-3 mr-1" /> Edit
                         </Button>
@@ -774,7 +782,7 @@ export function SightingDetailModal({
             {/* Footer Actions */}
             <div className="p-4 border-t border-border-subtle space-y-2">
               
-              {needsReview && canEdit && (
+              {needsReview && canVerify && (
                 <Button
                   className="w-full bg-warning text-white hover:bg-warning/90 h-9 text-sm"
                   onClick={() => { onClose(); router.push('/review'); }}
@@ -785,7 +793,7 @@ export function SightingDetailModal({
 
               {!showDeleteConfirm ? (
                 <div className="flex gap-2">
-                  {canEdit && (
+                  {canDelete && (
                     <Button
                       variant="outline"
                       size="sm"

@@ -19,6 +19,8 @@ export const getMembers = async (req: AuthenticatedRequest, res: Response, next:
   }
 };
 
+import { checkLockoutGuardrail } from './permissions.controller';
+
 export const updateMemberRole = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
     const { projectId, userId } = req.params;
@@ -29,31 +31,7 @@ export const updateMemberRole = async (req: AuthenticatedRequest, res: Response,
       return;
     }
 
-    // Check if trying to change the last admin
-    if (role !== 'admin') {
-      const { data: admins, error: countError } = await supabase
-        .from('project_members')
-        .select('id')
-        .eq('project_id', projectId)
-        .eq('role', 'admin');
-        
-      if (countError) throw countError;
-      
-      if (admins.length <= 1) {
-        // Is this user the only admin?
-        const { data: thisMember } = await supabase
-          .from('project_members')
-          .select('role')
-          .eq('project_id', projectId)
-          .eq('user_id', userId)
-          .maybeSingle();
-          
-        if (thisMember?.role === 'admin') {
-          res.status(400).json({ error: { message: 'Cannot change role of the last admin' } });
-          return;
-        }
-      }
-    }
+    await checkLockoutGuardrail(projectId, { roleChanges: { [userId]: role } });
 
     const { data, error } = await supabase
       .from('project_members')
@@ -75,28 +53,7 @@ export const removeMember = async (req: AuthenticatedRequest, res: Response, nex
   try {
     const { projectId, userId } = req.params;
 
-    // Check if trying to remove the last admin
-    const { data: thisMember } = await supabase
-      .from('project_members')
-      .select('role')
-      .eq('project_id', projectId)
-      .eq('user_id', userId)
-      .maybeSingle();
-
-    if (thisMember?.role === 'admin') {
-      const { data: admins, error: countError } = await supabase
-        .from('project_members')
-        .select('id')
-        .eq('project_id', projectId)
-        .eq('role', 'admin');
-        
-      if (countError) throw countError;
-      
-      if (admins.length <= 1) {
-        res.status(400).json({ error: { message: 'Cannot remove the last admin' } });
-        return;
-      }
-    }
+    await checkLockoutGuardrail(projectId, { removedUserId: userId });
 
     const { error } = await supabase
       .from('project_members')
@@ -106,7 +63,7 @@ export const removeMember = async (req: AuthenticatedRequest, res: Response, nex
 
     if (error) throw error;
 
-    res.status(204).send();
+    res.json({ message: 'Member removed successfully' });
   } catch (error) {
     next(error);
   }

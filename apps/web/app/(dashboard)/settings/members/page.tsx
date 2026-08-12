@@ -9,8 +9,9 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Trash } from "lucide-react";
+import { Trash, ChevronDown, ChevronUp } from "lucide-react";
 import { toast } from "sonner";
+import { MemberPermissionsPanel } from "@/components/member-permissions-panel";
 
 type Member = {
   id: string;
@@ -37,11 +38,12 @@ type Invite = {
 
 export default function MembersPage() {
   const [user, setUser] = useState<User | null>(null);
-  const { activeProject } = useProject();
+  const { activeProject, hasPermission } = useProject();
   
   const [members, setMembers] = useState<Member[]>([]);
   const [invites, setInvites] = useState<Invite[]>([]);
   const [loading, setLoading] = useState(true);
+  const [expandedPermissionsId, setExpandedPermissionsId] = useState<string | null>(null);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
@@ -56,7 +58,9 @@ export default function MembersPage() {
 
   // My role in this project
   const myRole = activeProject?.role || 'viewer';
-  const canManageMembers = ['admin', 'project_lead'].includes(myRole);
+  const canInviteMembers = hasPermission('members.invite');
+  const canChangeRoles = hasPermission('members.change_role');
+  const canRemoveMembers = hasPermission('members.remove');
 
   const fetchData = useCallback(async () => {
     if (!activeProject) {
@@ -155,7 +159,7 @@ export default function MembersPage() {
       </div>
 
       {/* Invites Section */}
-      {canManageMembers && (
+      {canInviteMembers && (
         <div className="bg-surface border border-border-subtle rounded-xl p-6">
           <h2 className="text-sm font-semibold mb-4">Invite New Member</h2>
           <form onSubmit={handleInvite} className="flex gap-4 items-end">
@@ -209,7 +213,7 @@ export default function MembersPage() {
                     {invite.role.replace('_', ' ')}
                   </div>
                         
-                  {canManageMembers ? (
+                  {canInviteMembers ? (
                     <Button 
                       variant="ghost" 
                       size="icon" 
@@ -236,50 +240,80 @@ export default function MembersPage() {
         <CardContent>
           <div className="space-y-4">
             {members.map(member => {
-              const canEditThisMember = canManageMembers && 
+              const canEditThisMember = canChangeRoles && 
+                (myRole === 'admin' || (myRole === 'project_lead' && member.role !== 'admin')) &&
+                member.user.id !== user?.id;
+                
+              const canRemoveThisMember = canRemoveMembers && 
                 (myRole === 'admin' || (myRole === 'project_lead' && member.role !== 'admin')) &&
                 member.user.id !== user?.id;
 
               return (
-                <div key={member.id} className="flex items-center justify-between p-4 bg-surface rounded-xl border border-border-subtle">
-                  <div className="flex items-center gap-3">
-                    <div className="h-10 w-10 rounded-full bg-accent-amber/20 flex items-center justify-center text-accent-amber font-semibold">
-                      {member.user.full_name?.charAt(0) || member.user.email.charAt(0).toUpperCase()}
-                    </div>
-                    <div>
-                      <div className="text-sm font-semibold flex items-center gap-2">
-                        {member.user.full_name || 'No Name'}
-                        {member.user.id === user?.id && <span className="text-[10px] bg-accent-forest/10 text-accent-forest px-2 py-0.5 rounded-full">You</span>}
+                <div key={member.id} className="p-4 bg-surface rounded-xl border border-border-subtle">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-3">
+                      <div className="h-10 w-10 rounded-full bg-accent-amber/20 flex items-center justify-center text-accent-amber font-semibold">
+                        {member.user.full_name?.charAt(0) || member.user.email.charAt(0).toUpperCase()}
                       </div>
-                      <div className="text-xs text-muted-foreground">{member.user.email}</div>
+                      <div>
+                        <div className="text-sm font-semibold flex items-center gap-2">
+                          {member.user.full_name || 'No Name'}
+                          {member.user.id === user?.id && <span className="text-[10px] bg-accent-forest/10 text-accent-forest px-2 py-0.5 rounded-full">You</span>}
+                        </div>
+                        <div className="text-xs text-muted-foreground">{member.user.email}</div>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-4">
+                      <select
+                        value={member.role}
+                        onChange={(e) => handleRoleChange(member.user.id, e.target.value)}
+                        disabled={!canEditThisMember}
+                        className="h-8 text-xs border border-border-subtle rounded bg-surface-sunken focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed"
+                      >
+                        <option value="viewer">Viewer</option>
+                        <option value="researcher">Researcher</option>
+                        <option value="project_lead">Project Lead</option>
+                        {myRole === 'admin' && <option value="admin">Admin</option>}
+                      </select>
+                      
+                      
+                      {canRemoveThisMember ? (
+                        <Button 
+                          variant="ghost" 
+                          size="icon" 
+                          className="h-8 w-8 text-error hover:text-error hover:bg-error/10"
+                          onClick={() => handleRemoveMember(member.user.id)}
+                        >
+                          <Trash className="h-4 w-4" />
+                        </Button>
+                      ) : (
+                        <div className="w-8" />
+                      )}
+
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="h-8 text-xs ml-2 flex items-center gap-1"
+                        onClick={() => setExpandedPermissionsId(expandedPermissionsId === member.user.id ? null : member.user.id)}
+                      >
+                        {expandedPermissionsId === member.user.id ? (
+                          <>Hide Permissions <ChevronUp className="h-3 w-3" /></>
+                        ) : (
+                          <>Manage Permissions <ChevronDown className="h-3 w-3" /></>
+                        )}
+                      </Button>
                     </div>
                   </div>
-                  <div className="flex items-center gap-4">
-                    <select
-                      value={member.role}
-                      onChange={(e) => handleRoleChange(member.user.id, e.target.value)}
-                      disabled={!canEditThisMember}
-                      className="h-8 text-xs border border-border-subtle rounded bg-surface-sunken focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed"
-                    >
-                      <option value="viewer">Viewer</option>
-                      <option value="researcher">Researcher</option>
-                      <option value="project_lead">Project Lead</option>
-                      {myRole === 'admin' && <option value="admin">Admin</option>}
-                    </select>
-                    
-                    {canEditThisMember ? (
-                      <Button 
-                        variant="ghost" 
-                        size="icon" 
-                        className="h-8 w-8 text-error hover:text-error hover:bg-error/10"
-                        onClick={() => handleRemoveMember(member.user.id)}
-                      >
-                        <Trash className="h-4 w-4" />
-                      </Button>
-                    ) : (
-                      <div className="w-8" />
-                    )}
-                  </div>
+                  
+                  {/* Permissions Panel */}
+                  {expandedPermissionsId === member.user.id && (
+                    <MemberPermissionsPanel 
+                      projectId={activeProject!.id} 
+                      userId={member.user.id} 
+                      memberRole={member.role}
+                      onUpdate={() => fetchData()}
+                    />
+                  )}
                 </div>
               );
             })}
