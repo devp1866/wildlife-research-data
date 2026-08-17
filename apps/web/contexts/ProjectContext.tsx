@@ -1,7 +1,7 @@
 'use client';
 
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { fetchProjects, syncUser, fetchMemberPermissions } from '@/lib/api';
+import { fetchProjects, syncUser, fetchMemberPermissions, fetchMyPendingInvites } from '@/lib/api';
 
 export interface Project {
   id: string;
@@ -21,15 +21,28 @@ interface ProjectContextType {
   permissions: Record<string, boolean>;
   hasPermission: (key: string) => boolean;
   refreshPermissions: () => Promise<void>;
+  pendingInvites: PendingInvite[];
+  refreshPendingInvites: () => Promise<void>;
 }
 
 const ProjectContext = createContext<ProjectContextType | undefined>(undefined);
+
+export interface PendingInvite {
+  id: string;
+  project_id: string;
+  email: string;
+  role: string;
+  status: string;
+  created_at: string;
+  projects?: { id: string; name: string };
+}
 
 export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [projects, setProjects] = useState<Project[]>([]);
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [permissions, setPermissions] = useState<Record<string, boolean>>({});
+  const [pendingInvites, setPendingInvites] = useState<PendingInvite[]>([]);
 
   const loadPermissions = useCallback(async (projectId: string) => {
     try {
@@ -53,14 +66,23 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
       const projectList = Array.isArray(res) ? res : [];
       setProjects(projectList);
       
-      // Auto-select based on localStorage, or fallback to first project
+      // Auto-select: keep current if it's still valid, else use localStorage, else first
       setActiveProjectId(current => {
-        if (current) return current;
+        if (current && projectList.some(p => p.id === current)) return current;
         const stored = typeof window !== 'undefined' ? localStorage.getItem('wildlife_active_project_id') : null;
         if (stored && projectList.some(p => p.id === stored)) return stored;
         if (projectList.length > 0) return projectList[0].id;
         return null;
       });
+
+      // Check for pending invitations on every login
+      try {
+        const invites = await fetchMyPendingInvites();
+        setPendingInvites(invites);
+      } catch {
+        // Non-fatal — don't block project loading if invite check fails
+        setPendingInvites([]);
+      }
     } catch (err) {
       console.error('Failed to load projects', err);
     } finally {
@@ -107,6 +129,15 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
     if (activeProjectId) await loadPermissions(activeProjectId);
   }, [activeProjectId, loadPermissions]);
 
+  const refreshPendingInvites = useCallback(async () => {
+    try {
+      const invites = await fetchMyPendingInvites();
+      setPendingInvites(invites);
+    } catch {
+      // Non-fatal
+    }
+  }, []);
+
   return (
     <ProjectContext.Provider value={{ 
       projects, 
@@ -117,7 +148,9 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
       refreshProjects: loadProjects,
       permissions,
       hasPermission,
-      refreshPermissions
+      refreshPermissions,
+      pendingInvites,
+      refreshPendingInvites,
     }}>
       {children}
     </ProjectContext.Provider>

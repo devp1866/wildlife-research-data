@@ -132,10 +132,12 @@ export default function Home() {
           </div>
           
           <div className="pt-8 border-t border-border-subtle flex flex-col md:flex-row items-center justify-between gap-4 text-sm text-muted-foreground">
-            <p>© {new Date().getFullYear()} Wildlife Research Platform. Open Source Research Tools.</p>
+            <p>© {new Date().getFullYear()} WildlifeData. Built for wildlife research.</p>
             <div className="flex gap-6">
-              <Link href="https://github.com" target="_blank" rel="noreferrer" className="hover:text-foreground transition-colors">GitHub</Link>
-              <Link href="https://twitter.com" target="_blank" rel="noreferrer" className="hover:text-foreground transition-colors">Twitter</Link>
+              <Link href="/about-us" className="hover:text-foreground transition-colors">About</Link>
+              <Link href="/privacy" className="hover:text-foreground transition-colors">Privacy Policy</Link>
+              <Link href="/terms" className="hover:text-foreground transition-colors">Terms of Service</Link>
+              <Link href="/contact" className="hover:text-foreground transition-colors">Contact</Link>
             </div>
           </div>
         </div>

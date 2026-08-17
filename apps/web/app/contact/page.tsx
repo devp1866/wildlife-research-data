@@ -63,7 +63,7 @@ export default function ContactPage() {
                     <div>
                       <h4 className="font-semibold text-foreground">Community Discord</h4>
                       <p className="text-muted-foreground text-sm mt-1">Join fellow researchers in our community channel.</p>
-                      <Link href="#" className="text-accent-amber hover:underline text-sm font-medium mt-1 inline-block">Join our server</Link>
+                      <Link href="https://discord.gg/wildlifedata" target="_blank" rel="noopener noreferrer" className="text-accent-amber hover:underline text-sm font-medium mt-1 inline-block">Join our server</Link>
                     </div>
                   </div>
 

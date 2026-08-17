@@ -1,16 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { 
   FolderOpen, Tag, Settings, CheckCircle2, LayoutDashboard, 
-  FileText, Menu, Map, Camera
+  FileText, Menu, Map, Camera, Bell
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import ProjectSwitcher from "@/components/project-switcher";
 import { LogoutButton } from "@/components/logout-button";
 import { useState } from "react";
 import { PresenceIndicator } from "@/components/presence-indicator";
+import { useProject } from "@/contexts/ProjectContext";
 
 const navItems = [
   { name: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
@@ -24,7 +25,11 @@ const navItems = [
 
 export function Sidebar() {
   const pathname = usePathname();
+  const router = useRouter();
   const [collapsed, setCollapsed] = useState(false);
+  const { pendingInvites } = useProject();
+
+  const hasPendingInvites = pendingInvites.length > 0;
 
   return (
     <div 
@@ -85,6 +90,28 @@ export function Sidebar() {
       </nav>
 
       <div className={`mt-auto flex flex-col gap-2 p-2 ${collapsed ? "items-center" : ""}`}>
+        {/* Pending Invitations Bell */}
+        {hasPendingInvites && (
+          <Button
+            variant="ghost"
+            title={collapsed ? `${pendingInvites.length} pending invite${pendingInvites.length > 1 ? 's' : ''}` : undefined}
+            onClick={() => router.push(`/invitations/accept?inviteId=${pendingInvites[0].id}`)}
+            className={`justify-start h-10 ${collapsed ? "w-10 px-0 justify-center rounded-md" : "w-full px-3"} text-accent-amber hover:text-accent-amber hover:bg-accent-amber/10 relative`}
+          >
+            <div className="relative">
+              <Bell className={`h-5 w-5 ${collapsed ? "" : "mr-3"}`} />
+              <span className="absolute -top-1 -right-1 h-4 w-4 bg-accent-amber text-white text-[9px] font-bold rounded-full flex items-center justify-center">
+                {pendingInvites.length}
+              </span>
+            </div>
+            {!collapsed && (
+              <span className="font-medium">
+                {pendingInvites.length} Invitation{pendingInvites.length > 1 ? 's' : ''}
+              </span>
+            )}
+          </Button>
+        )}
+
         <Link href="/settings" className="w-full">
           <Button 
             variant="ghost" 

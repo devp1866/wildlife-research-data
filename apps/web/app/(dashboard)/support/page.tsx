@@ -21,8 +21,8 @@ export default function SupportPage() {
           <p className="text-sm text-muted-foreground mb-6">
             For technical issues, bug reports, or account assistance. We typically respond within 24 hours.
           </p>
-          <a href="mailto:support@wildlife.example.com">
-            <Button variant="outline" className="w-full">
+          <a href="mailto:support@wildlifedata.example">
+            <Button variant="outline" className="w-full border-border-subtle hover:bg-surface-sunken text-foreground">
               Contact Support
             </Button>
           </a>
@@ -34,8 +34,8 @@ export default function SupportPage() {
           <p className="text-sm text-muted-foreground mb-6">
             Connect with other researchers, share best practices for tagging, and discuss ML accuracy.
           </p>
-          <a href="#">
-            <Button variant="outline" className="w-full">
+          <a href="https://github.com/wildlifedata/discussions" target="_blank" rel="noopener noreferrer">
+            <Button variant="outline" className="w-full border-border-subtle hover:bg-surface-sunken text-foreground">
               Visit Forum
             </Button>
           </a>

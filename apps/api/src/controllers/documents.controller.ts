@@ -10,7 +10,9 @@ const ALLOWED_MIME_TYPES = new Set([
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', // xlsx
   'application/vnd.ms-excel', // xls
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document', // docx
-  'application/msword' // doc
+  'application/msword', // doc
+  'text/csv', // csv
+  'application/csv', // csv (alternative MIME some browsers send)
 ]);
 
 export const getDocuments = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
@@ -138,6 +140,30 @@ export const getDocumentDownloadUrl = async (req: AuthenticatedRequest, res: Res
     // Pass the original filename to getPresignedDownloadUrl so it can set Content-Disposition
     const url = await getPresignedDownloadUrl(data.s3_object_key, data.filename);
     res.json({ url });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getDocumentContent = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  try {
+    const { documentId } = req.params;
+    const { data, error } = await supabase
+      .from('documents')
+      .select('s3_object_key, filename')
+      .eq('id', documentId)
+      .single();
+
+    if (error || !data) {
+      return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Document not found' } });
+    }
+
+    const { getObjectBuffer } = require('../services/storage.service');
+    const buffer = await getObjectBuffer(data.s3_object_key);
+    
+    // Set appropriate headers for the browser to read or download
+    res.setHeader('Content-Disposition', `inline; filename="${data.filename}"`);
+    res.send(buffer);
   } catch (error) {
     next(error);
   }

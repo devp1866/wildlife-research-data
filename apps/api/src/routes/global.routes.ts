@@ -3,6 +3,7 @@ import { getSpecies } from '../controllers/species.controller';
 import { createProject } from '../controllers/projects.controller';
 import { syncUser } from '../controllers/users.controller';
 import { authMiddleware, AuthenticatedRequest } from '../middleware/auth.middleware';
+import { getMyPendingInvites, acceptInvite, rejectInvite } from '../controllers/invites.controller';
 import { supabase } from '../db/supabase';
 
 const router = Router();
@@ -37,5 +38,10 @@ router.get('/projects', authMiddleware, async (req: AuthenticatedRequest, res) =
 
 // Global species list requires authentication, but not a specific project role
 router.get('/species', authMiddleware, getSpecies);
+
+// Global invitation routes — not project-scoped since invitee may not be a member yet
+router.get('/invitations/pending', authMiddleware, getMyPendingInvites);
+router.post('/invitations/:inviteId/accept', authMiddleware, acceptInvite);
+router.post('/invitations/:inviteId/reject', authMiddleware, rejectInvite);
 
 export default router;

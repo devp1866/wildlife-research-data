@@ -175,17 +175,35 @@ Multi-user editing introduces real race conditions that don't show up in casual 
 - **Transactions around multi-step writes:** cascade delete and any other multi-table operation runs inside a real database transaction — a failure partway through must not leave orphaned rows.
 - **Atomic status transitions:** the BullMQ worker updates a sighting's status using `UPDATE ... WHERE status = 'unprocessed'` (or equivalent conditional update), not a read-then-write pattern, so two workers can never both pick up and process the same sighting.
 
-### 3.10 Invite Flow & Collaboration Features (Phase 7)
-- **Invite mechanism:** Supabase Auth's native admin invite (`supabase.auth.admin.inviteUserByEmail`, called server-side with the service role key — never from the frontend). This sends the actual invite email through Supabase's configured mail provider — no separate email service dependency.
-- **`invitations` table** (new): `id`, `project_id`, `email`, `role`, `invited_by`, `status` (`pending | accepted | expired | revoked`), `created_at`, `accepted_at`. Created at the moment an invite is sent, independent of whether the invitee has an account yet.
-- **Acceptance flow:** when an invited person completes signup/first login, the backend checks for any `pending` invitations matching their email, creates the corresponding `project_members` row(s) for each, and marks those invitations `accepted`. This is what lets "full invite" work for people who don't have an account yet — the pending row is the bridge between "invite sent" and "account exists."
-- **Revoking a pending invite** (before acceptance) simply flips its status to `revoked` — no `project_members` row was ever created, so there's nothing else to undo.
-- **Activity log:** every write to sightings/folders/tags/documents/cameras that matters for accountability appends a row to `activity_log` (§4) — this is additive and append-only, it must never block or slow down the primary write it's logging.
+### 3.10 Invite Flow & Collaboration Features (Phase 7, revised)
+**Corrected design — the original version below had a real gap: it implied an existing user could be auto-added to `project_members` without explicit consent. Consent is required either way, new user or existing.**
+
+- **`invitations` table**: `id`, `project_id`, `email`, `role`, `invited_by`, `status` (`pending | accepted | rejected | expired | revoked`), `created_at`, `accepted_at`. Created the moment an invite is sent, independent of whether the invitee has an account yet.
+- **New user (no existing account):** `supabase.auth.admin.inviteUserByEmail` (service role key, server-side only) creates the account and sends an email with a signup link. On completing signup, the person is routed to an in-app **Accept/Reject Invitation** screen — signing up does NOT by itself create a `project_members` row.
+- **Existing user (has an account already):** `inviteUserByEmail` is not usable here — it's built for account creation, not for notifying an existing user, and calling it against an existing email will error. Instead: create the `invitations` row, and send a **Supabase magic-link email** (`signInWithOtp`, with `emailRedirectTo` pointing at the invite's Accept/Reject page) — still native Supabase Auth, no new email service dependency. Clicking the link signs them in (if needed) and lands directly on the accept/reject screen.
+- **In-app fallback, both cases:** pending invitations for the logged-in user's email are checked on every login (not just signup) and surfaced as a visible in-app notification/inbox item — the email link is a convenience, not the only path, in case it's missed or expired.
+- **Only an explicit Accept** creates the `project_members` row at the invited role and marks the invitation `accepted`. **Reject** marks it `rejected`, no membership created.
+- **Revoking a pending invite** (by the inviter, before it's accepted or rejected) flips status to `revoked` — no `project_members` row ever existed, nothing else to undo.
+- **Mutual exit — both directions are first-class:**
+  - A project member with `members.remove` may remove another member (existing capability).
+  - **Any member may voluntarily leave a project themselves** (`POST /projects/:id/leave` or equivalent) — this requires only baseline membership, not `members.remove`, since removing yourself is a different, lower-risk action than removing someone else.
+  - Both paths go through the **same guardrail** already defined for role changes: an action that would leave the project with zero members holding `members.change_role`/`permissions.manage_overrides` is blocked — a sole admin cannot leave (or be left with no path to recover access) without transferring that responsibility first.
+  - Both paths write to `activity_log`.
+- **Activity log:** every write to sightings/folders/tags/documents/cameras/membership that matters for accountability appends a row to `activity_log` (§4) — additive and append-only, must never block or slow down the primary write it's logging.
 - **Presence:** a Supabase Realtime presence channel scoped per-project, showing which project members currently have it open — purely informational, no write-locking or access-control behavior tied to it.
 - **Comments:** `sighting_comments` (§4) are simple, project-member-only, RBAC-scoped the same as any other write to a sighting's related data.
 
 ### 3.11 Fine-Grained Permission System (Phase 7.5)
 Extends, does not replace, the existing 4-role system (`viewer`, `researcher`, `project_lead`, `admin`) from Phase 7. Each role has a **default permission set**; an `admin` can grant or revoke individual permissions per member, per project — matching the GitHub custom-role / Supabase team-permission pattern.
+
+**Not every check belongs in the overridable catalog.** Some actions are low-risk, easily-reversible, everyday collaborative actions where no admin would realistically want to grant/revoke that *specific* capability for one person — comments being the original example. For these, use `requireMembership({ minRole })`, a simple role-floor check, instead of adding catalog bloat. Resolved examples (Phase 7.5 mapping pass):
+- Applying/removing an existing tag on a sighting or document → `requireMembership({ minRole: 'researcher' })`, NOT `tags.manage` (which is reserved for tag *definition* CRUD — creating/renaming/deleting a tag across the project, the higher-blast-radius action)
+- Editing a sighting's notes-only fields → `requireMembership({ minRole: 'researcher' })`
+- Renaming a document → `requireMembership({ minRole: 'researcher' })`
+- Revoking a *pending* invite → `members.invite` (no `project_members` row exists yet for a pending invite, so this is invite-lifecycle, not `members.remove`)
+- Bulk-moving sightings between folders → `folders.manage` (a deliberate tightening from broader prior access — this is a structural/organizational action, not a sighting-lifecycle one; use an override to restore it for specific trusted researchers if needed)
+
+**Multi-concern endpoints need field-aware checks, not one blanket permission.** `PATCH /sightings/:id` covers both notes and location — if the request body includes `location`/`camera_id`, require `map.edit_location`; otherwise fall back to the baseline researcher-floor check above. Any endpoint that touches more than one concern-area should be audited for this same issue rather than gated by a single check that's only correct for one of its code paths.
 
 **Permission catalog** (the fixed list of overridable capabilities):
 `sightings.upload`, `sightings.download`, `sightings.delete`, `sightings.verify`, `map.edit_location`, `folders.manage`, `tags.manage`, `cameras.manage`, `documents.upload`, `documents.download`, `documents.delete`, `project.edit_settings`, `project.delete`, `members.invite`, `members.remove`, `members.change_role`. Plain viewing (sightings/map/analytics) is baseline membership access, not part of this overridable set.
@@ -214,7 +232,14 @@ Deny-by-default: an unrecognized or future permission key not yet added to any r
 - A project may never end up with zero members holding `members.change_role`/`permissions.manage_overrides` — block an action that would remove the last such member, the same category of footgun as GitHub blocking removal of a repo's last owner.
 - Every override grant/revoke is written to `activity_log` (Phase 7) — who changed what, for whom, when.
 
+### 3.12 Document Viewing & CSV Support (production polish)
+- **CSV added as a supported upload type** alongside the existing PDF/XLSX/XLS/DOCX/DOC (per `Architecture.md` §4's `documents` table — no schema change needed, just an additional accepted MIME type in upload validation).
+- **In-app tabular viewer for CSV and Excel** (a real addition — Phase 4.9 originally deferred any in-document preview): parsed client-side (reuse a library already reasonable for this stack, e.g. a lightweight CSV parser and SheetJS for `.xlsx`/`.xls`) and rendered as a scrollable read-only grid within the Documents tab, rather than requiring a download to view contents. PDF/DOCX remain download-only for now — building a viewer for those is a larger, separate effort not in scope here.
+- **Deferred, logged, not built now:** automated analysis/AI-generated insights from uploaded Excel/CSV data. Real, worthwhile idea — but it's new-dependency scope (an LLM API, cost, latency, a new failure surface) landing right as the project moves into hardening and final deployment rather than feature-adding. Logged in `PRD.md` §6 as a future enhancement, not built this phase.
+
 ---
+
+## 4. Database Schema Summary
 
 Full schema lives in migration files (`apps/api/src/db/migrations/`), not duplicated here to avoid drift. Summary of core tables:
 
@@ -230,7 +255,7 @@ Full schema lives in migration files (`apps/api/src/db/migrations/`), not duplic
 - `cameras` — physical camera trap devices, location, install date, `is_demo` (boolean, default false — flags placeholder/demo cameras registered for showcasing the app without live field hardware; purely a labeling field, does not change location resolution logic in §3.6. A sighting's demo status is derived from its linked camera's `is_demo` — not duplicated onto `sightings`, single source of truth)
 - `documents` — general file storage (PDF/Excel/Word), deliberately separate from `sightings`: project_id, folder_id, `s3_object_key`, filename, file_type, file_size, uploaded_by, uploaded_at. No ML-pipeline fields (status/confidence/etc.) — those are meaningless for a document and were kept off this table on purpose rather than adding a pile of nullable columns to one shared table
 - `document_tags` — join table, many-to-many, mirrors `sighting_tags`
-- `invitations` — project_id, email, role, invited_by, status (`pending | accepted | expired | revoked`), created_at, accepted_at — the bridge between "invite sent" and "account exists," per §3.10
+- `invitations` — project_id, email, role, invited_by, status (`pending | accepted | rejected | expired | revoked`), created_at, accepted_at — the bridge between "invite sent" and "account exists," per §3.10
 - `permission_overrides` — project_id, user_id, permission_key, effect (`grant | revoke`), granted_by, created_at. Unique constraint on (project_id, user_id, permission_key). Per §3.11 — resolved on top of the member's role default, never a replacement for it
 - `activity_log` — append-only: project_id, user_id, action, target_type, target_id, timestamp. Powers the Phase 7 activity feed; never updated after insert, only ever inserted into
 - `sighting_comments` — project collaboration: sighting_id, user_id, body, created_at

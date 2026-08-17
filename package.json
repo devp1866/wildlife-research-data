@@ -2,10 +2,8 @@
   "name": "wildlife-research",
   "version": "1.0.0",
   "private": true,
-  "workspaces": [
-    "apps/*"
-  ],
   "scripts": {
-    "dev": "npx concurrently \"npm run dev --workspace=apps/web\" \"npm run dev --workspace=apps/api\""
+    "dev": "next dev",
+    "api": "ts-node apps/api/src/server.ts"
   }
 }

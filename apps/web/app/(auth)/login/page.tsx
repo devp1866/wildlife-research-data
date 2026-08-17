@@ -25,7 +25,17 @@ export default function LoginPage() {
       setError(error.message);
       setLoading(false);
     } else {
-      router.push("/explorer");
+      // Check if MFA is required
+      try {
+        const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+        if (aal && aal.nextLevel === 'aal2' && aal.nextLevel !== aal.currentLevel) {
+          router.push('/verify-mfa');
+          return;
+        }
+      } catch {
+        // MFA check failed non-fatally — proceed to dashboard
+      }
+      router.push('/explorer');
     }
   };
 

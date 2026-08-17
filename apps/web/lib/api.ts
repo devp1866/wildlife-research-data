@@ -85,6 +85,13 @@ export async function syncUser() {
   return res.data;
 }
 
+export async function fetchMyPendingInvites() {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`${getApiUrl()}/invitations/pending`, { headers });
+  if (!res.ok) throw new Error('Failed to fetch pending invitations');
+  return res.json();
+}
+
 export async function fetchProjectAnalytics(projectId: string, cameraId?: string, locationStatus?: string) {
   const headers = await getAuthHeaders();
   const params = new URLSearchParams();

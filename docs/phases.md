@@ -275,17 +275,43 @@
 
 ---
 
-## Phase 8 — Production Hardening, Compliance & Full App Audit
-**Goal:** Runs LAST, after collaboration exists, so it audits everything — not just what existed before Phase 6/7.
+## Phase 8 — Production Hardening, UI/UX Polish, Content & Full App Audit
+**Goal:** Runs LAST, after collaboration exists, so it audits everything — not just what existed before Phase 6/7. Expanded to include final UI/UX polish, real content, and document-viewer completion, since all of it belongs in the same "make this production-ready" pass.
 
+**Resilience & hardening**
 - [ ] React error boundaries around major layout sections — one broken component must not blank the whole app
 - [ ] Custom 404 and 500/error pages
 - [ ] Startup environment-variable validation in `apps/api` and `apps/ml-service` — fail fast with a clear message, not a cryptic crash
 - [ ] Full manual link/navigation audit — every nav item, button, and internal link clicked, no dead routes, no console errors
 - [ ] Re-verification that the rate-limiting/security hardening from `rules.md` §4a still holds after everything built since it was added
 - [ ] Accessibility re-check against `Design.md` §7
-- [ ] Privacy Policy and Terms of Service pages, linked in the footer alongside the existing About/Support
+
+**Performance fix**
+- [ ] Permission panel optimistic updates: toggling a single permission updates the UI immediately from local state, with the actual write happening in the background and only reverting on failure — confirm the current slowness was in fact caused by a full refetch on every toggle (per `Architecture.md`, diagnose before assuming), and fix the actual cause found
+
+**Invite flow correction (per `Architecture.md` §3.10, revised)**
+- [ ] Accept/Reject invitation screen, reachable both via email link (new-user signup completion or existing-user magic link) and via an in-app pending-invitations indicator checked on every login
+- [ ] `invitations.status` includes `rejected`; only explicit Accept creates a `project_members` row
+- [ ] Self-exit (`leave project`) implemented, requiring only baseline membership, going through the same last-admin guardrail as removal
+- [ ] Both removal-by-admin and self-exit write to `activity_log`
+
+**Document viewing & CSV (per `Architecture.md` §3.12)**
+- [ ] CSV added as a supported upload type
+- [ ] In-app tabular viewer (CSV + Excel) in the Documents tab — read-only scrollable grid, client-side parsed
+- [ ] PDF/DOCX remain download-only — no viewer built for these, out of scope
+
+**Real content pass**
+- [ ] Landing page copy finalized with real, accurate project description — no placeholder/lorem-ipsum content
+- [ ] About page reflects the actual platform per `PRD.md` §2 Vision
+- [ ] Support page has real contact/process information
+- [ ] Settings and Profile pages fully functional with real fields, no stub UI
+- [ ] Privacy Policy and Terms of Service pages, linked in the footer alongside About/Support
+
+**Security addition**
 - [ ] 2FA via Supabase Auth's native MFA support
+
+**Final verification**
+- [ ] Full end-to-end pass across every page (landing, auth, dashboard, Explorer, map, documents, analytics, settings, profile, about, support) with no console errors, no broken renders, no stuck loading states
 - [ ] `memory.md` updated with a full audit summary — what was found and fixed, not just "audit complete"
 
 ---

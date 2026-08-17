@@ -105,8 +105,14 @@ export default function AboutUsPage() {
       </main>
       
       <footer className="border-t border-border-subtle bg-surface py-12 mt-12">
-        <div className="container mx-auto px-6 text-center text-muted-foreground text-sm">
-          <p>© {new Date().getFullYear()} Wildlife Research Platform. Open Source Research Tools.</p>
+        <div className="container mx-auto px-6 text-center text-muted-foreground text-sm flex flex-col md:flex-row items-center justify-between gap-4">
+          <p>© {new Date().getFullYear()} WildlifeData. Built for wildlife research.</p>
+          <div className="flex gap-6 justify-center">
+            <Link href="/about-us" className="hover:text-foreground transition-colors">About</Link>
+            <Link href="/privacy" className="hover:text-foreground transition-colors">Privacy Policy</Link>
+            <Link href="/terms" className="hover:text-foreground transition-colors">Terms of Service</Link>
+            <Link href="/contact" className="hover:text-foreground transition-colors">Contact</Link>
+          </div>
         </div>
       </footer>
     </div>

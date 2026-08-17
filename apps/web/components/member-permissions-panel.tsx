@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { fetchMemberPermissions, fetchPermissionCatalog, setPermissionOverride, clearPermissionOverride } from '@/lib/api';
 import { toast } from 'sonner';
 import { Shield, ShieldAlert, ShieldCheck } from 'lucide-react';
@@ -17,44 +17,65 @@ interface MemberPermissionsPanelProps {
 export function MemberPermissionsPanel({ projectId, userId, memberRole, onUpdate }: MemberPermissionsPanelProps) {
   const { hasPermission, refreshPermissions } = useProject();
   const canManageOverrides = hasPermission('permissions.manage_overrides');
-  
+
   const [loading, setLoading] = useState(canManageOverrides);
   const [role, setRole] = useState<string>('');
   const [resolved, setResolved] = useState<Record<string, boolean>>({});
   const [overrides, setOverrides] = useState<{ permission_key: string, effect: string }[]>([]);
-  
   const [catalog, setCatalog] = useState<string[]>([]);
   const [defaults, setDefaults] = useState<Record<string, string[]>>({});
 
-  useEffect(() => {
-    if (!canManageOverrides) {
-      return;
-    }
-
-    let isMounted = true;
-    Promise.all([
-      fetchMemberPermissions(projectId, userId),
-      fetchPermissionCatalog(projectId)
-    ]).then(([perms, cat]) => {
-      if (!isMounted) return;
+  const loadData = useCallback(async () => {
+    if (!canManageOverrides) return;
+    try {
+      const [perms, cat] = await Promise.all([
+        fetchMemberPermissions(projectId, userId),
+        fetchPermissionCatalog(projectId)
+      ]);
       setRole(perms.role);
       setResolved(perms.resolved);
       setOverrides(perms.overrides);
       setCatalog(cat.catalog);
       setDefaults(cat.defaults);
-      setLoading(false);
-    }).catch(err => {
+    } catch (err) {
       console.error(err);
-      if (isMounted) {
-        toast.error('Failed to load permissions');
-        setLoading(false);
-      }
-    });
+      toast.error('Failed to load permissions');
+    } finally {
+      setLoading(false);
+    }
+  }, [projectId, userId, canManageOverrides]);
 
+  useEffect(() => {
+    let isMounted = true;
+    loadData().then(() => { if (!isMounted) return; });
     return () => { isMounted = false; };
-  }, [projectId, userId, canManageOverrides, memberRole]);
+  }, [loadData, memberRole]);
 
   const handleOverride = async (key: string, newEffect: 'grant' | 'revoke' | 'default') => {
+    // ── Optimistic update: apply change to local state immediately ──
+    const prevResolved = { ...resolved };
+    const prevOverrides = [...overrides];
+
+    // Compute new local override list
+    const nextOverrides = newEffect === 'default'
+      ? overrides.filter(o => o.permission_key !== key)
+      : [
+        ...overrides.filter(o => o.permission_key !== key),
+        { permission_key: key, effect: newEffect }
+      ];
+
+    // Compute new resolved value
+    const roleDefaults = defaults[role] || [];
+    const isGrantedByRole = roleDefaults.includes(key);
+    const nextResolved = {
+      ...resolved,
+      [key]: newEffect === 'default' ? isGrantedByRole : newEffect === 'grant'
+    };
+
+    setOverrides(nextOverrides);
+    setResolved(nextResolved);
+
+    // ── Background write ──
     try {
       if (newEffect === 'default') {
         await clearPermissionOverride(projectId, userId, key);
@@ -62,19 +83,18 @@ export function MemberPermissionsPanel({ projectId, userId, memberRole, onUpdate
         await setPermissionOverride(projectId, userId, key, newEffect);
       }
       toast.success('Permission updated');
-      
-      // Refresh local state
-      const perms = await fetchMemberPermissions(projectId, userId);
-      setRole(perms.role);
-      setResolved(perms.resolved);
-      setOverrides(perms.overrides);
-      if (onUpdate) onUpdate();
-      
+
       // If the user modified their own permissions, reload context
-      if (userId === (await supabase.auth.getSession()).data.session?.user?.id) {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (session?.user?.id === userId) {
         refreshPermissions();
       }
+
+      if (onUpdate) onUpdate();
     } catch (err: unknown) {
+      // Revert on failure
+      setOverrides(prevOverrides);
+      setResolved(prevResolved);
       const error = err as { response?: { data?: { error?: { message?: string } } } };
       toast.error(error.response?.data?.error?.message || 'Failed to update permission');
     }

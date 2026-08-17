@@ -9,7 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Trash, ChevronDown, ChevronUp } from "lucide-react";
+import { Trash, ChevronDown, ChevronUp, Bell, CheckCircle2, XCircle, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { MemberPermissionsPanel } from "@/components/member-permissions-panel";
 
@@ -36,14 +36,26 @@ type Invite = {
   created_at: string;
 };
 
+type MyPendingInvite = {
+  id: string;
+  project_id: string;
+  email: string;
+  role: string;
+  status: string;
+  created_at: string;
+  projects?: { id: string; name: string };
+};
+
 export default function MembersPage() {
   const [user, setUser] = useState<User | null>(null);
-  const { activeProject, hasPermission } = useProject();
+  const { activeProject, hasPermission, refreshProjects, refreshPendingInvites } = useProject();
   
   const [members, setMembers] = useState<Member[]>([]);
   const [invites, setInvites] = useState<Invite[]>([]);
+  const [myPendingInvites, setMyPendingInvites] = useState<MyPendingInvite[]>([]);
   const [loading, setLoading] = useState(true);
   const [expandedPermissionsId, setExpandedPermissionsId] = useState<string | null>(null);
+  const [actingOnInvite, setActingOnInvite] = useState<Record<string, 'accept' | 'reject'>>({});
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
@@ -57,10 +69,10 @@ export default function MembersPage() {
   const [isInviting, setIsInviting] = useState(false);
 
   // My role in this project
-  const myRole = activeProject?.role || 'viewer';
   const canInviteMembers = hasPermission('members.invite');
   const canChangeRoles = hasPermission('members.change_role');
   const canRemoveMembers = hasPermission('members.remove');
+  const myRole = activeProject?.role || 'viewer';
 
   const fetchData = useCallback(async () => {
     if (!activeProject) {
@@ -69,12 +81,14 @@ export default function MembersPage() {
     }
     try {
       setLoading(true);
-      const [membersRes, invitesRes] = await Promise.all([
+      const [membersRes, invitesRes, myInvitesRes] = await Promise.all([
         api.get(`/projects/${activeProject.id}/members`),
-        api.get(`/projects/${activeProject.id}/invites`)
+        api.get(`/projects/${activeProject.id}/invites`),
+        api.get('/invitations/pending'),
       ]);
       setMembers(membersRes.data as Member[]);
       setInvites(invitesRes.data as Invite[]);
+      setMyPendingInvites(myInvitesRes.data as MyPendingInvite[]);
     } catch (err: unknown) {
       const error = err as { response?: { data?: { error?: { message?: string } } } };
       toast.error(error.response?.data?.error?.message || "Failed to load members");
@@ -84,7 +98,6 @@ export default function MembersPage() {
   }, [activeProject]);
 
   useEffect(() => {
-    // eslint-disable-next-line
     fetchData();
   }, [fetchData]);
 
@@ -147,18 +160,103 @@ export default function MembersPage() {
     }
   };
 
-  if (loading) return <div className="p-4">Loading...</div>;
+  const handleAcceptMyInvite = async (invite: MyPendingInvite) => {
+    setActingOnInvite(prev => ({ ...prev, [invite.id]: 'accept' }));
+    try {
+      await api.post(`/invitations/${invite.id}/accept`);
+      toast.success(`Joined "${invite.projects?.name || 'project'}" as ${invite.role.replace('_', ' ')}`);
+      await Promise.all([refreshProjects(), refreshPendingInvites()]);
+      fetchData();
+    } catch (err: unknown) {
+      const e = err as { response?: { data?: { error?: { message?: string } } } };
+      toast.error(e.response?.data?.error?.message || 'Failed to accept invitation');
+      setActingOnInvite(prev => { const n = { ...prev }; delete n[invite.id]; return n; });
+    }
+  };
+
+  const handleRejectMyInvite = async (invite: MyPendingInvite) => {
+    setActingOnInvite(prev => ({ ...prev, [invite.id]: 'reject' }));
+    try {
+      await api.post(`/invitations/${invite.id}/reject`);
+      toast.success('Invitation declined');
+      await refreshPendingInvites();
+      fetchData();
+    } catch (err: unknown) {
+      const e = err as { response?: { data?: { error?: { message?: string } } } };
+      toast.error(e.response?.data?.error?.message || 'Failed to decline invitation');
+      setActingOnInvite(prev => { const n = { ...prev }; delete n[invite.id]; return n; });
+    }
+  };
+
+  if (loading) return <div className="p-4 text-muted-foreground text-sm">Loading...</div>;
 
   return (
     <div className="space-y-6 max-w-4xl">
       <div>
         <h2 className="text-xl font-bold tracking-tight">Members & Invites</h2>
-        <p className="text-muted-foreground">
+        <p className="text-muted-foreground text-sm mt-1">
           Manage who has access to {activeProject?.name}
         </p>
       </div>
 
-      {/* Invites Section */}
+      {/* ── My Pending Invitations (from other projects) ────────────────── */}
+      {myPendingInvites.length > 0 && (
+        <Card className="border-accent-amber/30 bg-accent-amber/5">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base flex items-center gap-2">
+              <Bell className="h-4 w-4 text-accent-amber" />
+              My Pending Invitations
+              <span className="ml-auto text-xs font-normal bg-accent-amber/20 text-accent-amber px-2 py-0.5 rounded-full">
+                {myPendingInvites.length}
+              </span>
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {myPendingInvites.map(invite => (
+              <div
+                key={invite.id}
+                className="flex items-center justify-between p-3 rounded-lg border border-border-subtle bg-surface gap-3"
+              >
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-semibold truncate">
+                    {invite.projects?.name || 'Unknown Project'}
+                  </p>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Role: <span className="text-accent-forest font-medium capitalize">{invite.role.replace('_', ' ')}</span>
+                  </p>
+                </div>
+                <div className="flex gap-2 shrink-0">
+                  <Button
+                    size="sm"
+                    onClick={() => handleAcceptMyInvite(invite)}
+                    disabled={!!actingOnInvite[invite.id]}
+                    className="bg-accent-forest hover:bg-accent-forest/90 text-white h-8 px-3 text-xs"
+                  >
+                    {actingOnInvite[invite.id] === 'accept'
+                      ? <><Loader2 className="h-3 w-3 animate-spin mr-1" />Joining…</>
+                      : <><CheckCircle2 className="h-3 w-3 mr-1" />Accept</>
+                    }
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => handleRejectMyInvite(invite)}
+                    disabled={!!actingOnInvite[invite.id]}
+                    className="border-border-subtle h-8 px-3 text-xs"
+                  >
+                    {actingOnInvite[invite.id] === 'reject'
+                      ? <><Loader2 className="h-3 w-3 animate-spin mr-1" />Declining…</>
+                      : <><XCircle className="h-3 w-3 mr-1" />Decline</>
+                    }
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
+
+      {/* ── Invite New Member ────────────────────────────────────────────── */}
       {canInviteMembers && (
         <div className="bg-surface border border-border-subtle rounded-xl p-6">
           <h2 className="text-sm font-semibold mb-4">Invite New Member</h2>
@@ -181,7 +279,7 @@ export default function MembersPage() {
                 id="role"
                 value={inviteRole}
                 onChange={e => setInviteRole(e.target.value)}
-                className="flex h-10 w-full rounded-md border border-border-subtle bg-surface-sunken px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                className="flex h-10 w-full rounded-md border border-border-subtle bg-surface-sunken px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               >
                 <option value="viewer">Viewer</option>
                 <option value="researcher">Researcher</option>
@@ -196,36 +294,38 @@ export default function MembersPage() {
         </div>
       )}
 
+      {/* ── Pending Project Invites (sent by admins) ─────────────────────── */}
       {invites.length > 0 && (
         <Card>
           <CardHeader>
-            <CardTitle className="text-lg">Pending Invites</CardTitle>
+            <CardTitle className="text-base">Pending Invites</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="space-y-4">
+            <div className="space-y-3">
               {invites.map(invite => (
                 <div key={invite.id} className="flex items-center justify-between p-3 rounded-lg border border-border bg-surface-sunken">
                   <div className="flex flex-col">
                     <span className="font-medium text-sm">{invite.email}</span>
-                    <span className="text-xs text-muted-foreground">Invited as {invite.role}</span>
+                    <span className="text-xs text-muted-foreground capitalize">
+                      {invite.role.replace('_', ' ')}
+                    </span>
                   </div>
-                  <div className="h-8 text-xs border border-border-subtle rounded bg-surface-sunken flex items-center px-2 text-muted-foreground capitalize">
-                    {invite.role.replace('_', ' ')}
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs text-muted-foreground">
+                      {new Date(invite.created_at).toLocaleDateString()}
+                    </span>
+                    {canInviteMembers && (
+                      <Button 
+                        variant="ghost" 
+                        size="icon" 
+                        className="h-8 w-8 text-muted-foreground hover:text-error hover:bg-error/10"
+                        onClick={() => handleRevokeInvite(invite.id)}
+                        title="Revoke Invite"
+                      >
+                        <Trash className="h-4 w-4" />
+                      </Button>
+                    )}
                   </div>
-                        
-                  {canInviteMembers ? (
-                    <Button 
-                      variant="ghost" 
-                      size="icon" 
-                      className="h-8 w-8 text-muted-foreground hover:text-foreground"
-                      onClick={() => handleRevokeInvite(invite.id)}
-                      title="Revoke Invite"
-                    >
-                      <Trash className="h-4 w-4" />
-                    </Button>
-                  ) : (
-                    <div className="w-8" />
-                  )}
                 </div>
               ))}
             </div>
@@ -233,42 +333,50 @@ export default function MembersPage() {
         </Card>
       )}
 
+      {/* ── Project Members ───────────────────────────────────────────────── */}
       <Card>
         <CardHeader>
-          <CardTitle className="text-lg">Project Members</CardTitle>
+          <CardTitle className="text-base">
+            Project Members
+            <span className="ml-2 text-xs font-normal text-muted-foreground">({members.length})</span>
+          </CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="space-y-4">
+          <div className="space-y-3">
+            {members.length === 0 && (
+              <p className="text-sm text-muted-foreground text-center py-4">No members yet.</p>
+            )}
             {members.map(member => {
+              const isMe = member.user.id === user?.id;
               const canEditThisMember = canChangeRoles && 
                 (myRole === 'admin' || (myRole === 'project_lead' && member.role !== 'admin')) &&
-                member.user.id !== user?.id;
+                !isMe;
                 
               const canRemoveThisMember = canRemoveMembers && 
                 (myRole === 'admin' || (myRole === 'project_lead' && member.role !== 'admin')) &&
-                member.user.id !== user?.id;
+                !isMe;
 
               return (
                 <div key={member.id} className="p-4 bg-surface rounded-xl border border-border-subtle">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-3">
-                      <div className="h-10 w-10 rounded-full bg-accent-amber/20 flex items-center justify-center text-accent-amber font-semibold">
+                      <div className="h-10 w-10 rounded-full bg-accent-amber/20 flex items-center justify-center text-accent-amber font-semibold text-sm">
                         {member.user.full_name?.charAt(0) || member.user.email.charAt(0).toUpperCase()}
                       </div>
                       <div>
                         <div className="text-sm font-semibold flex items-center gap-2">
-                          {member.user.full_name || 'No Name'}
-                          {member.user.id === user?.id && <span className="text-[10px] bg-accent-forest/10 text-accent-forest px-2 py-0.5 rounded-full">You</span>}
+                          {member.user.full_name || member.user.email.split('@')[0]}
+                          {isMe && <span className="text-[10px] bg-accent-forest/10 text-accent-forest px-2 py-0.5 rounded-full">You</span>}
                         </div>
                         <div className="text-xs text-muted-foreground">{member.user.email}</div>
                       </div>
                     </div>
-                    <div className="flex items-center gap-4">
+                    <div className="flex items-center gap-2">
                       <select
                         value={member.role}
                         onChange={(e) => handleRoleChange(member.user.id, e.target.value)}
                         disabled={!canEditThisMember}
-                        className="h-8 text-xs border border-border-subtle rounded bg-surface-sunken focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="h-8 text-xs border border-border-subtle rounded bg-surface-sunken px-2 focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         <option value="viewer">Viewer</option>
                         <option value="researcher">Researcher</option>
@@ -276,13 +384,13 @@ export default function MembersPage() {
                         {myRole === 'admin' && <option value="admin">Admin</option>}
                       </select>
                       
-                      
                       {canRemoveThisMember ? (
                         <Button 
                           variant="ghost" 
                           size="icon" 
                           className="h-8 w-8 text-error hover:text-error hover:bg-error/10"
                           onClick={() => handleRemoveMember(member.user.id)}
+                          title="Remove member"
                         >
                           <Trash className="h-4 w-4" />
                         </Button>
@@ -293,7 +401,7 @@ export default function MembersPage() {
                       <Button
                         variant="outline"
                         size="sm"
-                        className="h-8 text-xs ml-2 flex items-center gap-1"
+                        className="h-8 text-xs flex items-center gap-1"
                         onClick={() => setExpandedPermissionsId(expandedPermissionsId === member.user.id ? null : member.user.id)}
                       >
                         {expandedPermissionsId === member.user.id ? (

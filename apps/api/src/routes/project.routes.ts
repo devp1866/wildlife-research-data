@@ -37,6 +37,9 @@ router.get('/invites', requireMembership(), invitesController.getInvites); // Ba
 router.post('/invites', requirePermission('members.invite'), invitesController.createInvite);
 router.post('/invites/:inviteId/revoke', requirePermission('members.invite'), invitesController.revokeInvite);
 
+// Self-exit — only requires baseline membership (not members.remove)
+router.post('/leave', requireMembership(), invitesController.leaveProject);
+
 // Members
 router.get('/members', requireMembership(), membersController.getMembers); // Baseline viewer
 router.put('/members/:userId', requirePermission('members.change_role'), membersController.updateMemberRole);
@@ -100,6 +103,7 @@ router.get('/map/sightings', mapController.getMapSightings);
 router.get('/documents', documentsController.getDocuments); // Baseline viewer
 router.post('/documents/upload', requirePermission('documents.upload'), upload.single('file'), documentsController.uploadDocument);
 router.get('/documents/:documentId/download', requirePermission('documents.download'), documentsController.getDocumentDownloadUrl);
+router.get('/documents/:documentId/content', requirePermission('documents.download'), documentsController.getDocumentContent);
 router.patch('/documents/:documentId', requireMembership({ minRole: 'researcher' }), documentsController.updateDocument);
 router.delete('/documents/:documentId', requirePermission('documents.delete'), documentsController.deleteDocument);
 router.post('/documents/:documentId/tags', requireMembership({ minRole: 'researcher' }), documentsController.assignDocumentTag);

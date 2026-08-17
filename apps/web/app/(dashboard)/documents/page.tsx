@@ -20,7 +20,7 @@ import {
   fetchDocuments, uploadDocument, updateDocument, deleteDocument, getDocumentDownloadUrl
 } from "../../../lib/api";
 import { useProject } from "../../../contexts/ProjectContext";
-
+import { DocumentTableViewer } from "@/components/document-table-viewer";
 import { toast } from 'sonner';
 
 interface FolderItem {
@@ -163,7 +163,7 @@ export default function DocumentsPage() {
   const [renameDocDialog, setRenameDocDialog] = useState<{ isOpen: boolean; id?: string; name?: string }>({ isOpen: false });
   const [newDocName, setNewDocName] = useState('');
 
-  const [viewerDoc, setViewerDoc] = useState<{ url: string; filename: string; type: string } | null>(null);
+  const [viewerDoc, setViewerDoc] = useState<{ url: string; downloadUrl: string; filename: string; type: string } | null>(null);
 
   const loadFolders = useCallback(async () => {
     if (!activeProjectId) return;
@@ -248,13 +248,9 @@ export default function DocumentsPage() {
   const handleViewDocument = async (doc: DocumentItem) => {
     if (!activeProjectId) return;
     try {
-      const url = await getDocumentDownloadUrl(activeProjectId, doc.id);
-      let viewerUrl = url;
-      const isOfficeFile = doc.file_type.includes('word') || doc.file_type.includes('excel') || doc.file_type.includes('spreadsheet') || doc.filename.endsWith('.xlsx') || doc.filename.endsWith('.docx');
-      if (isOfficeFile) {
-        viewerUrl = `https://view.officeapps.live.com/op/embed.aspx?src=${encodeURIComponent(url)}`;
-      }
-      setViewerDoc({ url: viewerUrl, filename: doc.filename, type: doc.file_type });
+      const downloadUrl = await getDocumentDownloadUrl(activeProjectId, doc.id);
+      const contentUrl = `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api'}/projects/${activeProjectId}/documents/${doc.id}/content`;
+      setViewerDoc({ url: contentUrl, downloadUrl, filename: doc.filename, type: doc.file_type });
     } catch (error) {
       console.error(error);
     }
@@ -389,7 +385,7 @@ export default function DocumentsPage() {
           <div className="flex items-center gap-3 shrink-0">
             {uploadError && <span className="text-sm text-accent-rust">{uploadError}</span>}
             <div className="relative">
-              <input type="file" id="doc-upload" className="absolute inset-0 w-full h-full opacity-0 cursor-pointer" accept=".pdf,.xlsx,.xls,.docx,.doc" onChange={handleFileUpload} disabled={isUploading} />
+              <input type="file" id="doc-upload" className="absolute inset-0 w-full h-full opacity-0 cursor-pointer" accept=".pdf,.xlsx,.xls,.docx,.doc,.csv,text/csv" onChange={handleFileUpload} disabled={isUploading} />
               <Button disabled={isUploading} className="bg-accent-forest hover:bg-accent-forest/90 text-white">
                 {isUploading ? 'Uploading...' : 'Upload Document'}
               </Button>
@@ -530,12 +526,16 @@ export default function DocumentsPage() {
           <DialogHeader className="p-4 border-b border-border-subtle shrink-0">
             <DialogTitle className="font-heading text-lg">{viewerDoc?.filename}</DialogTitle>
           </DialogHeader>
-          <div className="flex-1 w-full bg-surface-sunken relative">
+          <div className="flex-1 w-full bg-surface-sunken relative overflow-hidden">
             {viewerDoc && (
-              <iframe 
-                src={viewerDoc.url} 
-                className="w-full h-full border-none"
-                title={viewerDoc.filename}
+              <DocumentTableViewer
+                url={viewerDoc.url}
+                filename={viewerDoc.filename}
+                fileType={viewerDoc.type}
+                withAuth={true}
+                onDownload={() => {
+                  if (viewerDoc) window.open(viewerDoc.downloadUrl, '_blank');
+                }}
               />
             )}
           </div>

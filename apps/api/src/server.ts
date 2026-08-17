@@ -1,5 +1,7 @@
 import express from 'express';
 import cors from 'cors';
+import helmet from 'helmet';
+import rateLimit from 'express-rate-limit';
 import dotenv from 'dotenv';
 import { supabase } from './db/supabase';
 import { testS3Connection } from './services/storage.service';
@@ -13,11 +15,83 @@ import { startDetectWorker } from './jobs/detect-species.worker';
 
 dotenv.config();
 
+// ─── Startup env var validation ───────────────────────────────────────────────
+const REQUIRED_ENV = [
+  'SUPABASE_URL',
+  'SUPABASE_SERVICE_ROLE_KEY',
+  'AWS_ACCESS_KEY_ID',
+  'AWS_SECRET_ACCESS_KEY',
+  'AWS_S3_BUCKET_NAME',
+  'AWS_REGION',
+  'REDIS_URL',
+];
+
+const missingEnv = REQUIRED_ENV.filter(k => !process.env[k]);
+if (missingEnv.length > 0) {
+  console.error(
+    `[startup] Missing required environment variables: ${missingEnv.join(', ')}\n` +
+    `Ensure these are set in your .env file. Refer to .env.example for required keys.`
+  );
+  process.exit(1);
+}
+// ─────────────────────────────────────────────────────────────────────────────
+
 const app = express();
 const port = process.env.PORT || 3001;
 
-app.use(cors());
+// ─── Security Middleware ───────────────────────────────────────────────────────
+// helmet: sets secure HTTP headers (disables X-Powered-By, sets sane CSP/HSTS defaults)
+app.use(helmet({
+  crossOriginResourcePolicy: { policy: 'cross-origin' }, // allow presigned S3 URLs in img tags
+}));
+
+// CORS: locked to configured allowed origins (not wildcard *)
+const allowedOrigins = (process.env.ALLOWED_ORIGINS || 'http://localhost:3000')
+  .split(',')
+  .map(o => o.trim())
+  .filter(Boolean);
+
+app.use(cors({
+  origin: (origin, callback) => {
+    // Allow requests with no origin (server-to-server, curl, health checks)
+    if (!origin) return callback(null, true);
+    if (allowedOrigins.includes(origin)) return callback(null, true);
+    return callback(new Error(`CORS: origin ${origin} not allowed`));
+  },
+  credentials: true,
+}));
+
 app.use(express.json());
+
+// General rate limit: 1000 req per 15 min per IP
+const generalLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 1000,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: { code: 'RATE_LIMIT', message: 'Too many requests. Please wait and try again.' } },
+});
+
+// Auth endpoint rate limit: 20 req per 15 min (login/register are expensive)
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: { code: 'RATE_LIMIT', message: 'Too many login attempts. Please try again later.' } },
+});
+
+// Upload rate limit: 30 req per hour per IP
+const uploadLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: { code: 'RATE_LIMIT', message: 'Upload rate limit reached. Please wait before uploading more files.' } },
+});
+
+app.use(generalLimiter);
+// ─────────────────────────────────────────────────────────────────────────────
 
 // Public routes
 app.get('/health', (req, res) => {
@@ -51,11 +125,16 @@ app.get('/test-connections', async (req, res) => {
   res.json(results);
 });
 
+// Apply tighter auth rate limit to auth-related endpoints
+app.use('/api/users/sync', authLimiter);
+// Upload endpoints
+app.use('/api/projects/:projectId/sightings/upload', uploadLimiter);
+app.use('/api/projects/:projectId/documents/upload', uploadLimiter);
+
 // Protected routes (apply auth middleware to everything below)
 app.use('/api', authMiddleware);
 
 // Test Route for RBAC (Phase 1 Manual Test)
-// Requires the user to have at least 'viewer' role on the project
 app.get('/api/projects/:projectId/data', 
   requireMembership(),
   (req, res) => {
@@ -72,6 +151,5 @@ app.use(errorMiddleware);
 
 app.listen(port, () => {
   console.log(`API Gateway listening at http://localhost:${port}`);
-  // Start the ML detection worker alongside the server
   startDetectWorker();
 });

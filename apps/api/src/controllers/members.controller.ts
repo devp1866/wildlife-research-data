@@ -55,6 +55,13 @@ export const removeMember = async (req: AuthenticatedRequest, res: Response, nex
 
     await checkLockoutGuardrail(projectId, { removedUserId: userId });
 
+    // Get user's email so we can also revoke any pending invites
+    const { data: userData } = await supabase
+      .from('users')
+      .select('email')
+      .eq('id', userId)
+      .single();
+
     const { error } = await supabase
       .from('project_members')
       .delete()
@@ -62,6 +69,17 @@ export const removeMember = async (req: AuthenticatedRequest, res: Response, nex
       .eq('user_id', userId);
 
     if (error) throw error;
+
+    // Also revoke any pending invitations for this user so they cannot re-join
+    // via an old invite link without a new explicit invitation from an admin
+    if (userData?.email) {
+      await supabase
+        .from('invitations')
+        .update({ status: 'revoked' })
+        .eq('project_id', projectId)
+        .eq('email', userData.email)
+        .eq('status', 'pending');
+    }
 
     res.json({ message: 'Member removed successfully' });
   } catch (error) {

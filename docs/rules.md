@@ -10,7 +10,7 @@
 Only use these unless a new library is explicitly approved and added here (with a one-line reason in `memory.md`).
 
 **Frontend**
-- Next.js, React, Tailwind CSS, ShadCN UI, Recharts, Axios, `date-fns` (dates), `zod` (validation), `react-hook-form`, `react-leaflet` + `leaflet` (map — Leaflet decided over Mapbox GL as of Phase 5, per `Architecture.md` tech stack table), `supercluster` (client-side map marker clustering)
+- Next.js, React, Tailwind CSS, ShadCN UI, Recharts, Axios, `date-fns` (dates), `zod` (validation), `react-hook-form`, `react-leaflet` + `leaflet` (map — Leaflet decided over Mapbox GL as of Phase 5, per `Architecture.md` tech stack table), `supercluster` (client-side map marker clustering), `xlsx` (SheetJS, client-side Excel parsing for the document viewer), `papaparse` (client-side CSV parsing)
 
 **Backend**
 - Express, `@supabase/supabase-js` (Postgres + Auth only), `@aws-sdk/client-s3` + `@aws-sdk/s3-request-presigner` (object storage), BullMQ, `ioredis`, `zod` (shared validation), `jsonwebtoken` (only if not fully delegated to Supabase Auth), `multer` or equivalent for upload handling, `winston` or `pino` for logging, `exceljs` (streaming `.xlsx` generation for sightings export — approved as of Phase 4.9, use its streaming writer API, not the in-memory workbook API, for large exports)
