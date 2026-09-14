@@ -3,12 +3,26 @@ import { supabase } from './supabase-client';
 const getApiUrl = () => typeof window !== 'undefined' ? '/api' : (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api');
 
 export async function getAuthHeaders() {
-  const { data: { session } } = await supabase.auth.getSession();
+  // Always attempt a token refresh if within 60s of expiry, or if no session
+  let { data: { session } } = await supabase.auth.getSession();
+  if (!session) {
+    // Try refreshing — handles the case where the page loaded with an expired token
+    const { data: refreshed } = await supabase.auth.refreshSession();
+    session = refreshed.session;
+  } else if (session.expires_at) {
+    const expiresAt = session.expires_at * 1000; // convert from seconds to ms
+    const nowMs = Date.now();
+    if (expiresAt - nowMs < 60_000) {
+      // Token expires in less than 60s — proactively refresh
+      const { data: refreshed } = await supabase.auth.refreshSession();
+      if (refreshed.session) session = refreshed.session;
+    }
+  }
   if (!session) throw new Error('Not authenticated');
-  
+
   return {
     'Authorization': `Bearer ${session.access_token}`,
-    'Content-Type': 'application/json'
+    'Content-Type': 'application/json',
   };
 }
 

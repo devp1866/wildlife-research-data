@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { useProject } from '@/contexts/ProjectContext';
 import { CheckCircle2, XCircle, AlertTriangle, BarChart2 } from 'lucide-react';
 import { LazyImage } from '@/components/lazy-image';
+import { toast } from 'sonner';
 
 interface Sighting {
   id: string;
@@ -195,7 +196,7 @@ export default function ReviewPage() {
       await verifySighting(projectId, sighting.id);
       setSightings(prev => prev.filter(s => s.id !== sighting.id));
     } catch {
-      alert('Failed to confirm sighting.');
+      toast.error('Failed to confirm sighting.');
     } finally {
       setProcessing(p => ({ ...p, [sighting.id]: false }));
     }
@@ -208,7 +209,7 @@ export default function ReviewPage() {
       await verifySighting(projectId, sighting.id, corrected);
       setSightings(prev => prev.filter(s => s.id !== sighting.id));
     } catch {
-      alert('Failed to correct sighting.');
+      toast.error('Failed to correct sighting.');
     } finally {
       setProcessing(p => ({ ...p, [sighting.id]: false }));
     }

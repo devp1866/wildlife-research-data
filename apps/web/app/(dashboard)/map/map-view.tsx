@@ -681,6 +681,22 @@ export default function MapView() {
           />
         </MapContainer>
 
+        {/* Empty state — shown when loaded but no sightings have GPS */}
+        {!loading && points.length === 0 && (
+          <div
+            className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none"
+            style={{ zIndex: 500 }}
+          >
+            <div className="bg-surface/95 backdrop-blur-sm rounded-2xl border border-border-subtle shadow-xl p-8 max-w-sm text-center pointer-events-auto">
+              <MapPin className="h-10 w-10 mx-auto text-muted-foreground/40 mb-4" />
+              <h3 className="font-heading font-semibold text-foreground mb-2">No sightings on the map</h3>
+              <p className="text-sm text-muted-foreground leading-relaxed">
+                None of your sightings in this view have GPS coordinates. Assign a camera with a known location, or manually set a location on individual sightings in the Explorer.
+              </p>
+            </div>
+          </div>
+        )}
+
         {/* Cluster List Panel */}
         {clusterListPoints && (
           <ClusterListPanel

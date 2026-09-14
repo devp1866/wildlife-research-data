@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardFooter } from "@/components/ui/card";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 
 export default function LoginPage() {
@@ -15,6 +15,7 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const router = useRouter();
+  const searchParams = useSearchParams();
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -35,7 +36,10 @@ export default function LoginPage() {
       } catch {
         // MFA check failed non-fatally — proceed to dashboard
       }
-      router.push('/explorer');
+      // Honour redirect param (e.g. bounced from auth-guarded page), fallback to /dashboard
+      const redirect = searchParams.get('redirect');
+      const destination = redirect && redirect.startsWith('/') ? redirect : '/dashboard';
+      router.push(destination);
     }
   };
 

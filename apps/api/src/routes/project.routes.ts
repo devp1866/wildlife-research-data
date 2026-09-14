@@ -54,6 +54,7 @@ router.delete('/folders/:folderId', requirePermission('folders.manage'), folders
 
 // Tags
 router.get('/tags', tagsController.getTags); // Baseline viewer
+router.get('/tags/:tagId/sighting-count', tagsController.getSightingCountForTag); // For delete confirmation
 router.post('/tags', requirePermission('tags.manage'), tagsController.createTag);
 router.put('/tags/:tagId', requirePermission('tags.manage'), tagsController.updateTag);
 router.delete('/tags/:tagId', requirePermission('tags.manage'), tagsController.deleteTag);

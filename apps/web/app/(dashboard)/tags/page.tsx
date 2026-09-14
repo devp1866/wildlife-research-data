@@ -1,115 +1,162 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { Tag, Plus, Edit, Trash, MoreHorizontal } from "lucide-react";
+import { useState, useEffect, useCallback } from "react";
+import { Tag, Plus, Edit, Trash, MoreHorizontal, AlertTriangle, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import {
+  AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogCancel, AlertDialogAction
+} from "@/components/ui/alert-dialog";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
-import { 
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger 
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger
 } from "@/components/ui/dropdown-menu";
 import { fetchTags, createTag, updateTag, deleteTag } from "../../../lib/api";
 import { useProject } from "../../../contexts/ProjectContext";
 import { toast } from 'sonner';
+import { api } from "../../../lib/api";
+
+interface TagItem {
+  id: string;
+  name: string;
+  type: string;
+  version: number;
+}
 
 export default function TagsPage() {
-  const { activeProjectId: projectId } = useProject();
-  
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const [tags, setTags] = useState<any[]>([]);
+  const { activeProjectId: projectId, hasPermission } = useProject();
+
+  const [tags, setTags] = useState<TagItem[]>([]);
   const [loading, setLoading] = useState(true);
 
-  // Modal State
+  // Create/Edit modal
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [newTagName, setNewTagName] = useState("");
   const [newTagType, setNewTagType] = useState("manual");
-  const [tagToEdit, setTagToEdit] = useState<{id: string, name: string, version: number} | null>(null);
+  const [tagToEdit, setTagToEdit] = useState<TagItem | null>(null);
+  const [saving, setSaving] = useState(false);
 
-  const loadTags = () => {
+  // Delete confirmation
+  const [tagToDelete, setTagToDelete] = useState<{ tag: TagItem; sightingCount: number } | null>(null);
+  const [loadingDeleteInfo, setLoadingDeleteInfo] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
+  const canManage = hasPermission('tags.manage');
+
+  const loadTags = useCallback(() => {
     if (!projectId) return;
     setLoading(true);
+    // fetchTags returns the array directly (not { data: [] })
     fetchTags(projectId)
-      .then(res => setTags(res.data))
-      .catch(console.error)
+      .then((res: TagItem[] | unknown) => {
+        setTags(Array.isArray(res) ? res : []);
+      })
+      .catch(() => toast.error('Failed to load tags'))
       .finally(() => setLoading(false));
-  };
+  }, [projectId]);
 
   useEffect(() => {
     if (!projectId) return;
-    // Delay load to avoid synchronous setState warning
-    const timer = setTimeout(() => {
-      loadTags();
-    }, 0);
-    return () => clearTimeout(timer);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projectId]);
+    const t = setTimeout(loadTags, 0);
+    return () => clearTimeout(t);
+  }, [projectId, loadTags]);
 
   const handleSaveTag = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!projectId || !newTagName) return;
+    if (!projectId || !newTagName.trim()) return;
+    setSaving(true);
     try {
       if (tagToEdit) {
-        await updateTag(projectId, tagToEdit.id, newTagName, tagToEdit.version);
+        await updateTag(projectId, tagToEdit.id, newTagName.trim(), tagToEdit.version);
+        toast.success('Tag renamed');
       } else {
-        await createTag(projectId, newTagName, newTagType);
+        await createTag(projectId, newTagName.trim(), newTagType);
+        toast.success('Tag created');
       }
       setIsModalOpen(false);
       setNewTagName("");
       setTagToEdit(null);
       loadTags();
     } catch (err: unknown) {
-      console.error(err);
       const error = err as Error;
-      if (error.message && error.message.includes('CONFLICT_DUPLICATE')) {
+      if (error.message?.includes('CONFLICT_DUPLICATE')) {
         toast.error('A tag with this name already exists in this project.');
-      } else if (error.message && error.message.includes('CONFLICT_STALE_VERSION')) {
+      } else if (error.message?.includes('CONFLICT_STALE_VERSION')) {
         toast.error('Conflict: This tag was changed by someone else. Please refresh.');
       } else {
         toast.error('Failed to save tag');
       }
+    } finally {
+      setSaving(false);
     }
   };
 
-  const handleDeleteTag = async (tagId: string) => {
-    if (!projectId || !confirm('Are you sure you want to delete this tag?')) return;
+  const handleRequestDelete = async (tag: TagItem) => {
+    if (!projectId) return;
+    setLoadingDeleteInfo(true);
     try {
-      await deleteTag(projectId, tagId);
+      // Fetch how many sightings use this tag
+      const res = await api.get(`/projects/${projectId}/tags/${tag.id}/sighting-count`);
+      const count = (res as { data?: { count?: number } }).data?.count ?? 0;
+      setTagToDelete({ tag, sightingCount: count });
+    } catch {
+      // If count endpoint fails, still allow deletion with unknown count
+      setTagToDelete({ tag, sightingCount: -1 });
+    } finally {
+      setLoadingDeleteInfo(false);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!projectId || !tagToDelete) return;
+    setDeleting(true);
+    try {
+      await deleteTag(projectId, tagToDelete.tag.id);
+      toast.success(`Tag "${tagToDelete.tag.name}" deleted`);
+      setTagToDelete(null);
       loadTags();
-    } catch (err) {
-      console.error(err);
+    } catch {
+      toast.error('Failed to delete tag');
+    } finally {
+      setDeleting(false);
     }
   };
 
   return (
     <div className="flex flex-col h-screen overflow-hidden bg-base text-foreground">
+      {/* Header */}
       <div className="h-14 border-b border-border-subtle bg-surface flex items-center justify-between px-6 shrink-0">
         <h2 className="font-heading font-semibold text-lg flex items-center">
           <Tag className="h-5 w-5 mr-2 text-accent-forest" /> Tags Management
         </h2>
-        <Button size="sm" onClick={() => {
-          setTagToEdit(null);
-          setNewTagName("");
-          setNewTagType("manual");
-          setIsModalOpen(true);
-        }} className="bg-accent-forest text-white hover:opacity-90">
-          <Plus className="h-4 w-4 mr-2" /> Create Tag
-        </Button>
+        {canManage && (
+          <Button size="sm" onClick={() => {
+            setTagToEdit(null);
+            setNewTagName("");
+            setNewTagType("manual");
+            setIsModalOpen(true);
+          }} className="bg-accent-forest text-white hover:opacity-90">
+            <Plus className="h-4 w-4 mr-2" /> Create Tag
+          </Button>
+        )}
       </div>
 
       <ScrollArea className="flex-1 p-6">
         <div className="max-w-4xl mx-auto space-y-6">
           {loading ? (
-            <p className="text-muted-foreground text-center py-10">Loading tags...</p>
+            <div className="flex items-center justify-center py-16">
+              <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+            </div>
           ) : tags.length === 0 ? (
             <div className="text-center py-12 border border-dashed border-border-subtle rounded-xl">
               <Tag className="h-10 w-10 mx-auto text-muted-foreground/50 mb-3" />
               <h3 className="text-lg font-medium text-foreground mb-1">No tags found</h3>
-              <p className="text-sm text-muted-foreground max-w-md mx-auto">Create manual tags to organize and categorize your sightings.</p>
+              <p className="text-sm text-muted-foreground max-w-md mx-auto">
+                Create manual tags to organize and categorize your sightings.
+              </p>
             </div>
           ) : (
             <div className="bg-surface border border-border-subtle rounded-lg overflow-hidden shadow-sm">
@@ -118,7 +165,7 @@ export default function TagsPage() {
                   <tr>
                     <th className="px-6 py-3 font-medium text-muted-foreground">Tag Name</th>
                     <th className="px-6 py-3 font-medium text-muted-foreground">Type</th>
-                    <th className="px-6 py-3 font-medium text-muted-foreground w-16"></th>
+                    {canManage && <th className="px-6 py-3 font-medium text-muted-foreground w-16" />}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border-subtle">
@@ -126,29 +173,38 @@ export default function TagsPage() {
                     <tr key={tag.id} className="hover:bg-surface-sunken/50 transition-colors">
                       <td className="px-6 py-4 font-medium">{tag.name}</td>
                       <td className="px-6 py-4">
-                        <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-medium tracking-wide uppercase ${tag.type === 'auto' ? 'bg-accent-amber/20 text-accent-amber' : 'bg-surface-sunken border border-border-subtle text-muted-foreground'}`}>
+                        <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-medium tracking-wide uppercase ${
+                          tag.type === 'auto'
+                            ? 'bg-accent-amber/20 text-accent-amber'
+                            : 'bg-surface-sunken border border-border-subtle text-muted-foreground'
+                        }`}>
                           {tag.type}
                         </span>
                       </td>
-                      <td className="px-6 py-4 text-right">
-                        <DropdownMenu>
-                          <DropdownMenuTrigger className="h-8 w-8 inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors hover:bg-accent hover:text-accent-foreground text-muted-foreground">
-                              <MoreHorizontal className="h-4 w-4" />
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end">
-                            <DropdownMenuItem onClick={() => {
-                              setTagToEdit(tag);
-                              setNewTagName(tag.name);
-                              setIsModalOpen(true);
-                            }}>
-                              <Edit className="h-4 w-4 mr-2" /> Rename
-                            </DropdownMenuItem>
-                            <DropdownMenuItem className="text-error focus:bg-error/10" onClick={() => handleDeleteTag(tag.id)}>
-                              <Trash className="h-4 w-4 mr-2" /> Delete
-                            </DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      </td>
+                      {canManage && (
+                        <td className="px-6 py-4 text-right">
+                          <DropdownMenu>
+                            <DropdownMenuTrigger className="h-8 w-8 inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors hover:bg-surface-sunken text-muted-foreground" disabled={loadingDeleteInfo}>
+                              {loadingDeleteInfo ? <Loader2 className="h-4 w-4 animate-spin" /> : <MoreHorizontal className="h-4 w-4" />}
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end">
+                              <DropdownMenuItem onClick={() => {
+                                setTagToEdit(tag);
+                                setNewTagName(tag.name);
+                                setIsModalOpen(true);
+                              }}>
+                                <Edit className="h-4 w-4 mr-2" /> Rename
+                              </DropdownMenuItem>
+                              <DropdownMenuItem
+                                className="text-error focus:bg-error/10"
+                                onClick={() => handleRequestDelete(tag)}
+                              >
+                                <Trash className="h-4 w-4 mr-2" /> Delete
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>
@@ -158,6 +214,7 @@ export default function TagsPage() {
         </div>
       </ScrollArea>
 
+      {/* Create / Edit tag dialog */}
       <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
         <DialogContent>
           <DialogHeader>
@@ -171,18 +228,55 @@ export default function TagsPage() {
                   id="tagName"
                   value={newTagName}
                   onChange={(e) => setNewTagName(e.target.value)}
-                  placeholder="e.g. Needs Review"
+                  placeholder="e.g. Verified Elephant"
                   autoFocus
                 />
               </div>
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setIsModalOpen(false)}>Cancel</Button>
-              <Button type="submit">{tagToEdit ? 'Save Changes' : 'Create Tag'}</Button>
+              <Button type="submit" disabled={!newTagName.trim() || saving}>
+                {saving ? <><Loader2 className="h-4 w-4 animate-spin mr-2" />Saving…</> : tagToEdit ? 'Save Changes' : 'Create Tag'}
+              </Button>
             </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
+
+      {/* Delete confirmation AlertDialog */}
+      <AlertDialog open={!!tagToDelete} onOpenChange={open => !open && setTagToDelete(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2 text-error">
+              <AlertTriangle className="h-5 w-5" /> Delete Tag?
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-sm text-muted-foreground space-y-2">
+              <span>
+                You are about to delete the tag <strong className="text-foreground">"{tagToDelete?.tag.name}"</strong>.
+              </span>
+              {tagToDelete && tagToDelete.sightingCount > 0 && (
+                <span className="block mt-1 text-warning font-medium">
+                  ⚠ This tag is used on {tagToDelete.sightingCount} sighting{tagToDelete.sightingCount !== 1 ? 's' : ''}. Deleting it will remove it from all of them.
+                </span>
+              )}
+              {tagToDelete && tagToDelete.sightingCount === 0 && (
+                <span className="block mt-1">This tag is not used on any sightings.</span>
+              )}
+              <span className="block mt-1">This action cannot be undone.</span>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleConfirmDelete}
+              disabled={deleting}
+              className="bg-error hover:bg-error/90 text-white"
+            >
+              {deleting ? <><Loader2 className="h-4 w-4 animate-spin mr-2" />Deleting…</> : 'Yes, Delete Tag'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

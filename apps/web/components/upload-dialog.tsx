@@ -9,6 +9,8 @@ import { Badge } from "@/components/ui/badge";
 import { UploadCloud, X, FileImage, FileVideo, CheckCircle2, AlertCircle, MapPin } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { getAuthHeaders, fetchCameras, Camera } from "@/lib/api";
+// getApiUrl is kept in sync with the rest of the app — reads NEXT_PUBLIC_API_URL or proxies via Next.js
+const getApiUrl = () => typeof window !== 'undefined' ? '/api' : (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api');
 import { LocationPicker, LatLng } from "@/components/location-picker";
 import { toast } from 'sonner';
 
@@ -33,7 +35,7 @@ interface UploadFile {
 // Location mode: which source is active for this batch
 type LocationMode = 'none' | 'camera' | 'manual';
 
-const API_URL = 'http://localhost:3001/api';
+// API URL is now resolved dynamically via getApiUrl() — see import section above
 
 export function UploadDialog({ isOpen, onClose, projectId, folderId, onUploadComplete }: UploadDialogProps) {
   const [files, setFiles] = useState<UploadFile[]>([]);
@@ -98,7 +100,7 @@ export function UploadDialog({ isOpen, onClose, projectId, folderId, onUploadCom
       // We use XMLHttpRequest here to track upload progress
       return new Promise<boolean>((resolve) => {
         const xhr = new XMLHttpRequest();
-        xhr.open('POST', `${API_URL}/projects/${projectId}/sightings/upload`);
+        xhr.open('POST', `${getApiUrl()}/projects/${projectId}/sightings/upload`);
         
         Object.entries(headers).forEach(([key, value]) => {
           if (key.toLowerCase() !== 'content-type') {

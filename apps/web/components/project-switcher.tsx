@@ -17,6 +17,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { createProject } from '@/lib/api';
+import { toast } from 'sonner';
 
 export default function ProjectSwitcher({ collapsed = false }: { collapsed?: boolean }) {
   const { projects, activeProjectId, setActiveProjectId, refreshProjects } = useProject();
@@ -36,9 +37,9 @@ export default function ProjectSwitcher({ collapsed = false }: { collapsed?: boo
       setActiveProjectId(res.id);
       setIsCreateOpen(false);
       setNewProjectName('');
-    } catch (err) {
-      console.error('Failed to create project', err);
-      alert('Failed to create project');
+      toast.success(`Project "${res.name}" created`);
+    } catch {
+      toast.error('Failed to create project. Please try again.');
     } finally {
       setCreating(false);
     }

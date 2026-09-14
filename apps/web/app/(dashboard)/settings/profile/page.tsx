@@ -17,7 +17,7 @@ export default function ProfileSettingsPage() {
     supabase.auth.getUser().then(({ data: { user } }) => {
       if (user) {
         setEmail(user.email || "");
-        setDisplayName(user.user_metadata?.display_name || "");
+        setDisplayName(user.user_metadata?.full_name || user.user_metadata?.display_name || "");
       }
       setLoading(false);
     });
@@ -29,7 +29,7 @@ export default function ProfileSettingsPage() {
     setMessage(null);
     try {
       const { error } = await supabase.auth.updateUser({
-        data: { display_name: displayName }
+        data: { full_name: displayName }  // unified key — matches syncUser on API side
       });
       if (error) throw error;
       setMessage({ type: 'success', text: 'Profile updated successfully.' });

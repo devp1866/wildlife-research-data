@@ -12,11 +12,27 @@ export const getTags = async (req: AuthenticatedRequest, res: Response, next: Ne
       .order('name');
       
     if (error) throw error;
-    res.json({ data });
+    res.json(data); // Return array directly — consistent with other list endpoints
   } catch (error) {
     next(error);
   }
 };
+
+// Returns how many sightings currently use a specific tag (for delete confirmation UI)
+export const getSightingCountForTag = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  try {
+    const { projectId, tagId } = req.params;
+    const { count, error } = await supabase
+      .from('sighting_tags')
+      .select('sighting_id', { count: 'exact', head: true })
+      .eq('tag_id', tagId);
+    if (error) throw error;
+    res.json({ count: count ?? 0 });
+  } catch (error) {
+    next(error);
+  }
+};
+
 
 export const createTag = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {

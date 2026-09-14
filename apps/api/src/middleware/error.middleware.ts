@@ -1,4 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
+import path from 'path';
+import fs from 'fs';
 
 // Define a consistent error shape as per rules.md §3
 export interface AppError {
@@ -20,9 +22,17 @@ export class APIError extends Error {
   }
 }
 
+const LOG_FILE = path.join(process.cwd(), 'error.log');
+
 export const errorMiddleware = (err: any, req: Request, res: Response, next: NextFunction) => {
   console.error(`[Error] ${err.message}`, err.stack);
-  require('fs').appendFileSync('c:/PERSONAL/Working/Wildlife-Research/apps/api/error-log.txt', `[Error] ${err.message}\n${err.stack}\n\n`);
+
+  // Write to error.log relative to CWD — works on any OS/environment
+  try {
+    fs.appendFileSync(LOG_FILE, `[${new Date().toISOString()}] ${err.message}\n${err.stack ?? ''}\n\n`);
+  } catch {
+    // Log write failure is non-fatal; already logged to console above
+  }
 
   if (err instanceof APIError) {
     return res.status(err.statusCode).json({

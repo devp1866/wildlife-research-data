@@ -320,7 +320,7 @@ export default function ExplorerPage() {
         if (!mounted) return;
         setFolders(foldersRes.data);
         setFlatFolders(foldersRes.flatList || foldersRes.data);
-        setTags(tagsRes.data);
+        setTags(Array.isArray(tagsRes) ? tagsRes : (tagsRes as any).data || []);
         setSightings(sightingsRes.data);
         setCameras(camerasRes);
         
@@ -439,7 +439,7 @@ export default function ExplorerPage() {
       setDeleteFolderDialog(null);
     } catch (err) {
       console.error(err);
-      alert('Failed to delete folder');
+      toast.error('Failed to delete folder');
     } finally {
       setIsDeletingFolder(false);
     }

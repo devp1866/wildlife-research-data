@@ -71,7 +71,7 @@ export function PresenceIndicator() {
           const userMeta = user.user_metadata as { full_name?: string } | undefined;
           await channel.track({
             user_id: user.id,
-            email: user.email,
+            // email intentionally omitted — do not broadcast emails via realtime
             full_name: userMeta?.full_name || '',
             online_at: new Date().toISOString(),
           });

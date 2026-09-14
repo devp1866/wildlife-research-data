@@ -98,32 +98,35 @@ app.get('/health', (req, res) => {
   res.json({ status: 'ok' });
 });
 
-app.get('/test-connections', async (req, res) => {
-  const results: Record<string, string> = {};
-  
-  try {
-    const { data, error } = await supabase.from('projects').select('id').limit(1);
-    results.supabase = error ? `Error: ${error.message}` : 'Connected';
-  } catch (err: any) {
-    results.supabase = `Error: ${err.message}`;
-  }
+// Connection test — dev/staging only, requires auth
+if (process.env.NODE_ENV !== 'production') {
+  app.get('/test-connections', authMiddleware, async (req, res) => {
+    const results: Record<string, string> = {};
+    
+    try {
+      const { data, error } = await supabase.from('projects').select('id').limit(1);
+      results.supabase = error ? `Error: ${error.message}` : 'Connected';
+    } catch (err: any) {
+      results.supabase = `Error: ${err.message}`;
+    }
 
-  try {
-    await testS3Connection();
-    results.s3 = 'Connected';
-  } catch (err: any) {
-    results.s3 = `Error: ${err.message}`;
-  }
+    try {
+      await testS3Connection();
+      results.s3 = 'Connected';
+    } catch (err: any) {
+      results.s3 = `Error: ${err.message}`;
+    }
 
-  try {
-    await testQueueConnection();
-    results.redis = 'Connected';
-  } catch (err: any) {
-    results.redis = `Error: ${err.message}`;
-  }
+    try {
+      await testQueueConnection();
+      results.redis = 'Connected';
+    } catch (err: any) {
+      results.redis = `Error: ${err.message}`;
+    }
 
-  res.json(results);
-});
+    res.json(results);
+  });
+}
 
 // Apply tighter auth rate limit to auth-related endpoints
 app.use('/api/users/sync', authLimiter);
