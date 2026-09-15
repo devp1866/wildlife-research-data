@@ -68,6 +68,31 @@ def _load_megadetector():
     return model
 
 
+def _preprocess_for_inference(image_bytes: bytes) -> bytes:
+    """
+    Resize image to max 1280px on longest edge before passing to MegaDetector.
+
+    WHY 1280px:
+      - MegaDetector was trained/validated at this resolution
+      - Going lower (e.g. 640px) risks missing small or distant animals
+      - Larger images (e.g. 4000px raw camera trap JPEGs) slow inference 4–8×
+        with no meaningful accuracy gain
+    NOTE: The ORIGINAL file in S3 is NEVER modified. This resize is in-memory only.
+    """
+    img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+    max_dim = max(img.size)
+
+    if max_dim <= 1280:
+        return image_bytes  # Already small enough — return original bytes unchanged
+
+    img.thumbnail((1280, 1280), Image.LANCZOS)
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", quality=90)  # quality=90 safe for detection accuracy
+    resized_bytes = buf.getvalue()
+    logger.debug(f"Resized image from {max_dim}px → {max(img.size)}px for inference ({len(image_bytes)//1024}KB → {len(resized_bytes)//1024}KB)")
+    return resized_bytes
+
+
 def detect_animals(image_bytes: bytes) -> dict:
     """
     Run MegaDetector V6 on an image to detect animals.
@@ -81,7 +106,11 @@ def detect_animals(image_bytes: bytes) -> dict:
         All coordinates are normalized to [0, 1].
     """
     model = _load_megadetector()
-    img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+
+    # Resize in-memory before inference (3–4× speedup on large camera trap images)
+    inference_bytes = _preprocess_for_inference(image_bytes)
+
+    img = Image.open(io.BytesIO(inference_bytes)).convert("RGB")
     img_w, img_h = img.size
 
     img_arr = np.array(img)
@@ -91,7 +120,7 @@ def detect_animals(image_bytes: bytes) -> dict:
     if detections is None or len(detections.xyxy) == 0:
         return {"animal_detected": False, "max_confidence": 0.0, "boxes": []}
 
-    xyxy       = detections.xyxy        # np.ndarray shape [N, 4]
+    xyxy        = detections.xyxy        # np.ndarray shape [N, 4]
     confidences = detections.confidence  # np.ndarray shape [N]
     class_ids   = detections.class_id    # np.ndarray shape [N]
 

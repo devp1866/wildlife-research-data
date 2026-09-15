@@ -14,6 +14,10 @@ export const getSightings = async (req: AuthenticatedRequest, res: Response, nex
     const { projectId } = req.params;
     const { folder, tags, sort, status, camera_id, location_status } = req.query;
 
+    // Pagination — hard cap at 500 to protect the server
+    const limit = Math.min(Number(req.query.limit) || 100, 500);
+    const offset = Number(req.query.offset) || 0;
+
     // Select cameras join so detail modal can show camera name + is_demo
     const selectString = tags 
       ? `*, species ( common_name, scientific_name ), cameras ( id, name, is_demo ), sighting_tags!inner ( tag_id )`
@@ -80,9 +84,15 @@ export const getSightings = async (req: AuthenticatedRequest, res: Response, nex
       query = query.order('timestamp', { ascending: true });
     } else if (sort === 'species') {
       query = query.order('species_id', { ascending: true });
+    } else if (sort === 'name_asc' || sort === 'name_desc' || sort === 'camera_asc') {
+      // These require in-memory sort — fetch with default order, sort after
+      query = query.order('timestamp', { ascending: false });
     } else {
       query = query.order('timestamp', { ascending: false });
     }
+
+    // Apply pagination range
+    query = query.range(offset, offset + limit - 1);
 
     let { data, error } = await query;
     if (error) throw error;
@@ -133,7 +143,15 @@ export const getSightings = async (req: AuthenticatedRequest, res: Response, nex
 
     const formattedData = await Promise.all(formattedPromises);
 
-    res.json({ data: formattedData });
+    res.json({
+      data: formattedData,
+      pagination: {
+        limit,
+        offset,
+        returned: formattedData.length,
+        hasMore: formattedData.length === limit, // If we got exactly `limit` rows, there may be more
+      },
+    });
   } catch (error) {
     next(error);
   }

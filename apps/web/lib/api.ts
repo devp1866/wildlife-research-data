@@ -156,7 +156,9 @@ export async function fetchSightings(
   status?: string,
   sort?: string,
   cameraId?: string,
-  locationStatus?: string
+  locationStatus?: string,
+  limit: number = 100,
+  offset: number = 0
 ) {
   const headers = await getAuthHeaders();
   
@@ -167,6 +169,8 @@ export async function fetchSightings(
   if (sort) params.append('sort', sort);
   if (cameraId) params.append('camera_id', cameraId);
   if (locationStatus && locationStatus !== 'all') params.append('location_status', locationStatus);
+  params.append('limit', String(limit));
+  params.append('offset', String(offset));
   
   const qs = params.toString();
   const url = `${getApiUrl()}/projects/${projectId}/sightings${qs ? `?${qs}` : ''}`;

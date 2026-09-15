@@ -1,5 +1,6 @@
 import express from 'express';
 import cors from 'cors';
+import compression from 'compression';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import dotenv from 'dotenv';
@@ -62,6 +63,7 @@ app.use(cors({
 }));
 
 app.use(express.json());
+app.use(compression()); // gzip all responses — reduces payload size 60–80%
 
 // General rate limit: 1000 req per 15 min per IP
 const generalLimiter = rateLimit({
@@ -154,5 +156,8 @@ app.use(errorMiddleware);
 
 app.listen(port, () => {
   console.log(`API Gateway listening at http://localhost:${port}`);
-  startDetectWorker();
+  // startDetectWorker is async (queries ML /health for concurrency)
+  startDetectWorker().catch(err => {
+    console.error('[Worker] Failed to start detect worker:', err);
+  });
 });

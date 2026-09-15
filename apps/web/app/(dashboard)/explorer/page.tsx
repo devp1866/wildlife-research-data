@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, memo } from "react";
 import { 
   Folder, FolderOpen, Tag, Image as ImageIcon, UploadCloud, 
   MoreHorizontal, Edit, Trash, FolderPlus, ChevronRight, ChevronDown,
@@ -26,6 +26,7 @@ import {
 import { UploadDialog } from "../../../components/upload-dialog";
 import { useSightingSelection } from "@/contexts/SightingSelectionContext";
 import { ProjectSettingsPanel } from "../../../components/project-settings-panel";
+import { LazyImage } from "../../../components/lazy-image";
 import { useProject } from "../../../contexts/ProjectContext";
 import { useRouter } from "next/navigation";
 import { useVirtualizer } from "@tanstack/react-virtual";
@@ -68,7 +69,96 @@ interface TagItem {
   type?: string;
 }
 
-import { LazyImage } from "../../../components/lazy-image";
+
+// ── Memoized Sighting Card ────────────────────────────────────────────────────
+// Wrapped in React.memo so it only re-renders when its own props change.
+// This prevents all visible cards from re-rendering when filters/sort change.
+const SightingCard = memo(function SightingCard({
+  s, isSelected, isSelectionMode, projectId, sightings, onSelect, onToggleSelection, onDragStart, onGoToReview
+}: {
+  s: SightingItem;
+  isSelected: boolean;
+  isSelectionMode: boolean;
+  projectId: string | null;
+  sightings: SightingItem[];
+  onSelect: (id: string, data: Record<string, unknown>, ctx: { clusterSightings: string[]; currentIndex: number }) => void;
+  onToggleSelection: (id: string) => void;
+  onDragStart: (e: React.DragEvent, id: string) => void;
+  onGoToReview: () => void;
+}) {
+  const metadata = s.metadata || {};
+  const title = metadata.original_filename || s.id.slice(0, 8);
+  const cls = metadata.classification;
+  const needsReview = s.status === 'needs_review';
+
+  return (
+    <div
+      key={s.id}
+      draggable={!isSelectionMode}
+      onDragStart={(e) => onDragStart(e, s.id)}
+      onClick={() => {
+        if (isSelectionMode) {
+          onToggleSelection(s.id);
+        } else {
+          const index = sightings.findIndex(x => x.id === s.id);
+          onSelect(s.id, s as unknown as Record<string, unknown>, {
+            clusterSightings: sightings.map(x => x.id),
+            currentIndex: index !== -1 ? index : 0,
+          });
+        }
+      }}
+      className={`border rounded-xl overflow-hidden transition-all cursor-pointer group relative bg-surface
+        ${isSelected ? 'border-accent-forest ring-2 ring-accent-forest/30 shadow-md' : 'border-border-subtle hover:border-accent-forest/40 hover:shadow-md'}
+        ${isSelectionMode ? '' : 'hover:-translate-y-0.5'}
+      `}
+      style={{ transition: 'transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease' }}
+    >
+      {isSelectionMode && (
+        <div className="absolute top-2 left-2 z-10">
+          <Checkbox
+            checked={isSelected}
+            onCheckedChange={() => onToggleSelection(s.id)}
+            className=" data-[state=checked]:border-accent-forest data-[state=unchecked]:bg-surface/80 backdrop-blur-sm"
+          />
+        </div>
+      )}
+      <div className="aspect-4/3 relative isolate overflow-hidden bg-surface-sunken">
+        <LazyImage projectId={projectId ?? ''} sighting={s} />
+        {needsReview && !isSelectionMode && (
+          <button
+            className="absolute bottom-2 right-2 z-20 opacity-0 group-hover:opacity-100 transition-opacity bg-warning/90 hover:bg-warning text-white text-[10px] px-2 py-0.5 rounded-full flex items-center gap-1 backdrop-blur-sm"
+            onClick={(e) => { e.stopPropagation(); onGoToReview(); }}
+          >
+            <ExternalLink className="h-3 w-3" /> Review
+          </button>
+        )}
+      </div>
+      <div className="p-3">
+        <div className="flex items-start justify-between gap-2 mb-1">
+          <h3 className="font-heading font-medium truncate text-sm flex-1" title={title}>{title}</h3>
+          {cls?.confidence && (
+            <span className="font-mono text-[10px] text-muted-foreground bg-surface-sunken px-1.5 py-0.5 rounded shrink-0">
+              {(cls.confidence * 100).toFixed(0)}%
+            </span>
+          )}
+        </div>
+        {cls?.species && (
+          <p className="text-xs text-accent-forest font-medium capitalize mb-1 truncate">{cls.species}</p>
+        )}
+        <p className="font-mono text-[10px] text-muted-foreground">
+          {(() => { const ts = s.timestamp || s.created_at; return ts ? `${new Date(ts).toLocaleDateString()} ${new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : '—'; })()}
+        </p>
+        <div className="flex flex-wrap items-center gap-1.5 mt-2">
+          {s.status === 'needs_review' && <Badge className="bg-warning/90 text-white border-none shadow text-[10px] px-1.5 py-0">Needs Review</Badge>}
+          {s.status === 'auto_tagged' && <Badge className="bg-accent-forest/90 text-white border-none shadow text-[10px] px-1.5 py-0">Auto Tagged</Badge>}
+          {s.status === 'verified' && <Badge className="bg-success/90 text-white border-none shadow text-[10px] px-1.5 py-0">Verified</Badge>}
+          {(s.status === 'unprocessed' || s.status === 'processing') && <Badge className="bg-surface/80 text-muted-foreground border-border-subtle text-[10px] px-1.5 py-0">Processing...</Badge>}
+        </div>
+      </div>
+    </div>
+  );
+});
+// ─────────────────────────────────────────────────────────────────────────────
 
 // Folder tree node
 function FolderNode({ 
@@ -915,103 +1005,20 @@ export default function ExplorerPage() {
                       }}
                       className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 pb-4"
                     >
-                      {itemsInRow.map(s => {
-                        const metadata = s.metadata || {};
-                        const title = metadata.original_filename || s.id.slice(0, 8);
-                        const cls = metadata.classification;
-                        const isSelected = selectedSightings.includes(s.id);
-                        const needsReview = s.status === 'needs_review';
-
-                        return (
-                          <div
-                            key={s.id}
-                            draggable={!isSelectionMode}
-                            onDragStart={(e) => handleDragStart(e, s.id)}
-                            onClick={() => {
-                              if (isSelectionMode) {
-                                toggleSelection(s.id);
-                              } else {
-                                const index = sightings.findIndex(x => x.id === s.id);
-                                selectSighting(s.id, s as unknown as Record<string, unknown>, {
-                                  clusterSightings: sightings.map(x => x.id),
-                                  currentIndex: index !== -1 ? index : 0
-                                });
-                              }
-                            }}
-                            className={`border rounded-xl overflow-hidden transition-all cursor-pointer group relative bg-surface
-                              ${isSelected ? 'border-accent-forest ring-2 ring-accent-forest/30 shadow-md' : 'border-border-subtle hover:border-accent-forest/40 hover:shadow-md'}
-                              ${isSelectionMode ? '' : 'hover:-translate-y-0.5'}
-                            `}
-                            style={{ transition: 'transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease' }}
-                          >
-                            {/* Selection checkbox */}
-                            {isSelectionMode && (
-                              <div className="absolute top-2 left-2 z-10">
-                                <Checkbox
-                                  checked={isSelected}
-                                  onCheckedChange={() => toggleSelection(s.id)}
-                                  className=" data-[state=checked]:border-accent-forest data-[state=unchecked]:bg-surface/80 backdrop-blur-sm"
-                                />
-                              </div>
-                            )}
-
-                            {/* Image */}
-                            <div className="aspect-4/3 relative isolate overflow-hidden bg-surface-sunken">
-                              <LazyImage projectId={projectId} sighting={s} />
-
-                              {/* Review shortcut on needs_review */}
-                              {needsReview && !isSelectionMode && (
-                                <button
-                                  className="absolute bottom-2 right-2 z-20 opacity-0 group-hover:opacity-100 transition-opacity bg-warning/90 hover:bg-warning text-white text-[10px] px-2 py-0.5 rounded-full flex items-center gap-1 backdrop-blur-sm"
-                                  onClick={(e) => { e.stopPropagation(); router.push('/review'); }}
-                                >
-                                  <ExternalLink className="h-3 w-3" /> Review
-                                </button>
-                              )}
-                            </div>
-
-                            {/* Card info */}
-                            <div className="p-3">
-                              <div className="flex items-start justify-between gap-2 mb-1">
-                                <h3 className="font-heading font-medium truncate text-sm flex-1" title={title}>{title}</h3>
-                                {cls?.confidence && (
-                                  <span className="font-mono text-[10px] text-muted-foreground bg-surface-sunken px-1.5 py-0.5 rounded shrink-0">
-                                    {(cls.confidence * 100).toFixed(0)}%
-                                  </span>
-                                )}
-                              </div>
-                              {cls?.species && (
-                                <p className="text-xs text-accent-forest font-medium capitalize mb-1 truncate">{cls.species}</p>
-                              )}
-                              <p className="font-mono text-[10px] text-muted-foreground">
-                                {(() => { const ts = s.timestamp || s.created_at; return ts ? `${new Date(ts).toLocaleDateString()} ${new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : '—'; })()}
-                              </p>
-                              <div className="flex flex-wrap items-center gap-1.5 mt-2">
-                                {s.status === 'needs_review' && (
-                                  <Badge className="bg-warning/90 text-white border-none shadow text-[10px] px-1.5 py-0">
-                                    Needs Review
-                                  </Badge>
-                                )}
-                                {s.status === 'auto_tagged' && (
-                                  <Badge className="bg-accent-forest/90 text-white border-none shadow text-[10px] px-1.5 py-0">
-                                    Auto Tagged
-                                  </Badge>
-                                )}
-                                {s.status === 'verified' && (
-                                  <Badge className="bg-success/90 text-white border-none shadow text-[10px] px-1.5 py-0">
-                                    Verified
-                                  </Badge>
-                                )}
-                                {(s.status === 'unprocessed' || s.status === 'processing') && (
-                                  <Badge className="bg-surface/80 text-muted-foreground border-border-subtle text-[10px] px-1.5 py-0">
-                                    Processing...
-                                  </Badge>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })}
+                      {itemsInRow.map(s => (
+                        <SightingCard
+                          key={s.id}
+                          s={s}
+                          isSelected={selectedSightings.includes(s.id)}
+                          isSelectionMode={isSelectionMode}
+                          projectId={projectId}
+                          sightings={sightings}
+                          onSelect={selectSighting}
+                          onToggleSelection={toggleSelection}
+                          onDragStart={handleDragStart}
+                          onGoToReview={() => router.push('/review')}
+                        />
+                      ))}
                     </div>
                   );
                 })}

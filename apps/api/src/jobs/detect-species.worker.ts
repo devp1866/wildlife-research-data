@@ -188,8 +188,33 @@ async function processJob(job: Job<DetectSpeciesJobData>): Promise<void> {
   }
 }
 
-export function startDetectWorker() {
-  detectQueue.process('detect-species', 5, processJob);
+async function getRecommendedConcurrency(): Promise<number> {
+  // Allow manual override via env var (for advanced users)
+  const override = process.env.ML_CONCURRENCY_OVERRIDE;
+  if (override && !isNaN(Number(override))) {
+    const n = Number(override);
+    console.log(`[Worker] ML_CONCURRENCY_OVERRIDE set — using concurrency=${n}`);
+    return n;
+  }
+
+  const mlUrl = process.env.ML_SERVICE_URL || 'http://127.0.0.1:8000';
+  try {
+    const res = await fetch(`${mlUrl}/health`, { signal: AbortSignal.timeout(3000) });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const body = await res.json() as { device?: string; recommended_concurrency?: number };
+    const concurrency = body.recommended_concurrency ?? 1;
+    console.log(`[Worker] ML service device: ${body.device ?? 'unknown'} → concurrency=${concurrency}`);
+    return concurrency;
+  } catch (err) {
+    console.warn(`[Worker] Could not reach ML service health endpoint — defaulting to concurrency=1 (CPU-safe). Error: ${err}`);
+    return 1; // Always safe fallback for CPU-only
+  }
+}
+
+export async function startDetectWorker() {
+  const concurrency = await getRecommendedConcurrency();
+
+  detectQueue.process('detect-species', concurrency, processJob);
 
   detectQueue.on('completed', (job) => {
     console.log(`[Worker] Job ${job.id} completed.`);
@@ -199,6 +224,6 @@ export function startDetectWorker() {
     console.error(`[Worker] Job ${job.id} failed:`, err.message);
   });
 
-  console.log('[Worker] detect-species worker started.');
+  console.log(`[Worker] detect-species worker started (concurrency=${concurrency}).`);
   return detectQueue;
 }
