@@ -1,6 +1,24 @@
 User-agent: *
-Allow: /
-Disallow: /dashboard/
-Disallow: /settings/
 
+# Disallow all authenticated/private app routes — no crawl needed
+Disallow: /dashboard
+Disallow: /explorer
+Disallow: /review
+Disallow: /map
+Disallow: /cameras
+Disallow: /tags
+Disallow: /analytics
+Disallow: /documents
+Disallow: /settings
+Disallow: /invitations
+Disallow: /api/
+
+# Allow public marketing pages
+Allow: /
+Allow: /about-us
+Allow: /contact
+Allow: /privacy
+Allow: /terms
+
+# Point to sitemap
 Sitemap: https://wildlife-research.org/sitemap.xml

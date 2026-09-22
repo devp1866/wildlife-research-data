@@ -2,6 +2,7 @@
 
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { fetchProjects, syncUser, fetchMemberPermissions, fetchMyPendingInvites } from '@/lib/api';
+import { supabase } from '@/lib/supabase-client';
 
 export interface Project {
   id: string;
@@ -23,6 +24,7 @@ interface ProjectContextType {
   refreshPermissions: () => Promise<void>;
   pendingInvites: PendingInvite[];
   refreshPendingInvites: () => Promise<void>;
+  processingCount: number; // live count of sightings currently being processed
 }
 
 const ProjectContext = createContext<ProjectContextType | undefined>(undefined);
@@ -43,6 +45,7 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [loading, setLoading] = useState(true);
   const [permissions, setPermissions] = useState<Record<string, boolean>>({});
   const [pendingInvites, setPendingInvites] = useState<PendingInvite[]>([]);
+  const [processingCount, setProcessingCount] = useState(0);
 
   const loadPermissions = useCallback(async (projectId: string) => {
     try {
@@ -114,6 +117,40 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
     };
   }, [loadProjects]);
 
+  // ── Live processing count via Supabase realtime ────────────────────────────
+  useEffect(() => {
+    if (!activeProjectId) return;
+
+    // Initial fetch
+    supabase
+      .from('sightings')
+      .select('id', { count: 'exact', head: true })
+      .eq('project_id', activeProjectId)
+      .in('status', ['processing', 'unprocessed'])
+      .then(({ count }) => setProcessingCount(count ?? 0));
+
+    // Realtime subscription
+    const channel = supabase
+      .channel(`processing-${activeProjectId}`)
+      .on('postgres_changes', {
+        event: '*',
+        schema: 'public',
+        table: 'sightings',
+        filter: `project_id=eq.${activeProjectId}`,
+      }, async () => {
+        // Re-fetch count on any sightings change
+        const { count } = await supabase
+          .from('sightings')
+          .select('id', { count: 'exact', head: true })
+          .eq('project_id', activeProjectId)
+          .in('status', ['processing', 'unprocessed']);
+        setProcessingCount(count ?? 0);
+      })
+      .subscribe();
+
+    return () => { supabase.removeChannel(channel); };
+  }, [activeProjectId]);
+
   const activeProject = projects.find(p => p.id === activeProjectId) ?? null;
 
   const hasPermission = useCallback((key: string) => {
@@ -151,6 +188,7 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
       refreshPermissions,
       pendingInvites,
       refreshPendingInvites,
+      processingCount: activeProjectId ? processingCount : 0,
     }}>
       {children}
     </ProjectContext.Provider>

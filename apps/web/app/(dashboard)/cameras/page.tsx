@@ -309,8 +309,24 @@ export default function CamerasPage() {
       <ScrollArea className="flex-1">
         <div className="p-6">
           {loading ? (
-            <div className="flex items-center justify-center py-16">
-              <div className="h-8 w-8 rounded-full border-4 border-accent-forest border-t-transparent animate-spin" />
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {Array.from({ length: 6 }).map((_, i) => (
+                <div key={i} className="border border-border-subtle rounded-xl p-4 animate-pulse space-y-3">
+                  <div className="flex items-center gap-3">
+                    <div className="h-10 w-10 rounded-lg bg-surface-sunken" />
+                    <div className="flex-1 space-y-1.5">
+                      <div className="h-3.5 bg-surface-sunken rounded w-2/3" />
+                      <div className="h-2.5 bg-surface-sunken rounded w-1/3" />
+                    </div>
+                  </div>
+                  <div className="h-2 bg-surface-sunken rounded w-full" />
+                  <div className="h-2 bg-surface-sunken rounded w-4/5" />
+                  <div className="flex gap-2 pt-1">
+                    <div className="h-7 bg-surface-sunken rounded flex-1" />
+                    <div className="h-7 bg-surface-sunken rounded w-8" />
+                  </div>
+                </div>
+              ))}
             </div>
           ) : error ? (
             <div className="flex items-center gap-2 text-warning bg-warning/10 border border-warning/20 rounded-lg p-4">

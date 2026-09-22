@@ -4,6 +4,12 @@ import compression from 'compression';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import dotenv from 'dotenv';
+import dns from 'node:dns';
+
+// Force Node.js (and its global fetch/undici) to resolve IPv4 addresses first.
+// This permanently fixes the `ConnectTimeoutError` / `ECONNRESET` when the API 
+// connects to Cloudflare/Supabase on networks where IPv6 is flaky.
+dns.setDefaultResultOrder('ipv4first');
 import { supabase } from './db/supabase';
 import { testS3Connection } from './services/storage.service';
 import { testQueueConnection } from './services/queue.service';

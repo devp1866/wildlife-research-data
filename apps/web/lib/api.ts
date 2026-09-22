@@ -197,10 +197,11 @@ export async function createManualSighting(projectId: string, data: Record<strin
 export async function fetchNeedsReview(projectId: string, sort: string = 'date_desc') {
   const headers = await getAuthHeaders();
   const qs = new URLSearchParams({ sort }).toString();
-  
   const res = await fetch(`${getApiUrl()}/projects/${projectId}/sightings/needs-review?${qs}`, { headers });
   if (!res.ok) throw new Error('Failed to fetch needs-review sightings');
-  return res.json();
+  const json = await res.json();
+  // Backend returns { data: [...] } — extract the array
+  return Array.isArray(json) ? json : (json.data ?? []);
 }
 
 export async function verifySighting(projectId: string, sightingId: string, correctedSpecies?: string, version?: number) {

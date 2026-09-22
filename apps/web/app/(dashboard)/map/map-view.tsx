@@ -34,6 +34,8 @@ import {
   X,
   Crosshair,
   Camera as CameraIcon,
+  Moon,
+  Sun,
 } from "lucide-react";
 import { LazyImage } from "@/components/lazy-image";
 
@@ -354,6 +356,9 @@ export default function MapView() {
   // Cluster list panel state
   const [clusterListPoints, setClusterListPoints] = useState<MapSightingPoint[] | null>(null);
 
+  // Dark map tiles toggle (2.6)
+  const [darkTiles, setDarkTiles] = useState(false);
+
   // Refs to avoid stale closures in event handlers
   const activeProjectIdRef = useRef(activeProjectId);
   const bboxRef = useRef(bbox);
@@ -593,6 +598,18 @@ export default function MapView() {
           Refresh
         </Button>
 
+        {/* 2.6 Dark tile toggle */}
+        <Button
+          variant="outline"
+          size="sm"
+          className={`h-8 text-xs ${darkTiles ? 'bg-slate-800 border-slate-600 text-slate-100 hover:bg-slate-700' : ''}`}
+          onClick={() => setDarkTiles(d => !d)}
+          title={darkTiles ? 'Switch to light map' : 'Switch to dark map'}
+        >
+          {darkTiles ? <Sun className="h-3.5 w-3.5 mr-1.5" /> : <Moon className="h-3.5 w-3.5 mr-1.5" />}
+          {darkTiles ? 'Light' : 'Dark'}
+        </Button>
+
         {hasPermission('sightings.download') && (
           <Button
             variant="outline"
@@ -660,11 +677,19 @@ export default function MapView() {
           className="z-0"
         >
           <InitialBboxCapture onBboxReady={handleMapRef} />
-          <TileLayer
-            attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-            url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-            maxZoom={19}
-          />
+          {darkTiles ? (
+            <TileLayer
+              attribution='&copy; <a href="https://carto.com">CARTO</a> &copy; <a href="https://www.openstreetmap.org/copyright">OSM</a>'
+              url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
+              maxZoom={20}
+            />
+          ) : (
+            <TileLayer
+              attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+              url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+              maxZoom={19}
+            />
+          )}
           <BboxWatcher
             onBboxChange={(newBbox) => {
               setBbox(newBbox);

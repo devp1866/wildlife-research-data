@@ -27,7 +27,7 @@ export function Sidebar() {
   const pathname = usePathname();
   const router = useRouter();
   const [collapsed, setCollapsed] = useState(false);
-  const { pendingInvites } = useProject();
+  const { pendingInvites, processingCount } = useProject();
 
   const hasPendingInvites = pendingInvites.length > 0;
 
@@ -70,19 +70,35 @@ export function Sidebar() {
         {navItems.map((item) => {
           const isActive = pathname.startsWith(item.href);
           const Icon = item.icon;
+          const showProcessingBadge = item.href === '/explorer' && processingCount > 0;
           return (
             <Link key={item.name} href={item.href} className="w-full">
               <Button 
                 variant="ghost" 
-                title={collapsed ? item.name : undefined}
+                title={collapsed ? `${item.name}${showProcessingBadge ? ` (${processingCount} processing)` : ''}` : undefined}
                 className={`justify-start h-10 ${collapsed ? "w-10 px-0 justify-center rounded-md" : "w-full px-3"} ${
                   isActive 
                     ? "bg-white/10 text-white font-medium" 
                     : "text-white/70 hover:text-white hover:bg-white/5"
                 }`}
               >
-                <Icon className={`h-5 w-5 ${collapsed ? "" : "mr-3"} ${isActive ? "text-accent-amber" : ""}`} />
-                {!collapsed && <span>{item.name}</span>}
+                <div className="relative">
+                  <Icon className={`h-5 w-5 ${collapsed ? "" : "mr-3"} ${isActive ? "text-accent-amber" : ""}`} />
+                  {/* 2.4 — Processing indicator dot */}
+                  {showProcessingBadge && (
+                    <span className="absolute -top-1 -right-1 h-2 w-2 bg-accent-amber rounded-full animate-pulse" />
+                  )}
+                </div>
+                {!collapsed && (
+                  <span className="flex-1 flex items-center gap-auto">
+                    {item.name}
+                    {showProcessingBadge && (
+                      <span className="ml-auto text-[10px] bg-accent-amber/20 text-accent-amber px-1.5 py-0.5 rounded-full font-mono">
+                        {processingCount}
+                      </span>
+                    )}
+                  </span>
+                )}
               </Button>
             </Link>
           );

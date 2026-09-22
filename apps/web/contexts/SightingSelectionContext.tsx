@@ -1,7 +1,7 @@
 "use client";
 
 import React, { createContext, useContext, useState, useRef, useCallback, ReactNode } from 'react';
-import { fetchMapSightingDetail, getMediaUrl } from '@/lib/api';
+import { fetchMapSightingDetail, getMediaUrl, fetchTags } from '@/lib/api';
 import { SightingDetailModal } from '@/components/sighting-detail-modal';
 import { useProject } from '@/contexts/ProjectContext';
 
@@ -42,6 +42,22 @@ export function SightingSelectionProvider({ children }: { children: ReactNode })
   const { activeProject } = useProject();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [navContext, setNavContext] = useState<NavigationContext | null>(null);
+  const [projectTags, setProjectTags] = useState<{id: string; name: string; type?: string}[]>([]);
+
+  React.useEffect(() => {
+    if (!activeProject) return;
+    
+    let isMounted = true;
+    fetchTags(activeProject.id)
+      .then(res => {
+        if (isMounted) {
+          setProjectTags(Array.isArray(res) ? res : (res as { data?: {id: string; name: string; type?: string}[] }).data || []);
+        }
+      })
+      .catch(console.error);
+      
+    return () => { isMounted = false; };
+  }, [activeProject]);
 
   // Typed to match the modal's prop exactly so TypeScript is satisfied.
   const [sightingData, setSightingData] = useState<SightingShape | null>(null);
@@ -109,7 +125,7 @@ export function SightingSelectionProvider({ children }: { children: ReactNode })
           onClose={clearSelection}
           sighting={sightingData}
           projectId={activeProject.id}
-          projectTags={[]}
+          projectTags={projectTags}
           onUpdated={() => {
             if (selectedId) selectSighting(selectedId);
           }}

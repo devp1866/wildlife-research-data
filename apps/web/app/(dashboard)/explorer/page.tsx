@@ -293,6 +293,10 @@ export default function ExplorerPage() {
   const [sightings, setSightings] = useState<SightingItem[]>([]);
   const [cameras, setCameras] = useState<Camera[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+  const [sightingsOffset, setSightingsOffset] = useState(0);
+  const PAGE_SIZE = 100;
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set());
   const [dragOverFolder, setDragOverFolder] = useState<string | null>(null);
   const [folderCounts, setFolderCounts] = useState<Record<string, { total: number, needs_review: number, verified: number }>>({});
@@ -364,10 +368,13 @@ export default function ExplorerPage() {
     if (!projectId) return;
     const camId = activeCamera === 'all' ? undefined : activeCamera;
     const locStatus = activeLocationStatus === 'all' ? undefined : activeLocationStatus;
-    fetchSightings(projectId, activeFolder || undefined, activeTags.join(',') || undefined, activeStatus, activeSort, camId, locStatus)
+    setSightingsOffset(0);
+    setLoading(true);
+    fetchSightings(projectId, activeFolder || undefined, activeTags.join(',') || undefined, activeStatus, activeSort, camId, locStatus, PAGE_SIZE, 0)
       .then(res => {
         setSightings(res.data);
-        // Check URL for sightingId to open modal automatically
+        setHasMore(res.pagination?.hasMore ?? false);
+        setSightingsOffset(res.data.length);
         const params = new URLSearchParams(window.location.search);
         const sid = params.get('sightingId');
         if (sid && !initialLoadDone.current) {
@@ -376,8 +383,24 @@ export default function ExplorerPage() {
           if (found) selectSighting(sid, found);
         }
       })
-      .catch(console.error);
+      .catch(console.error)
+      .finally(() => setLoading(false));
   }, [projectId, activeFolder, activeTags, activeStatus, activeSort, activeCamera, activeLocationStatus, selectSighting]);
+
+  const loadMore = useCallback(() => {
+    if (!projectId || loadingMore || !hasMore) return;
+    const camId = activeCamera === 'all' ? undefined : activeCamera;
+    const locStatus = activeLocationStatus === 'all' ? undefined : activeLocationStatus;
+    setLoadingMore(true);
+    fetchSightings(projectId, activeFolder || undefined, activeTags.join(',') || undefined, activeStatus, activeSort, camId, locStatus, PAGE_SIZE, sightingsOffset)
+      .then(res => {
+        setSightings(prev => [...prev, ...res.data]);
+        setHasMore(res.pagination?.hasMore ?? false);
+        setSightingsOffset(prev => prev + res.data.length);
+      })
+      .catch(console.error)
+      .finally(() => setLoadingMore(false));
+  }, [projectId, activeFolder, activeTags, activeStatus, activeSort, activeCamera, activeLocationStatus, loadingMore, hasMore, sightingsOffset]);
 
   // Auto-refresh processing sightings every 5 seconds
   useEffect(() => {
@@ -387,8 +410,12 @@ export default function ExplorerPage() {
     const intervalId = setInterval(() => {
       const camId = activeCamera === 'all' ? undefined : activeCamera;
       const locStatus = activeLocationStatus === 'all' ? undefined : activeLocationStatus;
-      fetchSightings(projectId, activeFolder || undefined, activeTags.join(',') || undefined, activeStatus, activeSort, camId, locStatus)
-        .then(res => setSightings(res.data))
+      fetchSightings(projectId, activeFolder || undefined, activeTags.join(',') || undefined, activeStatus, activeSort, camId, locStatus, PAGE_SIZE, 0)
+        .then(res => {
+          setSightings(res.data);
+          setHasMore(res.pagination?.hasMore ?? false);
+          setSightingsOffset(res.data.length);
+        })
         .catch(console.error);
     }, 5000);
 
@@ -404,14 +431,16 @@ export default function ExplorerPage() {
         const [foldersRes, tagsRes, sightingsRes, camerasRes] = await Promise.all([
           fetchFolders(projectId),
           fetchTags(projectId),
-          fetchSightings(projectId, undefined, undefined, activeStatus, activeSort),
+          fetchSightings(projectId, undefined, undefined, activeStatus, activeSort, undefined, undefined, PAGE_SIZE, 0),
           fetchCameras(projectId)
         ]);
         if (!mounted) return;
         setFolders(foldersRes.data);
         setFlatFolders(foldersRes.flatList || foldersRes.data);
-        setTags(Array.isArray(tagsRes) ? tagsRes : (tagsRes as any).data || []);
+        setTags(Array.isArray(tagsRes) ? tagsRes : (tagsRes as { data?: TagItem[] }).data || []);
         setSightings(sightingsRes.data);
+        setHasMore(sightingsRes.pagination?.hasMore ?? false);
+        setSightingsOffset(sightingsRes.data.length);
         setCameras(camerasRes);
         
         // Check URL for sightingId to open modal automatically
@@ -444,6 +473,41 @@ export default function ExplorerPage() {
     refreshSightings();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeFolder, activeTags, activeStatus, activeSort, activeCamera, activeLocationStatus]);
+
+  // 2.10 — Explorer keyboard shortcuts
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      const inInput = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement;
+      if (inInput) return;
+
+      switch (e.key) {
+        case 'Escape':
+          setSelectedSightings([]);
+          setIsSelectionMode(false);
+          break;
+        case 'a':
+        case 'A':
+          if (e.ctrlKey || e.metaKey) {
+            e.preventDefault();
+            setIsSelectionMode(true);
+            setSelectedSightings(sightings.map(s => s.id));
+          }
+          break;
+        case 'u':
+        case 'U':
+          e.preventDefault();
+          setIsUploadModalOpen(true);
+          break;
+        case 'g':
+        case 'G':
+          e.preventDefault();
+          router.push('/review');
+          break;
+      }
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [sightings, router]);
 
   const toggleTag = (id: string) => {
     setActiveTags(prev => prev.includes(id) ? prev.filter(t => t !== id) : [...prev, id]);
@@ -956,6 +1020,32 @@ export default function ExplorerPage() {
             )}
           </div>
         </div>
+        {/* 2.5 — Quick Stats bar */}
+        {!loading && sightings.length > 0 && (() => {
+          const counts = sightings.reduce<Record<string, number>>((acc, s) => {
+            acc[s.status] = (acc[s.status] || 0) + 1;
+            return acc;
+          }, {});
+          const stats = [
+            { label: 'Total', value: sightings.length, className: 'text-foreground' },
+            counts['needs_review'] ? { label: 'Review', value: counts['needs_review'], className: 'text-warning' } : null,
+            counts['verified'] ? { label: 'Verified', value: counts['verified'], className: 'text-success' } : null,
+            counts['auto_tagged'] ? { label: 'Auto', value: counts['auto_tagged'], className: 'text-accent-forest' } : null,
+            (counts['processing'] || counts['unprocessed']) ? { label: 'Processing', value: (counts['processing'] || 0) + (counts['unprocessed'] || 0), className: 'text-muted-foreground' } : null,
+            counts['ml_failed'] ? { label: 'Failed', value: counts['ml_failed'], className: 'text-error' } : null,
+          ].filter(Boolean) as { label: string; value: number; className: string }[];
+
+          return (
+            <div className="px-5 py-2 border-b border-border-subtle bg-surface-sunken flex items-center gap-3 flex-wrap shrink-0">
+              {stats.map(stat => (
+                <div key={stat.label} className="flex items-center gap-1.5 text-xs">
+                  <span className="text-muted-foreground">{stat.label}:</span>
+                  <span className={`font-semibold font-mono ${stat.className}`}>{stat.value}</span>
+                </div>
+              ))}
+            </div>
+          );
+        })()}
 
         {/* Sighting Grid */}
         <div className="flex-1 min-h-0 overflow-y-auto scroll-smooth" ref={scrollElementRef} style={{ overflowAnchor: 'none' }}>
@@ -995,7 +1085,12 @@ export default function ExplorerPage() {
                     <div
                       key={virtualRow.index}
                       data-index={virtualRow.index}
-                      ref={rowVirtualizer.measureElement}
+                      ref={(el) => {
+                        if (el) {
+                          el.setAttribute('data-index', String(virtualRow.index));
+                          rowVirtualizer.measureElement(el);
+                        }
+                      }}
                       style={{
                         position: 'absolute',
                         top: 0,
@@ -1025,6 +1120,27 @@ export default function ExplorerPage() {
               </div>
             )}
           </div>
+
+          {/* 2.2 — Load More button (only when more pages exist) */}
+          {hasMore && !loading && (
+            <div className="flex justify-center py-6 px-5">
+              <Button
+                variant="outline"
+                className="h-9 px-8 text-sm border-border-subtle gap-2"
+                onClick={loadMore}
+                disabled={loadingMore}
+              >
+                {loadingMore ? (
+                  <>
+                    <div className="h-3.5 w-3.5 border-2 border-current border-t-transparent rounded-full animate-spin" />
+                    Loading…
+                  </>
+                ) : (
+                  <>Load More <span className="text-muted-foreground font-mono text-xs">({sightingsOffset} shown)</span></>
+                )}
+              </Button>
+            </div>
+          )}
         </div>
       </div>
 

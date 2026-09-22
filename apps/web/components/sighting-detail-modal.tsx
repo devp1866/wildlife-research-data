@@ -755,23 +755,33 @@ export function SightingDetailModal({
                     )}
 
                     {/* Add tag */}
-                    {canEdit && availableTags.length > 0 && (
-                      <div className="flex gap-2 items-center">
-                        <select 
-                          className="flex-1 h-9 rounded-md border border-border-subtle bg-surface-sunken px-3 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-accent-forest"
-                          onChange={(e) => {
-                            if (e.target.value) {
-                              handleAddTag(e.target.value);
-                              e.target.value = ''; // reset
-                            }
-                          }}
-                          disabled={addingTag}
-                        >
-                          <option value="">Add a tag...</option>
-                          {projectTags.filter(pt => !sightingTags.includes(pt.id)).map(pt => (
-                            <option key={pt.id} value={pt.id}>{pt.name}</option>
-                          ))}
-                        </select>
+                    {canEdit && (
+                      <div className="pt-2 border-t border-border-subtle mt-2">
+                        {availableTags.length > 0 ? (
+                          <div className="flex gap-2 items-center">
+                            <select 
+                              className="flex-1 h-9 rounded-md border border-border-subtle bg-surface-sunken px-3 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-accent-forest"
+                              onChange={(e) => {
+                                if (e.target.value) {
+                                  handleAddTag(e.target.value);
+                                  e.target.value = ''; // reset
+                                }
+                              }}
+                              disabled={addingTag}
+                            >
+                              <option value="">Add a tag...</option>
+                              {availableTags.map(pt => (
+                                <option key={pt.id} value={pt.id}>{pt.name}</option>
+                              ))}
+                            </select>
+                          </div>
+                        ) : (
+                          <p className="text-xs text-muted-foreground italic">
+                            {projectTags.length === 0 
+                              ? "No tags exist in this project yet. Go to the Tags page to create some!" 
+                              : "All available tags are already applied."}
+                          </p>
+                        )}
                       </div>
                     )}
                   </div>
