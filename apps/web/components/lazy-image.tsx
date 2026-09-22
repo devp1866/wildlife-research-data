@@ -22,6 +22,9 @@ interface SightingItem {
  *
  * Uses IntersectionObserver so URLs are only fetched when the card is visible.
  */
+
+const globalUrlCache = new Map<string, string>();
+
 export function LazyImage({
   projectId,
   sighting,
@@ -38,7 +41,13 @@ export function LazyImage({
   // without needing a separate reset effect (avoids synchronous setState in effects).
   const [loadedId, setLoadedId] = useState<string | null>(null);
   const [errorId, setErrorId]   = useState<string | null>(null);
-  const [url, setUrl] = useState<string | null>(sighting.mediaUrl || null);
+  
+  // Initialize from props OR from global cache
+  const [url, setUrl] = useState<string | null>(() => {
+    if (sighting.mediaUrl) return sighting.mediaUrl;
+    if (globalUrlCache.has(sighting.id)) return globalUrlCache.get(sighting.id)!;
+    return null;
+  });
   const ref = useRef<HTMLDivElement>(null);
 
   const loaded = loadedId === sighting.id;
@@ -52,7 +61,10 @@ export function LazyImage({
         if (entries[0].isIntersecting) {
           observer.disconnect();
           getMediaUrl(projectId, sighting.id)
-            .then(setUrl)
+            .then((newUrl) => {
+              if (newUrl) globalUrlCache.set(sighting.id, newUrl);
+              setUrl(newUrl);
+            })
             .catch(() => setErrorId(sighting.id));
         }
       },

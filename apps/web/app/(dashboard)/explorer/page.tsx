@@ -133,22 +133,24 @@ const SightingCard = memo(function SightingCard({
           </button>
         )}
       </div>
-      <div className="p-3">
-        <div className="flex items-start justify-between gap-2 mb-1">
-          <h3 className="font-heading font-medium truncate text-sm flex-1" title={title}>{title}</h3>
-          {cls?.confidence && (
-            <span className="font-mono text-[10px] text-muted-foreground bg-surface-sunken px-1.5 py-0.5 rounded shrink-0">
-              {(cls.confidence * 100).toFixed(0)}%
-            </span>
+      <div className="p-3 h-28 flex flex-col justify-between overflow-hidden">
+        <div>
+          <div className="flex items-start justify-between gap-2 mb-1">
+            <h3 className="font-heading font-medium truncate text-sm flex-1" title={title}>{title}</h3>
+            {cls?.confidence && (
+              <span className="font-mono text-[10px] text-muted-foreground bg-surface-sunken px-1.5 py-0.5 rounded shrink-0">
+                {(cls.confidence * 100).toFixed(0)}%
+              </span>
+            )}
+          </div>
+          {cls?.species && (
+            <p className="text-xs text-accent-forest font-medium capitalize mb-1 truncate">{cls.species}</p>
           )}
+          <p className="font-mono text-[10px] text-muted-foreground">
+            {(() => { const ts = s.timestamp || s.created_at; return ts ? `${new Date(ts).toLocaleDateString()} ${new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : '—'; })()}
+          </p>
         </div>
-        {cls?.species && (
-          <p className="text-xs text-accent-forest font-medium capitalize mb-1 truncate">{cls.species}</p>
-        )}
-        <p className="font-mono text-[10px] text-muted-foreground">
-          {(() => { const ts = s.timestamp || s.created_at; return ts ? `${new Date(ts).toLocaleDateString()} ${new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : '—'; })()}
-        </p>
-        <div className="flex flex-wrap items-center gap-1.5 mt-2">
+        <div className="flex flex-wrap items-center gap-1.5 mt-auto">
           {s.status === 'needs_review' && <Badge className="bg-warning/90 text-white border-none shadow text-[10px] px-1.5 py-0">Needs Review</Badge>}
           {s.status === 'auto_tagged' && <Badge className="bg-accent-forest/90 text-white border-none shadow text-[10px] px-1.5 py-0">Auto Tagged</Badge>}
           {s.status === 'verified' && <Badge className="bg-success/90 text-white border-none shadow text-[10px] px-1.5 py-0">Verified</Badge>}
@@ -347,10 +349,13 @@ export default function ExplorerPage() {
     getScrollElement: () => scrollElementRef.current,
     estimateSize: () => {
       if (!gridContainerRef.current) return 300;
-      const colWidth = gridContainerRef.current.clientWidth / gridCols;
-      return (colWidth * 0.75) + 124; // aspect 4/3 + card content and status badge row
+      const gap = 16; // gap-4 is 16px
+      const totalGap = gap * (gridCols - 1);
+      const exactColWidth = (gridContainerRef.current.clientWidth - totalGap) / gridCols;
+      // image height (aspect 4/3) + 112px fixed content box + 2px border + 16px padding bottom (pb-4)
+      return (exactColWidth * 0.75) + 130; 
     },
-    overscan: 2,
+    overscan: 8,
   });
 
   const refreshFolders = useCallback(async () => {
@@ -513,9 +518,13 @@ export default function ExplorerPage() {
     setActiveTags(prev => prev.includes(id) ? prev.filter(t => t !== id) : [...prev, id]);
   };
 
-  const toggleSelection = (id: string) => {
+  const toggleSelection = useCallback((id: string) => {
     setSelectedSightings(prev => prev.includes(id) ? prev.filter(s => s !== id) : [...prev, id]);
-  };
+  }, []);
+
+  const handleGoToReview = useCallback(() => {
+    router.push('/review');
+  }, [router]);
 
   const toggleExpand = (folderId: string) => {
     setExpandedFolders(prev => {
@@ -527,10 +536,10 @@ export default function ExplorerPage() {
   };
 
   // Drag and drop handlers
-  const handleDragStart = (e: React.DragEvent, sightingId: string) => {
+  const handleDragStart = useCallback((e: React.DragEvent, sightingId: string) => {
     e.dataTransfer.setData('sightingId', sightingId);
     e.dataTransfer.effectAllowed = 'move';
-  };
+  }, []);
 
   const handleDragOver = (e: React.DragEvent, folderId: string) => {
     e.preventDefault();
@@ -1085,12 +1094,6 @@ export default function ExplorerPage() {
                     <div
                       key={virtualRow.index}
                       data-index={virtualRow.index}
-                      ref={(el) => {
-                        if (el) {
-                          el.setAttribute('data-index', String(virtualRow.index));
-                          rowVirtualizer.measureElement(el);
-                        }
-                      }}
                       style={{
                         position: 'absolute',
                         top: 0,
@@ -1111,7 +1114,7 @@ export default function ExplorerPage() {
                           onSelect={selectSighting}
                           onToggleSelection={toggleSelection}
                           onDragStart={handleDragStart}
-                          onGoToReview={() => router.push('/review')}
+                          onGoToReview={handleGoToReview}
                         />
                       ))}
                     </div>
