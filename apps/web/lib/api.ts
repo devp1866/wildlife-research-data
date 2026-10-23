@@ -158,7 +158,9 @@ export async function fetchSightings(
   cameraId?: string,
   locationStatus?: string,
   limit: number = 100,
-  offset: number = 0
+  offset: number = 0,
+  minConfidence?: number,
+  maxConfidence?: number
 ) {
   const headers = await getAuthHeaders();
   
@@ -169,6 +171,8 @@ export async function fetchSightings(
   if (sort) params.append('sort', sort);
   if (cameraId) params.append('camera_id', cameraId);
   if (locationStatus && locationStatus !== 'all') params.append('location_status', locationStatus);
+  if (minConfidence !== undefined) params.append('min_confidence', String(minConfidence));
+  if (maxConfidence !== undefined) params.append('max_confidence', String(maxConfidence));
   params.append('limit', String(limit));
   params.append('offset', String(offset));
   
@@ -501,8 +505,59 @@ export async function removeTagFromDocument(projectId: string, documentId: strin
   return true;
 }
 
-// Export
-export async function exportSightings(projectId: string, folderId?: string, tagId?: string, status?: string, delivery: 'download' | 'save' = 'download', cameraId?: string, locationStatus?: string) {
+// Bulk tag sightings across multiple selections
+export async function bulkTagSightings(
+  projectId: string,
+  sightingIds: string[],
+  tagIds: string[],
+  action: 'add' | 'remove' = 'add'
+) {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`${getApiUrl()}/projects/${projectId}/sightings/bulk-tag`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ sighting_ids: sightingIds, tag_ids: tagIds, action })
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error?.message || err.message || 'Failed to bulk tag sightings');
+  }
+  return res.json();
+}
+
+// Auto-verify high-confidence sightings (with dry-run support)
+export async function autoVerifySightings(
+  projectId: string,
+  minConfidence: number,
+  folderId?: string,
+  dryRun: boolean = false
+) {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`${getApiUrl()}/projects/${projectId}/sightings/auto-verify`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ min_confidence: minConfidence, folder_id: folderId, dry_run: dryRun })
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error?.message || err.message || 'Failed to auto-verify sightings');
+  }
+  return res.json();
+}
+
+// Enhanced multi-format Export (XLSX, Darwin Core CSV, GeoJSON, KML)
+export async function exportSightings(
+  projectId: string,
+  folderId?: string,
+  tagId?: string,
+  status?: string,
+  delivery: 'download' | 'save' = 'download',
+  cameraId?: string,
+  locationStatus?: string,
+  format: 'xlsx' | 'dwc' | 'geojson' | 'kml' = 'xlsx',
+  minConfidence?: number,
+  maxConfidence?: number
+) {
   const headers = await getAuthHeaders();
   
   const params = new URLSearchParams();
@@ -512,6 +567,9 @@ export async function exportSightings(projectId: string, folderId?: string, tagI
   if (cameraId) params.append('camera_id', cameraId);
   if (locationStatus) params.append('location_status', locationStatus);
   params.append('delivery', delivery);
+  params.append('format', format);
+  if (minConfidence !== undefined) params.append('min_confidence', String(minConfidence));
+  if (maxConfidence !== undefined) params.append('max_confidence', String(maxConfidence));
   
   const qs = params.toString();
   const url = `${getApiUrl()}/projects/${projectId}/sightings/export${qs ? `?${qs}` : ''}`;
@@ -535,6 +593,7 @@ export interface Camera {
   id: string;
   project_id: string;
   name: string;
+  model?: string | null;
   location: { type: string; coordinates: [number, number] } | null;
   install_date: string | null;
   is_demo: boolean;

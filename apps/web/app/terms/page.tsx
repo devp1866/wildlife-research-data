@@ -1,11 +1,7 @@
-import type { Metadata } from 'next';
+'use client';
+
 import Link from 'next/link';
 import { FileText, ArrowLeft } from 'lucide-react';
-
-export const metadata: Metadata = {
-  title: 'Terms of Service — WildlifeData',
-  description: 'Terms and conditions for using the WildlifeData research platform.',
-};
 
 export default function TermsPage() {
   const lastUpdated = '2026-08-01';

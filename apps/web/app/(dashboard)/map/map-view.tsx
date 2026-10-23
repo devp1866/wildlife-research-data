@@ -36,6 +36,8 @@ import {
   Camera as CameraIcon,
   Moon,
   Sun,
+  Flame,
+  Search,
 } from "lucide-react";
 import { LazyImage } from "@/components/lazy-image";
 
@@ -262,6 +264,82 @@ function MarkersLayer({
   return null;
 }
 
+// --- Activity Heatmap Layer (HTML5 Canvas overlay on Leaflet) ---
+function HeatmapLayer({ points }: { points: MapSightingPoint[] }) {
+  const map = useMap();
+
+  useEffect(() => {
+    if (!map) return;
+
+    // Create canvas container in map overlay pane
+    const canvas = L.DomUtil.create("canvas", "leaflet-heatmap-layer") as HTMLCanvasElement;
+    canvas.style.position = "absolute";
+    canvas.style.pointerEvents = "none";
+    canvas.style.zIndex = "350";
+    map.getPanes().overlayPane.appendChild(canvas);
+
+    const redraw = () => {
+      const size = map.getSize();
+      const bounds = map.getBounds();
+      const topLeft = map.latLngToLayerPoint(bounds.getNorthWest());
+
+      canvas.width = size.x;
+      canvas.height = size.y;
+      L.DomUtil.setPosition(canvas, topLeft);
+
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      ctx.clearRect(0, 0, size.x, size.y);
+
+      if (points.length === 0) return;
+
+      // Dynamic radius scaling with zoom level
+      const currentZoom = map.getZoom();
+      const radius = Math.max(22, Math.min(65, currentZoom * 4.5));
+
+      // Draw additive radial density gradient for each point
+      points.forEach((p) => {
+        const pt = map.latLngToContainerPoint([p.lat, p.lng]);
+        if (
+          pt.x < -radius ||
+          pt.x > size.x + radius ||
+          pt.y < -radius ||
+          pt.y > size.y + radius
+        ) {
+          return;
+        }
+
+        const gradient = ctx.createRadialGradient(pt.x, pt.y, 2, pt.x, pt.y, radius);
+        gradient.addColorStop(0, "rgba(239, 68, 68, 0.45)");   // Core red
+        gradient.addColorStop(0.3, "rgba(245, 158, 11, 0.35)"); // Mid amber
+        gradient.addColorStop(0.65, "rgba(16, 185, 129, 0.22)"); // Outer forest green
+        gradient.addColorStop(1, "rgba(16, 185, 129, 0)");      // Transparent boundary
+
+        ctx.fillStyle = gradient;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, radius, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    };
+
+    redraw();
+    map.on("move", redraw);
+    map.on("zoom", redraw);
+    map.on("resize", redraw);
+
+    return () => {
+      map.off("move", redraw);
+      map.off("zoom", redraw);
+      map.off("resize", redraw);
+      if (canvas.parentNode) {
+        canvas.parentNode.removeChild(canvas);
+      }
+    };
+  }, [map, points]);
+
+  return null;
+}
+
 // --- Cluster List Panel ---
 function ClusterListPanel({
   points,
@@ -358,6 +436,9 @@ export default function MapView() {
 
   // Dark map tiles toggle (2.6)
   const [darkTiles, setDarkTiles] = useState(false);
+
+  // Activity Heatmap toggle
+  const [showHeatmap, setShowHeatmap] = useState(false);
 
   // Refs to avoid stale closures in event handlers
   const activeProjectIdRef = useRef(activeProjectId);
@@ -507,134 +588,152 @@ export default function MapView() {
 
   return (
     <div className="flex flex-col h-full bg-base">
-      {/* Filter Bar */}
-      <div className="flex items-center gap-2 px-4 py-3 bg-white border-b border-border-subtle flex-wrap">
-        <div className="flex items-center gap-1.5 flex-1 min-w-0">
-          <MapPin className="h-4 w-4 text-accent-sky shrink-0" />
-          <span className="text-sm font-heading font-semibold text-foreground whitespace-nowrap">
-            Map View
-          </span>
+      {/* Redesigned Modern Map View Top Bar */}
+      <div className="h-14 px-4 bg-surface border-b border-border-subtle flex items-center justify-between gap-3 shrink-0">
+        {/* Left: Title + Filters */}
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar flex-1 min-w-0">
+          <div className="flex items-center gap-1.5 shrink-0 pr-1">
+            <MapPin className="h-4 w-4 text-accent-sky shrink-0" />
+            <span className="text-sm font-heading font-semibold text-foreground whitespace-nowrap hidden sm:inline">
+              Map View
+            </span>
+          </div>
+
+          <div className="relative shrink-0 w-36">
+            <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
+            <Input
+              className="h-8 text-xs pl-8 w-full bg-surface-sunken border-border-subtle"
+              placeholder="Filter species…"
+              value={filters.species}
+              onChange={(e) => handleFilterChange("species", e.target.value)}
+            />
+          </div>
+
+          <Select
+            value={filters.status || "all"}
+            onValueChange={(v) => handleFilterChange("status", (v ?? "all") === "all" ? "" : (v ?? ""))}
+          >
+            <SelectTrigger className="h-8 text-xs w-32 shrink-0 bg-surface-sunken border-border-subtle">
+              <SelectValue placeholder="Status" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All statuses</SelectItem>
+              <SelectItem value="needs_review">Needs Review</SelectItem>
+              <SelectItem value="auto_tagged">Auto Tagged</SelectItem>
+              <SelectItem value="verified">Verified</SelectItem>
+              <SelectItem value="empty">Empty</SelectItem>
+              <SelectItem value="ml_failed">ML Failed</SelectItem>
+            </SelectContent>
+          </Select>
+
+          <Select
+            value={filters.cameraId || "all"}
+            onValueChange={(v) => handleFilterChange("cameraId", (v ?? "all") === "all" ? "" : (v ?? ""))}
+          >
+            <SelectTrigger className="h-8 text-xs w-32 shrink-0 bg-surface-sunken border-border-subtle">
+              <SelectValue placeholder="Camera" />
+            </SelectTrigger>
+            <SelectContent className="max-h-60 overflow-y-auto">
+              <SelectItem value="all">All Cameras</SelectItem>
+              <SelectItem value="unlinked">Unlinked</SelectItem>
+              {cameras.map(c => (
+                <SelectItem key={c.id} value={c.id}>
+                  {c.name}{c.is_demo ? ' (Demo)' : ''}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+
+          <Select
+            value={filters.locationStatus || "all"}
+            onValueChange={(v) => handleFilterChange("locationStatus", (v ?? "all") === "all" ? "" : (v ?? ""))}
+          >
+            <SelectTrigger className="h-8 text-xs w-32 shrink-0 bg-surface-sunken border-border-subtle">
+              <SelectValue placeholder="Location" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Locations</SelectItem>
+              <SelectItem value="has_location">Has Location</SelectItem>
+              <SelectItem value="no_location">No Location</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
 
-        <Input
-          className="h-8 text-xs w-36"
-          placeholder="Species…"
-          value={filters.species}
-          onChange={(e) => handleFilterChange("species", e.target.value)}
-        />
-
-        <Select
-          value={filters.status || "all"}
-          onValueChange={(v) => handleFilterChange("status", (v ?? "all") === "all" ? "" : (v ?? ""))}
-        >
-          <SelectTrigger className="h-8 text-xs w-36">
-            <SelectValue placeholder="Status" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All statuses</SelectItem>
-            <SelectItem value="needs_review">Needs Review</SelectItem>
-            <SelectItem value="auto_tagged">Auto Tagged</SelectItem>
-            <SelectItem value="verified">Verified</SelectItem>
-            <SelectItem value="empty">Empty</SelectItem>
-            <SelectItem value="ml_failed">ML Failed</SelectItem>
-          </SelectContent>
-        </Select>
-
-        <Select
-          value={filters.cameraId || "all"}
-          onValueChange={(v) => handleFilterChange("cameraId", (v ?? "all") === "all" ? "" : (v ?? ""))}
-        >
-          <SelectTrigger className="h-8 text-xs w-36">
-            <SelectValue placeholder="Camera" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All Cameras</SelectItem>
-            <SelectItem value="unlinked">Unlinked</SelectItem>
-            {cameras.map(c => (
-              <SelectItem key={c.id} value={c.id}>
-                {c.name}{c.is_demo ? ' (Demo)' : ''}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-
-        <Select
-          value={filters.locationStatus || "all"}
-          onValueChange={(v) => handleFilterChange("locationStatus", (v ?? "all") === "all" ? "" : (v ?? ""))}
-        >
-          <SelectTrigger className="h-8 text-xs w-36">
-            <SelectValue placeholder="Location Status" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All Locations</SelectItem>
-            <SelectItem value="has_location">Has Location</SelectItem>
-            <SelectItem value="no_location">No Location</SelectItem>
-          </SelectContent>
-        </Select>
-
-        <Input
-          type="date"
-          className="h-8 text-xs w-36"
-          placeholder="From date"
-          value={filters.dateFrom}
-          onChange={(e) => handleFilterChange("dateFrom", e.target.value)}
-        />
-        <Input
-          type="date"
-          className="h-8 text-xs w-36"
-          placeholder="To date"
-          value={filters.dateTo}
-          onChange={(e) => handleFilterChange("dateTo", e.target.value)}
-        />
-
-        <Button
-          variant="outline"
-          size="sm"
-          className="h-8 text-xs"
-          onClick={() => bbox && fetchPoints(bbox, filters)}
-          disabled={loading}
-        >
-          <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${loading ? "animate-spin" : ""}`} />
-          Refresh
-        </Button>
-
-        {/* 2.6 Dark tile toggle */}
-        <Button
-          variant="outline"
-          size="sm"
-          className={`h-8 text-xs ${darkTiles ? 'bg-slate-800 border-slate-600 text-slate-100 hover:bg-slate-700' : ''}`}
-          onClick={() => setDarkTiles(d => !d)}
-          title={darkTiles ? 'Switch to light map' : 'Switch to dark map'}
-        >
-          {darkTiles ? <Sun className="h-3.5 w-3.5 mr-1.5" /> : <Moon className="h-3.5 w-3.5 mr-1.5" />}
-          {darkTiles ? 'Light' : 'Dark'}
-        </Button>
-
-        {hasPermission('sightings.download') && (
+        {/* Right: Map View & Action Tools */}
+        <div className="flex items-center gap-1.5 shrink-0">
           <Button
             variant="outline"
             size="sm"
-            className="h-8 text-xs"
-            onClick={handleGeoJSONExport}
+            className="h-8 text-xs border-border-subtle bg-surface-sunken hover:bg-surface text-foreground"
+            onClick={() => bbox && fetchPoints(bbox, filters)}
+            disabled={loading}
+            title="Refresh map points"
           >
-            <Download className="h-3.5 w-3.5 mr-1.5" />
-            Export GeoJSON
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+            <span className="hidden md:inline ml-1.5">Refresh</span>
           </Button>
-        )}
 
-        <Button
-          variant={isPickingLocation ? "default" : "outline"}
-          size="sm"
-          className={`h-8 text-xs ${isPickingLocation ? "bg-accent-sky text-white border-accent-sky" : ""}`}
-          onClick={() => {
-            setIsPickingLocation(!isPickingLocation);
-            setPickedLocation(null);
-          }}
-          title="Click on the map to select a location for manual override"
-        >
-          <Crosshair className="h-3.5 w-3.5 mr-1.5" />
-          {isPickingLocation ? "Click map to pick…" : "Pick Location"}
-        </Button>
+          {/* Activity Heatmap Toggle */}
+          <Button
+            variant="outline"
+            size="sm"
+            className={`h-8 text-xs border-border-subtle transition-colors ${
+              showHeatmap 
+                ? 'bg-amber-500/15 border-amber-500/40 text-amber-600 dark:text-amber-400 font-semibold hover:bg-amber-500/25' 
+                : 'bg-surface-sunken hover:bg-surface text-foreground hover:text-amber-600'
+            }`}
+            onClick={() => setShowHeatmap(h => !h)}
+            title={showHeatmap ? 'Disable Corridor Density Heatmap' : 'Enable Corridor Density Heatmap'}
+          >
+            <Flame className={`h-3.5 w-3.5 mr-1 ${showHeatmap ? 'text-amber-500 fill-amber-500' : 'text-muted-foreground'}`} />
+            <span className="hidden sm:inline">{showHeatmap ? 'Heatmap On' : 'Heatmap'}</span>
+          </Button>
+
+          {/* Dark / Light basemap toggle */}
+          <Button
+            variant="outline"
+            size="sm"
+            className={`h-8 text-xs border-border-subtle transition-colors ${
+              darkTiles ? 'bg-slate-800 border-slate-600 text-slate-100 hover:bg-slate-700' : 'bg-surface-sunken hover:bg-surface text-foreground'
+            }`}
+            onClick={() => setDarkTiles(d => !d)}
+            title={darkTiles ? 'Switch to light map' : 'Switch to dark map'}
+          >
+            {darkTiles ? <Sun className="h-3.5 w-3.5 sm:mr-1.5" /> : <Moon className="h-3.5 w-3.5 sm:mr-1.5" />}
+            <span className="hidden sm:inline">{darkTiles ? 'Light' : 'Dark'}</span>
+          </Button>
+
+          {hasPermission('sightings.download') && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-8 text-xs border-border-subtle bg-surface-sunken hover:bg-surface text-foreground hidden lg:inline-flex"
+              onClick={handleGeoJSONExport}
+              title="Export visible points as GeoJSON"
+            >
+              <Download className="h-3.5 w-3.5 mr-1.5" />
+              GeoJSON
+            </Button>
+          )}
+
+          <Button
+            variant={isPickingLocation ? "default" : "outline"}
+            size="sm"
+            className={`h-8 text-xs ${
+              isPickingLocation 
+                ? "bg-accent-sky text-white border-accent-sky hover:bg-accent-sky/90" 
+                : "border-border-subtle bg-surface-sunken hover:bg-surface text-foreground"
+            }`}
+            onClick={() => {
+              setIsPickingLocation(!isPickingLocation);
+              setPickedLocation(null);
+            }}
+            title="Click on the map to select a coordinate location"
+          >
+            <Crosshair className="h-3.5 w-3.5 mr-1.5" />
+            <span className="hidden sm:inline">{isPickingLocation ? "Pick on map…" : "Pick Loc."}</span>
+          </Button>
+        </div>
       </div>
 
       {/* No-location warning banner */}
@@ -677,19 +776,13 @@ export default function MapView() {
           className="z-0"
         >
           <InitialBboxCapture onBboxReady={handleMapRef} />
-          {darkTiles ? (
-            <TileLayer
-              attribution='&copy; <a href="https://carto.com">CARTO</a> &copy; <a href="https://www.openstreetmap.org/copyright">OSM</a>'
-              url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
-              maxZoom={20}
-            />
-          ) : (
-            <TileLayer
-              attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-              url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-              maxZoom={19}
-            />
-          )}
+          <TileLayer
+            key={darkTiles ? "osm-dark" : "osm-light"}
+            attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+            url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+            maxZoom={19}
+            className={darkTiles ? "map-tiles-dark" : ""}
+          />
           <BboxWatcher
             onBboxChange={(newBbox) => {
               setBbox(newBbox);
@@ -697,6 +790,7 @@ export default function MapView() {
             }}
           />
           <ZoomTracker onZoomChange={handleZoom} />
+          {showHeatmap && <HeatmapLayer points={memoPoints} />}
           <MarkersLayer
             points={memoPoints}
             zoom={zoom}

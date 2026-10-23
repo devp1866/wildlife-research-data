@@ -73,7 +73,7 @@ export default function DashboardPage() {
   const total = stats?.headerStats?.totalSightings || 0;
 
   return (
-    <div className="bg-base min-h-screen flex flex-col">
+    <div className="bg-base min-h-full no-scrollbar flex flex-col">
       {/* Hero Banner */}
       <div className="relative w-full h-72 bg-canopy-deep overflow-hidden shrink-0 shadow-inner">
         {/* Subtle gradient texture */}

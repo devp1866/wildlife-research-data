@@ -1,6 +1,5 @@
 @import "tailwindcss";
 @import "tw-animate-css";
-@import "shadcn/tailwind.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -167,3 +166,8 @@
 /* ── No-scrollbar utility ───────────────────────────────────────────────────── */
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+/* ── Leaflet Dark Mode Tiles (Free, no API key needed, sleek midnight dark theme) ── */
+.map-tiles-dark {
+  filter: brightness(0.62) invert(1) contrast(2.8) hue-rotate(205deg) saturate(0.35) !important;
+}

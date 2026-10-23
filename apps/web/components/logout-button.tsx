@@ -18,10 +18,16 @@ export function LogoutButton({ collapsed = false }: { collapsed?: boolean }) {
       variant="ghost" 
       title={collapsed ? "Log out" : undefined}
       onClick={handleLogout}
-      className={`justify-start h-10 ${collapsed ? "w-10 px-0 justify-center rounded-md mx-auto" : "w-full px-3"} text-white/70 hover:text-white hover:bg-white/5`}
+      className="justify-start h-10 w-full px-2.5 rounded-lg text-white/70 hover:text-white hover:bg-white/5 overflow-hidden"
     >
-      <LogOut className={`h-5 w-5 ${collapsed ? "" : "mr-3"}`} />
-      {!collapsed && <span>Log out</span>}
+      <div className="shrink-0 flex items-center justify-center">
+        <LogOut className="h-5 w-5 shrink-0" />
+      </div>
+      <span className={`ml-3 whitespace-nowrap overflow-hidden transition-all duration-150 ${
+        collapsed ? "w-0 opacity-0 pointer-events-none" : "w-auto opacity-100"
+      }`}>
+        Log out
+      </span>
     </Button>
   );
 }

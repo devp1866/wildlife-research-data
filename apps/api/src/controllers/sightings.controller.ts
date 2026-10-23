@@ -12,7 +12,7 @@ import { parseWkbPoint } from '../utils/geo';
 export const getSightings = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
     const { projectId } = req.params;
-    const { folder, tags, sort, status, camera_id, location_status } = req.query;
+    const { folder, tags, sort, status, camera_id, location_status, min_confidence, max_confidence } = req.query;
 
     // Pagination — hard cap at 500 to protect the server
     const limit = Math.min(Number(req.query.limit) || 100, 500);
@@ -97,8 +97,27 @@ export const getSightings = async (req: AuthenticatedRequest, res: Response, nex
     let { data, error } = await query;
     if (error) throw error;
     
-    // In-memory sort for name (since it's inside metadata JSONB)
+    // In-memory filter for confidence if requested
     if (data) {
+      if (min_confidence !== undefined && min_confidence !== '') {
+        const minVal = parseFloat(min_confidence as string);
+        if (!isNaN(minVal)) {
+          data = data.filter(s => {
+            const conf = s.metadata?.classification?.confidence ?? s.metadata?.confidence ?? s.metadata?.detection?.max_confidence;
+            return typeof conf === 'number' && conf >= minVal;
+          });
+        }
+      }
+      if (max_confidence !== undefined && max_confidence !== '') {
+        const maxVal = parseFloat(max_confidence as string);
+        if (!isNaN(maxVal)) {
+          data = data.filter(s => {
+            const conf = s.metadata?.classification?.confidence ?? s.metadata?.confidence ?? s.metadata?.detection?.max_confidence;
+            return typeof conf === 'number' && conf <= maxVal;
+          });
+        }
+      }
+
       if (sort === 'name_asc') {
         data.sort((a, b) => {
           const nameA = (a.metadata?.original_filename || '').toLowerCase();
@@ -800,6 +819,141 @@ export const bulkMoveSightings = async (req: AuthenticatedRequest, res: Response
   }
 };
 
+// Bulk tag sightings (assign or remove tags across selected sightings)
+export const bulkTagSightings = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  try {
+    const { projectId } = req.params;
+    const { sighting_ids, tag_ids, action = 'add' } = req.body;
+
+    if (!Array.isArray(sighting_ids) || sighting_ids.length === 0) {
+      return res.status(400).json({ error: { message: 'sighting_ids must be a non-empty array' } });
+    }
+    if (!Array.isArray(tag_ids) || tag_ids.length === 0) {
+      return res.status(400).json({ error: { message: 'tag_ids must be a non-empty array' } });
+    }
+
+    // Security check: ensure all sightings belong to this projectId
+    const { data: validSightings, error: scopeErr } = await supabase
+      .from('sightings')
+      .select('id')
+      .eq('project_id', projectId)
+      .in('id', sighting_ids);
+
+    if (scopeErr) throw scopeErr;
+    const validIds = new Set((validSightings || []).map((s: { id: string }) => s.id));
+    const scopedSightingIds = sighting_ids.filter(id => validIds.has(id));
+
+    if (scopedSightingIds.length === 0) {
+      return res.status(404).json({ error: { message: 'No valid sightings found for this project' } });
+    }
+
+    if (action === 'remove') {
+      const { error: delErr } = await supabase
+        .from('sighting_tags')
+        .delete()
+        .in('sighting_id', scopedSightingIds)
+        .in('tag_id', tag_ids);
+
+      if (delErr) throw delErr;
+      return res.json({ success: true, count: scopedSightingIds.length, action: 'remove' });
+    } else {
+      // action === 'add'
+      const rowsToInsert: { sighting_id: string; tag_id: string }[] = [];
+      for (const sId of scopedSightingIds) {
+        for (const tId of tag_ids) {
+          rowsToInsert.push({ sighting_id: sId, tag_id: tId });
+        }
+      }
+
+      const { error: insErr } = await supabase
+        .from('sighting_tags')
+        .upsert(rowsToInsert, { onConflict: 'sighting_id,tag_id', ignoreDuplicates: true });
+
+      if (insErr) throw insErr;
+      return res.json({ success: true, count: scopedSightingIds.length, action: 'add' });
+    }
+  } catch (error) {
+    next(error);
+  }
+};
+
+// Auto-verify high confidence sightings (batch action with dry_run preview)
+export const autoVerifySightings = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  try {
+    const { projectId } = req.params;
+    const { min_confidence = 0.8, folder_id, dry_run = false } = req.body;
+
+    const threshold = Number(min_confidence);
+    if (isNaN(threshold) || threshold < 0 || threshold > 1) {
+      return res.status(400).json({ error: { message: 'min_confidence must be a number between 0 and 1' } });
+    }
+
+    let query = supabase
+      .from('sightings')
+      .select('id, metadata, species_id')
+      .eq('project_id', projectId)
+      .eq('status', 'needs_review');
+
+    if (folder_id) {
+      if (folder_id === 'null') {
+        query = query.is('folder_id', null);
+      } else {
+        query = query.eq('folder_id', folder_id);
+      }
+    }
+
+    const { data: candidates, error: fetchErr } = await query;
+    if (fetchErr) throw fetchErr;
+
+    const eligibleSightings = (candidates || []).filter((s: { id: string; metadata: any }) => {
+      const meta = s.metadata || {};
+      const conf = meta?.classification?.confidence ?? meta?.confidence ?? meta?.detection?.max_confidence ?? 0;
+      return typeof conf === 'number' && conf >= threshold;
+    });
+
+    const eligibleIds = eligibleSightings.map((s: { id: string }) => s.id);
+
+    if (dry_run) {
+      return res.json({
+        dry_run: true,
+        threshold,
+        total_candidates: candidates?.length || 0,
+        eligible_count: eligibleIds.length,
+        eligible_ids: eligibleIds
+      });
+    }
+
+    if (eligibleIds.length === 0) {
+      return res.json({
+        success: true,
+        verified_count: 0,
+        message: 'No sightings matched the confidence threshold'
+      });
+    }
+
+    const { error: updateErr } = await supabase
+      .from('sightings')
+      .update({
+        status: 'verified',
+        verified_by: req.user?.id || null,
+        verified_at: new Date().toISOString()
+      })
+      .in('id', eligibleIds)
+      .eq('project_id', projectId);
+
+    if (updateErr) throw updateErr;
+
+    return res.json({
+      success: true,
+      verified_count: eligibleIds.length,
+      threshold,
+      message: `Successfully verified ${eligibleIds.length} sightings`
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 // Copy a sighting (new DB record pointing to same S3 key ΓÇö no storage duplication)
 export const copySighting = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
@@ -888,7 +1042,7 @@ export const rescanSighting = async (req: AuthenticatedRequest, res: Response, n
 export const exportSightings = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
     const { projectId } = req.params;
-    const { folder, tags, status, delivery, camera_id, location_status } = req.query;
+    const { folder, tags, status, delivery, camera_id, location_status, format = 'xlsx', min_confidence, max_confidence } = req.query;
 
     let query = supabase
       .from('sightings')
@@ -947,13 +1101,34 @@ export const exportSightings = async (req: AuthenticatedRequest, res: Response, 
       }
     }
 
-    const { data: sightingsData, error } = await query;
+    const { data: rawSightingsData, error } = await query;
     if (error) throw error;
+
+    // Apply confidence filters if provided
+    let sightingsData = rawSightingsData || [];
+    if (min_confidence !== undefined && min_confidence !== '') {
+      const minVal = parseFloat(min_confidence as string);
+      if (!isNaN(minVal)) {
+        sightingsData = sightingsData.filter(s => {
+          const conf = s.metadata?.classification?.confidence ?? s.metadata?.confidence ?? s.metadata?.detection?.max_confidence;
+          return typeof conf === 'number' && conf >= minVal;
+        });
+      }
+    }
+    if (max_confidence !== undefined && max_confidence !== '') {
+      const maxVal = parseFloat(max_confidence as string);
+      if (!isNaN(maxVal)) {
+        sightingsData = sightingsData.filter(s => {
+          const conf = s.metadata?.classification?.confidence ?? s.metadata?.confidence ?? s.metadata?.detection?.max_confidence;
+          return typeof conf === 'number' && conf <= maxVal;
+        });
+      }
+    }
 
     // Get folders and tags to map IDs to names
     const { data: foldersData } = await supabase.from('folders').select('id, name, parent_folder_id').eq('project_id', projectId);
     const { data: tagsData } = await supabase.from('tags').select('id, name').eq('project_id', projectId);
-    const tagMap = new Map(tagsData?.map(t => [t.id, t.name]));
+    const tagMap = new Map((tagsData || []).map(t => [t.id, t.name]));
     
     // Helper to get full folder path
     const getFolderPath = (folderId: string | null): string => {
@@ -963,10 +1138,253 @@ export const exportSightings = async (req: AuthenticatedRequest, res: Response, 
       return getFolderPath(folder.parent_folder_id) + folder.name + '/';
     };
 
+    const dateStr = new Date().toISOString().split('T')[0];
+    const timestampStr = new Date().toISOString().replace(/[:.]/g, '-');
+    const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
+
+    // Helper to save document to database and S3
+    const saveDocumentToDb = async (fileKey: string, filename: string, mimeType: string, buffer: Buffer) => {
+      await uploadObject(fileKey, buffer, mimeType);
+      let exportFolderId = null;
+      const { data: existingFolder } = await supabase
+        .from('folders')
+        .select('id')
+        .eq('project_id', projectId)
+        .ilike('name', 'Export')
+        .is('parent_folder_id', null)
+        .maybeSingle();
+
+      if (existingFolder) {
+        exportFolderId = existingFolder.id;
+      } else {
+        const { data: newFolder } = await supabase
+          .from('folders')
+          .insert({
+            project_id: projectId,
+            name: 'Export',
+            parent_folder_id: null,
+            created_by: req.user?.id || null
+          })
+          .select('id')
+          .single();
+        if (newFolder) exportFolderId = newFolder.id;
+      }
+
+      await supabase.from('documents').insert({
+        project_id: projectId,
+        folder_id: exportFolderId,
+        s3_object_key: fileKey,
+        filename,
+        file_type: mimeType,
+        file_size: buffer.length,
+        uploaded_by: req.user?.id || null
+      });
+    };
+
+    // ── 1. Darwin Core CSV Format (Global Biodiversity Standard GBIF / iNaturalist) ──
+    if (format === 'dwc') {
+      const escapeCsv = (val: unknown): string => {
+        if (val === null || val === undefined) return '';
+        const str = String(val);
+        if (str.includes(',') || str.includes('"') || str.includes('\n') || str.includes('\r')) {
+          return `"${str.replace(/"/g, '""')}"`;
+        }
+        return str;
+      };
+
+      const headers = [
+        'occurrenceID', 'basisOfRecord', 'scientificName', 'vernacularName',
+        'individualCount', 'eventDate', 'decimalLatitude', 'decimalLongitude',
+        'geodeticDatum', 'coordinateUncertaintyInMeters', 'countryCode',
+        'locality', 'recordedBy', 'identifiedBy', 'dateIdentified',
+        'identificationRemarks', 'datasetName', 'associatedMedia', 'license'
+      ];
+
+      const csvRows = [headers.join(',')];
+
+      for (const sighting of sightingsData) {
+        const metadata = (sighting.metadata as Record<string, any>) || {};
+        let loc = sighting.location as { coordinates?: [number, number] } | null;
+        if (typeof sighting.location === 'string') loc = parseWkbPoint(sighting.location);
+        
+        const lat = loc?.coordinates ? loc.coordinates[1].toFixed(6) : '';
+        const lng = loc?.coordinates ? loc.coordinates[0].toFixed(6) : '';
+        const speciesName = sighting.species?.common_name || sighting.status;
+        const sciName = sighting.species?.scientific_name || 'Incertae sedis';
+        const cameraName = sighting.cameras?.name || '';
+        const folderPath = getFolderPath(sighting.folder_id);
+        const locality = cameraName ? `${cameraName} (${folderPath})` : folderPath;
+        const conf = metadata.classification?.confidence ?? metadata.confidence;
+        const remarks = typeof conf === 'number' ? `AI Confidence: ${(conf * 100).toFixed(1)}%` : '';
+
+        const row = [
+          escapeCsv(sighting.id),
+          escapeCsv('MachineObservation'),
+          escapeCsv(sciName),
+          escapeCsv(speciesName),
+          escapeCsv('1'),
+          escapeCsv(sighting.timestamp || sighting.created_at),
+          escapeCsv(lat),
+          escapeCsv(lng),
+          escapeCsv(loc ? 'WGS84' : ''),
+          escapeCsv(loc ? '15' : ''),
+          escapeCsv(''),
+          escapeCsv(locality),
+          escapeCsv('Automated Camera Trap'),
+          escapeCsv('MegaDetector v6 / SpeciesNet'),
+          escapeCsv(sighting.verified_at || sighting.created_at),
+          escapeCsv(remarks),
+          escapeCsv('Wildlife Research Data Platform'),
+          escapeCsv(`${appUrl}/explorer?sightingId=${sighting.id}`),
+          escapeCsv('CC-BY-4.0')
+        ];
+        csvRows.push(row.join(','));
+      }
+
+      const csvContent = csvRows.join('\n');
+      const filename = `DarwinCore_Sightings_${dateStr}.csv`;
+      const mimeType = 'text/csv; charset=utf-8';
+
+      if (delivery === 'save') {
+        const fileKey = `projects/${projectId}/documents/${crypto.randomUUID()}.csv`;
+        await saveDocumentToDb(fileKey, filename, mimeType, Buffer.from(csvContent, 'utf-8'));
+        return res.status(202).json({ message: 'Darwin Core export saved to Documents.', filename });
+      } else {
+        res.setHeader('Content-Type', mimeType);
+        res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+        return res.send(csvContent);
+      }
+    }
+
+    // ── 2. GeoJSON FeatureCollection (GIS / QGIS / ArcGIS Standard) ──
+    if (format === 'geojson') {
+      const features = sightingsData.map(s => {
+        let loc = s.location as { coordinates?: [number, number] } | null;
+        if (typeof s.location === 'string') loc = parseWkbPoint(s.location);
+        const coords = loc?.coordinates ? [loc.coordinates[0], loc.coordinates[1]] : null;
+        const meta = (s.metadata as Record<string, any>) || {};
+
+        const sightingTagNames = s.sighting_tags
+          ?.map((st: any) => tagMap.get(st.tag_id))
+          .filter(Boolean) || [];
+
+        return {
+          type: 'Feature',
+          geometry: coords ? { type: 'Point', coordinates: coords } : null,
+          properties: {
+            id: s.id,
+            species: s.species?.common_name || s.status,
+            scientific_name: s.species?.scientific_name || null,
+            confidence: meta.classification?.confidence ?? meta.confidence ?? null,
+            status: s.status,
+            timestamp: s.timestamp,
+            camera: s.cameras?.name || null,
+            folder: getFolderPath(s.folder_id),
+            tags: sightingTagNames,
+            location_source: s.location_source || null,
+            notes: s.notes || null,
+            app_url: `${appUrl}/explorer?sightingId=${s.id}`
+          }
+        };
+      });
+
+      const geoJsonData = {
+        type: 'FeatureCollection',
+        crs: {
+          type: 'name',
+          properties: { name: 'urn:ogc:def:crs:OGC:1.3:CRS84' }
+        },
+        features
+      };
+
+      const geoJsonContent = JSON.stringify(geoJsonData, null, 2);
+      const filename = `Sightings_GIS_${dateStr}.geojson`;
+      const mimeType = 'application/geo+json; charset=utf-8';
+
+      if (delivery === 'save') {
+        const fileKey = `projects/${projectId}/documents/${crypto.randomUUID()}.geojson`;
+        await saveDocumentToDb(fileKey, filename, mimeType, Buffer.from(geoJsonContent, 'utf-8'));
+        return res.status(202).json({ message: 'GeoJSON export saved to Documents.', filename });
+      } else {
+        res.setHeader('Content-Type', mimeType);
+        res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+        return res.send(geoJsonContent);
+      }
+    }
+
+    // ── 3. Google Earth KML Format ──
+    if (format === 'kml') {
+      const escapeXml = (val: unknown): string => {
+        if (val === null || val === undefined) return '';
+        return String(val)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&apos;');
+      };
+
+      const placemarks = sightingsData
+        .map(s => {
+          let loc = s.location as { coordinates?: [number, number] } | null;
+          if (typeof s.location === 'string') loc = parseWkbPoint(s.location);
+          if (!loc?.coordinates) return null;
+          const [lng, lat] = loc.coordinates;
+          const speciesName = s.species?.common_name || s.status;
+          const meta = (s.metadata as Record<string, any>) || {};
+          const conf = meta.classification?.confidence ?? meta.confidence;
+          const confStr = typeof conf === 'number' ? `${(conf * 100).toFixed(1)}%` : 'N/A';
+          const camStr = s.cameras?.name ? `${s.cameras.name}${s.cameras.is_demo ? ' [Demo]' : ''}` : 'Unlinked';
+
+          return `
+      <Placemark>
+        <name>${escapeXml(speciesName)}</name>
+        <description><![CDATA[
+          <div style="font-family:system-ui,sans-serif;font-size:13px;line-height:1.5;">
+            <h3 style="margin:0 0 8px;color:#2F6B3C;">${speciesName}</h3>
+            <p><strong>Status:</strong> ${s.status}</p>
+            <p><strong>AI Confidence:</strong> ${confStr}</p>
+            <p><strong>Camera:</strong> ${camStr}</p>
+            <p><strong>Date:</strong> ${s.timestamp ? new Date(s.timestamp).toLocaleString() : 'N/A'}</p>
+            <p><a href="${appUrl}/explorer?sightingId=${s.id}" target="_blank">Open in Wildlife Platform &rarr;</a></p>
+          </div>
+        ]]></description>
+        <Point>
+          <coordinates>${lng},${lat},0</coordinates>
+        </Point>
+      </Placemark>`;
+        })
+        .filter(Boolean)
+        .join('\n');
+
+      const kmlContent = `<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2">
+  <Document>
+    <name>Wildlife Research Platform - Sightings</name>
+    <description>Exported camera trap sightings</description>
+    ${placemarks}
+  </Document>
+</kml>`;
+
+      const filename = `Sightings_GoogleEarth_${dateStr}.kml`;
+      const mimeType = 'application/vnd.google-earth.kml+xml; charset=utf-8';
+
+      if (delivery === 'save') {
+        const fileKey = `projects/${projectId}/documents/${crypto.randomUUID()}.kml`;
+        await saveDocumentToDb(fileKey, filename, mimeType, Buffer.from(kmlContent, 'utf-8'));
+        return res.status(202).json({ message: 'Google Earth KML export saved to Documents.', filename });
+      } else {
+        res.setHeader('Content-Type', mimeType);
+        res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+        return res.send(kmlContent);
+      }
+    }
+
+    // ── 4. Standard Excel (.xlsx) Format (Default) ──
     const stream = new PassThrough();
 
     if (delivery === 'save') {
-      const filename = `Export_${new Date().toISOString().replace(/[:.]/g, '-')}.xlsx`;
+      const filename = `Export_${timestampStr}.xlsx`;
       const mimeType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
       const fileKey = `projects/${projectId}/documents/${crypto.randomUUID()}.xlsx`;
       
@@ -980,7 +1398,7 @@ export const exportSightings = async (req: AuthenticatedRequest, res: Response, 
             .eq('project_id', projectId)
             .ilike('name', 'Export')
             .is('parent_folder_id', null)
-            .single();
+            .maybeSingle();
 
           if (existingFolder) {
             exportFolderId = existingFolder.id;
@@ -1013,7 +1431,7 @@ export const exportSightings = async (req: AuthenticatedRequest, res: Response, 
       res.status(202).json({ message: 'Export started and will be saved to Documents.' });
     } else {
       res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-      res.setHeader('Content-Disposition', `attachment; filename=Sightings_Export.xlsx`);
+      res.setHeader('Content-Disposition', `attachment; filename=Sightings_Export_${dateStr}.xlsx`);
       stream.pipe(res);
     }
 
@@ -1036,13 +1454,12 @@ export const exportSightings = async (req: AuthenticatedRequest, res: Response, 
     ];
 
     let srNo = 1;
-    for (const sighting of sightingsData || []) {
-      const metadata = sighting.metadata as any || {};
+    for (const sighting of sightingsData) {
+      const metadata = (sighting.metadata as any) || {};
       const imageName = metadata.original_filename || sighting.id;
-      // Link must point back into app
       const imageLink = {
         text: 'View Sighting',
-        hyperlink: `${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'}/explorer?sightingId=${sighting.id}`
+        hyperlink: `${appUrl}/explorer?sightingId=${sighting.id}`
       };
       
       let detectionResult = sighting.status;
@@ -1052,13 +1469,11 @@ export const exportSightings = async (req: AuthenticatedRequest, res: Response, 
       }
       
       const folderPath = getFolderPath(sighting.folder_id);
-      
       const sightingTagNames = sighting.sighting_tags
         ?.map((st: any) => tagMap.get(st.tag_id))
         .filter(Boolean)
         .join(', ') || '';
         
-      // Camera and coordinates
       const cameraName = sighting.cameras?.name || '';
       const cameraIsDemo = sighting.cameras?.is_demo ? ' [Demo]' : '';
       let loc = sighting.location as { coordinates?: [number, number] } | null;

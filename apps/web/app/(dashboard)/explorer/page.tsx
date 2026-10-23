@@ -5,7 +5,7 @@ import {
   Folder, FolderOpen, Tag, Image as ImageIcon, UploadCloud, 
   MoreHorizontal, Edit, Trash, FolderPlus, ChevronRight, ChevronDown,
   CheckSquare, Move, Copy, X, AlertTriangle, ExternalLink, Settings,
-  Filter, ArrowDownAZ, MapPin, Camera as CameraIcon
+  Filter, ArrowDownAZ, MapPin, Camera as CameraIcon, Sparkles, Download
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -20,7 +20,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { 
   fetchFolders, fetchFolderCounts, fetchTags, fetchSightings, createManualSighting, createFolder, 
-  updateFolder, deleteFolder, updateSighting, deleteSighting, bulkMoveSightings,
+  updateFolder, deleteFolder, updateSighting, deleteSighting, bulkMoveSightings, bulkTagSightings,
   copySighting, exportSightings, fetchCameras, Camera
 } from "../../../lib/api";
 import { UploadDialog } from "../../../components/upload-dialog";
@@ -184,6 +184,7 @@ function FolderNode({
   const isActive = activeFolder === folder.id;
   const isExpanded = expandedFolders.has(folder.id);
   const hasChildren = folder.children && folder.children.length > 0;
+  const count = folderCounts[folder.id]?.total ?? 0;
 
   return (
     <div className="select-none">
@@ -195,52 +196,56 @@ function FolderNode({
         onDrop={(e) => canManageFolders && onDrop(e, folder.id)}
       >
         {/* Expand/collapse toggle */}
-        <button
-          onClick={() => onToggleExpand(folder.id)}
-          className="h-6 w-5 flex items-center justify-center shrink-0 text-muted-foreground hover:text-foreground"
+        <div 
+          className="w-6 h-6 flex items-center justify-center cursor-pointer shrink-0 text-muted-foreground hover:text-foreground"
+          onClick={(e) => { e.stopPropagation(); if (hasChildren) onToggleExpand(folder.id); }}
         >
           {hasChildren ? (
-            isExpanded ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />
+            isExpanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />
           ) : (
-            <span className="h-3 w-3" />
+            <div className="w-4" />
           )}
-        </button>
+        </div>
 
         {/* Folder button */}
-        <button
-          className={`flex-1 text-left flex items-center gap-1.5 px-2 py-1.5 rounded-md text-sm transition-colors ${
-            isActive 
-              ? 'bg-accent-forest/15 font-medium text-accent-forest' 
-              : 'hover:bg-surface-sunken text-muted-foreground hover:text-foreground'
+        <div 
+          className={`flex-1 flex items-center gap-2 py-1.5 px-2 cursor-pointer rounded-md transition-colors ${
+            isActive ? 'bg-accent-forest text-white font-medium shadow-xs' : 'hover:bg-surface-sunken text-foreground'
           }`}
           onClick={() => onSelect(folder.id)}
         >
-          {isActive ? (
-            <FolderOpen className="h-4 w-4 shrink-0 text-accent-amber" />
+          {isExpanded || isActive ? (
+            <FolderOpen className={`h-4 w-4 shrink-0 ${isActive ? 'text-white' : 'text-accent-forest'}`} />
           ) : (
-            <Folder className="h-4 w-4 shrink-0 text-accent-amber" />
+            <Folder className={`h-4 w-4 shrink-0 ${isActive ? 'text-white' : 'text-accent-amber'}`} />
           )}
-          <span className="truncate">{folder.name}</span>
-          {folderCounts[folder.id]?.total > 0 && (
-            <span className="ml-auto text-[10px] text-muted-foreground/60 font-mono">{folderCounts[folder.id].total}</span>
+          <span className="text-sm truncate font-medium flex-1">{folder.name}</span>
+          {count > 0 && (
+            <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded-full ${
+              isActive ? 'bg-white/20 text-white' : 'text-muted-foreground/70 bg-surface-sunken'
+            }`}>
+              {count}
+            </span>
           )}
-        </button>
+        </div>
 
         {/* Context menu */}
         {canManageFolders && (
           <DropdownMenu>
-            <DropdownMenuTrigger className="h-6 w-6 opacity-0 group-hover:opacity-100 transition-opacity shrink-0 inline-flex items-center justify-center rounded hover:bg-accent hover:text-accent-foreground text-muted-foreground mr-1">
-              <MoreHorizontal className="h-3.5 w-3.5" />
+            <DropdownMenuTrigger className={`inline-flex shrink-0 items-center justify-center rounded-md text-sm font-medium focus-visible:outline-none h-7 w-7 opacity-0 group-hover:opacity-100 transition-opacity ${
+              isActive ? 'text-white hover:bg-accent-forest/80' : 'text-muted-foreground hover:bg-surface-sunken'
+            } mr-1`}>
+              <MoreHorizontal className="h-4 w-4" />
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-44">
-              <DropdownMenuItem onClick={(e) => { e.stopPropagation(); onCreateSubfolder(folder.id); }}>
+            <DropdownMenuContent align="end" className="w-48 bg-surface border-border-subtle">
+              <DropdownMenuItem onClick={(e) => { e.stopPropagation(); onCreateSubfolder(folder.id); }} className="cursor-pointer">
                 <FolderPlus className="h-4 w-4 mr-2" /> New Subfolder
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={(e) => { e.stopPropagation(); onRename(folder); }}>
+              <DropdownMenuItem onClick={(e) => { e.stopPropagation(); onRename(folder); }} className="cursor-pointer">
                 <Edit className="h-4 w-4 mr-2" /> Rename
               </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem className="text-error focus:bg-error/10" onClick={(e) => { e.stopPropagation(); onDelete(folder.id, folder.name); }}>
+              <DropdownMenuSeparator className="bg-border-subtle" />
+              <DropdownMenuItem className="cursor-pointer text-accent-rust focus:text-accent-rust focus:bg-accent-rust/10" onClick={(e) => { e.stopPropagation(); onDelete(folder.id, folder.name); }}>
                 <Trash className="h-4 w-4 mr-2" /> Delete Folder
               </DropdownMenuItem>
             </DropdownMenuContent>
@@ -250,7 +255,7 @@ function FolderNode({
 
       {/* Children */}
       {hasChildren && isExpanded && (
-        <div className="ml-5 border-l border-border-subtle pl-1 mt-0.5 space-y-0.5">
+        <div className="ml-4 pl-2 border-l border-border-subtle mt-1 space-y-1">
           {folder.children?.map((child: FolderItem) => (
             <FolderNode
               key={child.id}
@@ -290,6 +295,7 @@ export default function ExplorerPage() {
   const [activeStatus, setActiveStatus] = useState<string>('all');
   const [activeCamera, setActiveCamera] = useState<string>('all');
   const [activeLocationStatus, setActiveLocationStatus] = useState<string>('all');
+  const [activeConfidence, setActiveConfidence] = useState<string>('all');
   const [activeSort, setActiveSort] = useState<string>('date_desc');
   const [leftRailTab, setLeftRailTab] = useState<'folders' | 'settings'>('folders');
   const [sightings, setSightings] = useState<SightingItem[]>([]);
@@ -303,6 +309,11 @@ export default function ExplorerPage() {
   const [dragOverFolder, setDragOverFolder] = useState<string | null>(null);
   const [folderCounts, setFolderCounts] = useState<Record<string, { total: number, needs_review: number, verified: number }>>({});
   const initialLoadDone = useRef(false);
+
+  // Bulk Tagging State
+  const [isBulkTagOpen, setIsBulkTagOpen] = useState(false);
+  const [selectedBulkTagIds, setSelectedBulkTagIds] = useState<string[]>([]);
+  const [isBulkTagging, setIsBulkTagging] = useState(false);
 
   // Selection
   const [isSelectionMode, setIsSelectionMode] = useState(false);
@@ -373,9 +384,10 @@ export default function ExplorerPage() {
     if (!projectId) return;
     const camId = activeCamera === 'all' ? undefined : activeCamera;
     const locStatus = activeLocationStatus === 'all' ? undefined : activeLocationStatus;
+    const minConf = activeConfidence === 'all' ? undefined : parseFloat(activeConfidence);
     setSightingsOffset(0);
     setLoading(true);
-    fetchSightings(projectId, activeFolder || undefined, activeTags.join(',') || undefined, activeStatus, activeSort, camId, locStatus, PAGE_SIZE, 0)
+    fetchSightings(projectId, activeFolder || undefined, activeTags.join(',') || undefined, activeStatus, activeSort, camId, locStatus, PAGE_SIZE, 0, minConf)
       .then(res => {
         setSightings(res.data);
         setHasMore(res.pagination?.hasMore ?? false);
@@ -390,14 +402,15 @@ export default function ExplorerPage() {
       })
       .catch(console.error)
       .finally(() => setLoading(false));
-  }, [projectId, activeFolder, activeTags, activeStatus, activeSort, activeCamera, activeLocationStatus, selectSighting]);
+  }, [projectId, activeFolder, activeTags, activeStatus, activeSort, activeCamera, activeLocationStatus, activeConfidence, selectSighting]);
 
   const loadMore = useCallback(() => {
     if (!projectId || loadingMore || !hasMore) return;
     const camId = activeCamera === 'all' ? undefined : activeCamera;
     const locStatus = activeLocationStatus === 'all' ? undefined : activeLocationStatus;
+    const minConf = activeConfidence === 'all' ? undefined : parseFloat(activeConfidence);
     setLoadingMore(true);
-    fetchSightings(projectId, activeFolder || undefined, activeTags.join(',') || undefined, activeStatus, activeSort, camId, locStatus, PAGE_SIZE, sightingsOffset)
+    fetchSightings(projectId, activeFolder || undefined, activeTags.join(',') || undefined, activeStatus, activeSort, camId, locStatus, PAGE_SIZE, sightingsOffset, minConf)
       .then(res => {
         setSightings(prev => [...prev, ...res.data]);
         setHasMore(res.pagination?.hasMore ?? false);
@@ -405,7 +418,7 @@ export default function ExplorerPage() {
       })
       .catch(console.error)
       .finally(() => setLoadingMore(false));
-  }, [projectId, activeFolder, activeTags, activeStatus, activeSort, activeCamera, activeLocationStatus, loadingMore, hasMore, sightingsOffset]);
+  }, [projectId, activeFolder, activeTags, activeStatus, activeSort, activeCamera, activeLocationStatus, activeConfidence, loadingMore, hasMore, sightingsOffset]);
 
   // Auto-refresh processing sightings every 5 seconds
   useEffect(() => {
@@ -415,7 +428,8 @@ export default function ExplorerPage() {
     const intervalId = setInterval(() => {
       const camId = activeCamera === 'all' ? undefined : activeCamera;
       const locStatus = activeLocationStatus === 'all' ? undefined : activeLocationStatus;
-      fetchSightings(projectId, activeFolder || undefined, activeTags.join(',') || undefined, activeStatus, activeSort, camId, locStatus, PAGE_SIZE, 0)
+      const minConf = activeConfidence === 'all' ? undefined : parseFloat(activeConfidence);
+      fetchSightings(projectId, activeFolder || undefined, activeTags.join(',') || undefined, activeStatus, activeSort, camId, locStatus, PAGE_SIZE, 0, minConf)
         .then(res => {
           setSightings(res.data);
           setHasMore(res.pagination?.hasMore ?? false);
@@ -425,7 +439,7 @@ export default function ExplorerPage() {
     }, 5000);
 
     return () => clearInterval(intervalId);
-  }, [sightings, projectId, activeFolder, activeTags, activeStatus, activeSort, activeCamera, activeLocationStatus]);
+  }, [sightings, projectId, activeFolder, activeTags, activeStatus, activeSort, activeCamera, activeLocationStatus, activeConfidence]);
 
   useEffect(() => {
     if (!projectId) return;
@@ -477,7 +491,7 @@ export default function ExplorerPage() {
   useEffect(() => {
     refreshSightings();
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeFolder, activeTags, activeStatus, activeSort, activeCamera, activeLocationStatus]);
+  }, [activeFolder, activeTags, activeStatus, activeSort, activeCamera, activeLocationStatus, activeConfidence]);
 
   // 2.10 — Explorer keyboard shortcuts
   useEffect(() => {
@@ -665,12 +679,13 @@ export default function ExplorerPage() {
   };
 
   const [isExporting, setIsExporting] = useState(false);
-  const handleExport = async (delivery: 'download' | 'save') => {
+  const handleExport = async (format: 'xlsx' | 'dwc' | 'geojson' | 'kml', delivery: 'download' | 'save') => {
     if (!projectId) return;
     setIsExporting(true);
     try {
       const camId = activeCamera === 'all' ? undefined : activeCamera;
       const locStatus = activeLocationStatus === 'all' ? undefined : activeLocationStatus;
+      const minConf = activeConfidence === 'all' ? undefined : parseFloat(activeConfidence);
       const result = await exportSightings(
         projectId, 
         activeFolder || undefined, 
@@ -678,25 +693,48 @@ export default function ExplorerPage() {
         activeStatus,
         delivery,
         camId,
-        locStatus
+        locStatus,
+        format,
+        minConf
       );
       if (delivery === 'download') {
-        const url = window.URL.createObjectURL(result);
+        const url = window.URL.createObjectURL(result as Blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = `Sightings_Export_${new Date().toISOString().split('T')[0]}.xlsx`;
+        const dateStr = new Date().toISOString().split('T')[0];
+        const ext = format === 'xlsx' ? 'xlsx' : format === 'dwc' ? 'csv' : format === 'geojson' ? 'geojson' : 'kml';
+        const prefix = format === 'dwc' ? 'DarwinCore_Sightings' : format === 'geojson' ? 'Sightings_GIS' : format === 'kml' ? 'Sightings_GoogleEarth' : 'Sightings_Export';
+        a.download = `${prefix}_${dateStr}.${ext}`;
         document.body.appendChild(a);
         a.click();
         window.URL.revokeObjectURL(url);
         document.body.removeChild(a);
+        toast.success(`Export downloaded: ${prefix}.${ext}`);
       } else {
-        alert('Export started and will be saved to Documents tab.');
+        toast.success('Export started and will be saved to Documents tab.');
       }
-    } catch (err) {
+    } catch (err: unknown) {
       console.error(err);
-      alert('Failed to export sightings');
+      toast.error('Failed to export sightings');
     } finally {
       setIsExporting(false);
+    }
+  };
+
+  const handleBulkTag = async () => {
+    if (!projectId || selectedSightings.length === 0 || selectedBulkTagIds.length === 0) return;
+    setIsBulkTagging(true);
+    try {
+      await bulkTagSightings(projectId, selectedSightings, selectedBulkTagIds, 'add');
+      toast.success(`Successfully tagged ${selectedSightings.length} sightings`);
+      setIsBulkTagOpen(false);
+      setSelectedBulkTagIds([]);
+      refreshSightings();
+    } catch (err: unknown) {
+      console.error(err);
+      toast.error('Failed to apply tags');
+    } finally {
+      setIsBulkTagging(false);
     }
   };
 
@@ -741,46 +779,49 @@ export default function ExplorerPage() {
 
         <ScrollArea className="flex-1">
           {leftRailTab === 'folders' ? (
-            <div className="p-2 space-y-0.5">
-              <div className="flex items-center justify-between px-2 mb-2">
+            <div className="p-2 space-y-1">
+              <div className="flex items-center justify-between px-2.5 py-1.5 mb-1">
                 <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Folders</span>
                 {canManageFolders && (
                   <Button
                     variant="ghost"
-                    size="icon"
-                    title="New Root Folder"
+                    size="sm"
+                    title="Create New Root Folder"
                     onClick={() => {
                       setFolderToEdit(null);
                       setParentFolderId(null);
                       setNewFolderName("");
                       setIsCreateFolderOpen(true);
                     }}
-                    className="h-6 w-6 text-muted-foreground hover:text-accent-forest hover:bg-accent-forest/10"
+                    className="h-7 px-2 text-xs text-accent-forest hover:bg-accent-forest/10 gap-1 rounded-md"
                   >
-                    <FolderPlus className="h-4 w-4" />
+                    <FolderPlus className="h-3.5 w-3.5" />
+                    <span>New</span>
                   </Button>
                 )}
               </div>
 
               {/* All Sightings root item */}
               <div
-                className={`flex items-center gap-1.5 px-2 py-1.5 rounded-md text-sm cursor-pointer transition-colors ${
+                className={`flex items-center gap-2 px-2.5 py-1.5 rounded-md text-sm cursor-pointer transition-colors ${
                   !activeFolder
-                    ? 'bg-accent-forest/15 font-medium text-accent-forest'
-                    : 'hover:bg-surface-sunken text-muted-foreground hover:text-foreground'
+                    ? 'bg-accent-forest text-white font-medium shadow-xs'
+                    : 'hover:bg-surface-sunken text-foreground'
                 }`}
                 onClick={() => setActiveFolder(null)}
                 onDragOver={(e) => { e.preventDefault(); setDragOverFolder('root'); }}
                 onDragLeave={handleDragLeave}
                 onDrop={(e) => handleDropToFolder(e, '')}
               >
-                <FolderOpen className="h-4 w-4 shrink-0 text-accent-amber" />
-                <span>All Sightings</span>
-                <span className="ml-auto text-[10px] text-muted-foreground/60 font-mono">{sightings.length}</span>
+                <FolderOpen className={`h-4 w-4 shrink-0 ${!activeFolder ? 'text-white' : 'text-accent-amber'}`} />
+                <span className="font-medium flex-1">All Sightings</span>
+                <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded-full ${
+                  !activeFolder ? 'bg-white/20 text-white' : 'text-muted-foreground/70 bg-surface-sunken'
+                }`}>{sightings.length}</span>
               </div>
 
               {/* Folder tree */}
-              {loading ? (
+              {loading && folders.length === 0 ? (
                 <div className="space-y-1 px-2 pt-1">
                   {[1,2,3].map(i => <div key={i} className="h-7 bg-surface-sunken rounded-md animate-pulse" />)}
                 </div>
@@ -921,6 +962,35 @@ export default function ExplorerPage() {
               </DropdownMenuContent>
             </DropdownMenu>
 
+            {/* AI Confidence Filter */}
+            <DropdownMenu>
+              <DropdownMenuTrigger title="Filter by AI confidence" className="inline-flex items-center gap-1.5 h-8 px-3 text-xs border border-border-subtle rounded-md bg-surface-sunken hover:bg-surface transition-colors text-foreground focus:outline-none">
+                <Sparkles className="h-3.5 w-3.5 text-accent-forest" /> 
+                <span className="hidden sm:inline">
+                  {activeConfidence === 'all' ? 'All Conf.' : `≥ ${(Number(activeConfidence) * 100).toFixed(0)}%`}
+                </span>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-52">
+                <DropdownMenuLabel>AI Detection Confidence</DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                {[
+                  { value: 'all', label: 'All Confidences' },
+                  { value: '0.9', label: '≥ 90% (High Confidence)' },
+                  { value: '0.8', label: '≥ 80% (Recommended)' },
+                  { value: '0.7', label: '≥ 70%' },
+                  { value: '0.5', label: '≥ 50%' },
+                ].map(opt => (
+                  <DropdownMenuItem 
+                    key={opt.value} 
+                    onClick={() => setActiveConfidence(opt.value)} 
+                    className={activeConfidence === opt.value ? 'bg-accent-forest/10 font-medium text-accent-forest' : ''}
+                  >
+                    {opt.label}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+
             {/* Sort */}
             <DropdownMenu>
               <DropdownMenuTrigger title="Sort sightings" className="inline-flex items-center gap-1.5 h-8 px-3 text-xs border border-border-subtle rounded-md bg-surface-sunken hover:bg-surface transition-colors text-foreground focus:outline-none">
@@ -945,55 +1015,6 @@ export default function ExplorerPage() {
               </DropdownMenuContent>
             </DropdownMenu>
 
-            {isSelectionMode && selectedSightings.length > 0 && canManageFolders && (
-              <>
-                {/* Select All */}
-                <Button size="sm" variant="ghost" className="h-8 text-xs" onClick={selectAll}>
-                  {selectedSightings.length === sightings.length ? 'Deselect All' : 'Select All'}
-                </Button>
-                {/* Move */}
-                <DropdownMenu>
-                  <DropdownMenuTrigger title="Move selected" className="inline-flex items-center gap-1.5 h-8 px-3 text-xs border border-border-subtle rounded-md bg-surface-sunken hover:bg-surface transition-colors text-foreground focus:outline-none">
-                    <Move className="h-3.5 w-3.5" /> Move ({selectedSightings.length})
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="w-52 max-h-64 overflow-y-auto">
-                    <DropdownMenuLabel>Move to folder</DropdownMenuLabel>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem onClick={() => handleBulkMove(null)}>
-                      <FolderOpen className="h-4 w-4 mr-2 text-accent-amber" /> Root (All Sightings)
-                    </DropdownMenuItem>
-                    {flatFolders.map(f => (
-                      <DropdownMenuItem key={f.id} onClick={() => handleBulkMove(f.id)}>
-                        <Folder className="h-4 w-4 mr-2 text-accent-amber" /> {f.name}
-                      </DropdownMenuItem>
-                    ))}
-                  </DropdownMenuContent>
-                </DropdownMenu>
-                {/* Copy */}
-                <DropdownMenu>
-                  <DropdownMenuTrigger title="Copy selected" className="inline-flex items-center gap-1.5 h-8 px-3 text-xs border border-border-subtle rounded-md bg-surface-sunken hover:bg-surface transition-colors text-foreground focus:outline-none">
-                    <Copy className="h-3.5 w-3.5" /> Copy
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="w-52 max-h-64 overflow-y-auto">
-                    <DropdownMenuLabel>Copy to folder</DropdownMenuLabel>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem onClick={() => handleBulkCopy(null)}>
-                      <FolderOpen className="h-4 w-4 mr-2 text-accent-amber" /> Root
-                    </DropdownMenuItem>
-                    {flatFolders.map(f => (
-                      <DropdownMenuItem key={f.id} onClick={() => handleBulkCopy(f.id)}>
-                        <Folder className="h-4 w-4 mr-2 text-accent-amber" /> {f.name}
-                      </DropdownMenuItem>
-                    ))}
-                  </DropdownMenuContent>
-                </DropdownMenu>
-                {/* Delete */}
-                <Button size="sm" variant="destructive" onClick={handleBatchDelete} className="h-8 text-xs">
-                  <Trash className="h-3.5 w-3.5 mr-1" /> Delete ({selectedSightings.length})
-                </Button>
-              </>
-            )}
-
             {canManageFolders && (
               <Button
                 size="sm"
@@ -1008,16 +1029,38 @@ export default function ExplorerPage() {
                 {isSelectionMode ? <><X className="h-3 w-3 mr-1" />Exit</>  : 'Select'}
               </Button>
             )}
+
             <DropdownMenu>
               <DropdownMenuTrigger title="Export" disabled={isExporting} className="inline-flex items-center justify-center whitespace-nowrap rounded-md transition-colors focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50 h-8 px-3 text-xs border border-border-subtle bg-surface-sunken hover:bg-surface text-foreground">
+                <Download className="mr-1.5 h-3.5 w-3.5" />
                 {isExporting ? 'Exporting...' : 'Export'} <ChevronDown className="ml-1 h-3.5 w-3.5" />
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="bg-surface border-border-subtle">
-                <DropdownMenuItem onClick={() => handleExport('download')} className="cursor-pointer">
-                  Download .xlsx
+              <DropdownMenuContent align="end" className="bg-surface border-border-subtle w-56">
+                <DropdownMenuLabel>Export Data Format</DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={() => handleExport('xlsx', 'download')} className="cursor-pointer flex items-center justify-between">
+                  <span>Excel Workbook</span>
+                  <span className="text-[10px] text-muted-foreground font-mono">.xlsx</span>
                 </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => handleExport('save')} className="cursor-pointer">
-                  Save to Documents
+                <DropdownMenuItem onClick={() => handleExport('dwc', 'download')} className="cursor-pointer flex items-center justify-between">
+                  <span>Darwin Core (GBIF)</span>
+                  <span className="text-[10px] text-muted-foreground font-mono">.csv</span>
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => handleExport('geojson', 'download')} className="cursor-pointer flex items-center justify-between">
+                  <span>GIS GeoJSON</span>
+                  <span className="text-[10px] text-muted-foreground font-mono">.geojson</span>
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => handleExport('kml', 'download')} className="cursor-pointer flex items-center justify-between">
+                  <span>Google Earth</span>
+                  <span className="text-[10px] text-muted-foreground font-mono">.kml</span>
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuLabel>Save to Project</DropdownMenuLabel>
+                <DropdownMenuItem onClick={() => handleExport('xlsx', 'save')} className="cursor-pointer">
+                  Save Excel to Documents
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => handleExport('dwc', 'save')} className="cursor-pointer">
+                  Save Darwin Core to Documents
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -1029,6 +1072,109 @@ export default function ExplorerPage() {
             )}
           </div>
         </div>
+
+        {/* Dedicated Contextual Floating Selection Action Bar */}
+        {selectedSightings.length > 0 && canManageFolders && (
+          <div className="mx-4 my-2 px-4 py-2.5 bg-canopy-deep text-white rounded-xl shadow-xl border border-white/10 flex items-center justify-between gap-4 animate-in fade-in slide-in-from-top-1 duration-150 shrink-0 z-30">
+            <div className="flex items-center gap-3">
+              <div className="flex items-center gap-2">
+                <div className="h-6 w-6 rounded-md bg-accent-amber/20 text-accent-amber flex items-center justify-center">
+                  <CheckSquare className="h-4 w-4" />
+                </div>
+                <span className="text-sm font-semibold text-white">
+                  {selectedSightings.length} {selectedSightings.length === 1 ? 'sighting' : 'sightings'} selected
+                </span>
+              </div>
+              <Button 
+                size="sm" 
+                variant="ghost" 
+                className="h-7 text-xs text-white/80 hover:text-white hover:bg-white/10" 
+                onClick={selectAll}
+              >
+                {selectedSightings.length === sightings.length ? 'Deselect All' : `Select All (${sightings.length})`}
+              </Button>
+            </div>
+
+            <div className="flex items-center gap-2">
+              {/* Bulk Tag */}
+              <Button 
+                size="sm" 
+                variant="outline" 
+                onClick={() => {
+                  setSelectedBulkTagIds([]);
+                  setIsBulkTagOpen(true);
+                }}
+                className="h-7 text-xs border-white/20 bg-white/10 text-white hover:bg-white/20"
+              >
+                <Tag className="h-3.5 w-3.5 mr-1.5 text-accent-amber" /> 
+                Tag ({selectedSightings.length})
+              </Button>
+
+              {/* Move */}
+              <DropdownMenu>
+                <DropdownMenuTrigger title="Move selected to folder" className="inline-flex items-center gap-1.5 h-7 px-3 text-xs border border-white/20 rounded-md bg-white/10 hover:bg-white/20 text-white transition-colors focus:outline-none">
+                  <Move className="h-3.5 w-3.5 mr-1" /> Move
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-56 max-h-64 overflow-y-auto bg-surface border-border-subtle">
+                  <DropdownMenuLabel>Move to folder</DropdownMenuLabel>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onClick={() => handleBulkMove(null)}>
+                    <FolderOpen className="h-4 w-4 mr-2 text-accent-amber" /> Root (All Sightings)
+                  </DropdownMenuItem>
+                  {flatFolders.map(f => (
+                    <DropdownMenuItem key={f.id} onClick={() => handleBulkMove(f.id)}>
+                      <Folder className="h-4 w-4 mr-2 text-accent-amber" /> {f.name}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+
+              {/* Copy */}
+              <DropdownMenu>
+                <DropdownMenuTrigger title="Copy selected to folder" className="inline-flex items-center gap-1.5 h-7 px-3 text-xs border border-white/20 rounded-md bg-white/10 hover:bg-white/20 text-white transition-colors focus:outline-none">
+                  <Copy className="h-3.5 w-3.5 mr-1" /> Copy
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-56 max-h-64 overflow-y-auto bg-surface border-border-subtle">
+                  <DropdownMenuLabel>Copy to folder</DropdownMenuLabel>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onClick={() => handleBulkCopy(null)}>
+                    <FolderOpen className="h-4 w-4 mr-2 text-accent-amber" /> Root
+                  </DropdownMenuItem>
+                  {flatFolders.map(f => (
+                    <DropdownMenuItem key={f.id} onClick={() => handleBulkCopy(f.id)}>
+                      <Folder className="h-4 w-4 mr-2 text-accent-amber" /> {f.name}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+
+              {/* Delete */}
+              <Button 
+                size="sm" 
+                variant="destructive" 
+                onClick={handleBatchDelete} 
+                className="h-7 text-xs bg-red-600 hover:bg-red-700 text-white"
+              >
+                <Trash className="h-3.5 w-3.5 mr-1" /> Delete
+              </Button>
+
+              {/* Exit Selection */}
+              <Button 
+                size="sm" 
+                variant="ghost" 
+                onClick={() => {
+                  setSelectedSightings([]);
+                  setIsSelectionMode(false);
+                }}
+                className="h-7 w-7 p-0 text-white/70 hover:text-white hover:bg-white/10 rounded-full"
+                title="Exit selection mode"
+              >
+                <X className="h-4 w-4" />
+              </Button>
+            </div>
+          </div>
+        )}
+
         {/* 2.5 — Quick Stats bar */}
         {!loading && sightings.length > 0 && (() => {
           const counts = sightings.reduce<Record<string, number>>((acc, s) => {
@@ -1056,10 +1202,17 @@ export default function ExplorerPage() {
           );
         })()}
 
+        {/* Loading subtle indicator bar */}
+        {loading && sightings.length > 0 && (
+          <div className="h-1 w-full bg-accent-forest/20 overflow-hidden shrink-0">
+            <div className="h-full bg-accent-forest w-1/3 animate-pulse rounded-full" />
+          </div>
+        )}
+
         {/* Sighting Grid */}
         <div className="flex-1 min-h-0 overflow-y-auto scroll-smooth" ref={scrollElementRef} style={{ overflowAnchor: 'none' }}>
           <div className="p-5">
-            {loading ? (
+            {loading && sightings.length === 0 ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
                 {Array.from({length: 8}).map((_, i) => (
                   <div key={i} className="rounded-xl border border-border-subtle overflow-hidden">
@@ -1176,62 +1329,164 @@ export default function ExplorerPage() {
       )}
 
       {/* ── Create / Rename Folder Dialog ── */}
+      {/* ── Create / Rename Folder Dialog (Enterprise Redesign) ── */}
       <Dialog open={isCreateFolderOpen} onOpenChange={setIsCreateFolderOpen}>
-        <DialogContent>
+        <DialogContent className="max-w-md bg-surface border-border-subtle">
           <DialogHeader>
-            <DialogTitle>{folderToEdit ? 'Rename Folder' : parentFolderId ? 'Create Subfolder' : 'New Folder'}</DialogTitle>
-          </DialogHeader>
-          <form onSubmit={handleCreateFolder}>
-            <div className="space-y-4 py-4">
-              <div className="space-y-2">
-                <Label htmlFor="folderName">Folder Name</Label>
-                <Input
-                  id="folderName"
-                  value={newFolderName}
-                  onChange={(e) => setNewFolderName(e.target.value)}
-                  placeholder="e.g. Camera Trap A"
-                  autoFocus
-                />
+            <div className="flex items-center gap-3 mb-1">
+              <div className="h-10 w-10 rounded-xl bg-accent-amber/15 text-accent-amber flex items-center justify-center shrink-0">
+                <FolderPlus className="h-5 w-5" />
+              </div>
+              <div>
+                <DialogTitle className="text-lg font-heading font-semibold">
+                  {folderToEdit ? 'Rename Folder' : parentFolderId ? 'Create New Subfolder' : 'Create New Folder'}
+                </DialogTitle>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  {folderToEdit 
+                    ? 'Enter a new name for this folder.' 
+                    : parentFolderId 
+                    ? `Creating inside: ${flatFolders.find(f => f.id === parentFolderId)?.name || 'Parent Folder'}`
+                    : 'Organize camera traps and survey deployments in structured folders.'}
+                </p>
               </div>
             </div>
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setIsCreateFolderOpen(false)}>Cancel</Button>
-              <Button type="submit" className="bg-accent-forest text-white">{folderToEdit ? 'Save' : 'Create'}</Button>
+          </DialogHeader>
+
+          <form onSubmit={handleCreateFolder} className="space-y-4 pt-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="folderName" className="text-xs font-semibold text-foreground">
+                Folder Name
+              </Label>
+              <Input
+                id="folderName"
+                value={newFolderName}
+                onChange={(e) => setNewFolderName(e.target.value)}
+                placeholder="e.g. Ridge Trail Camera Station 04"
+                className="h-9 text-sm bg-surface-sunken border-border-subtle focus-visible:ring-accent-forest"
+                autoFocus
+                required
+              />
+            </div>
+
+            <DialogFooter className="gap-2 sm:gap-0 pt-2">
+              <Button type="button" variant="outline" onClick={() => setIsCreateFolderOpen(false)} className="h-8 text-xs">
+                Cancel
+              </Button>
+              <Button type="submit" className="h-8 text-xs bg-accent-forest text-white hover:opacity-90">
+                {folderToEdit ? 'Save Changes' : 'Create Folder'}
+              </Button>
             </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
 
-      {/* ── Delete Folder Caution Dialog ── */}
+      {/* ── Delete Folder Caution Dialog (Enterprise Redesign) ── */}
       <Dialog open={!!deleteFolderDialog} onOpenChange={(open) => !open && setDeleteFolderDialog(null)}>
-        <DialogContent>
+        <DialogContent className="max-w-md bg-surface border-border-subtle">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-error">
-              <AlertTriangle className="h-5 w-5" /> Delete Folder
-            </DialogTitle>
-          </DialogHeader>
-          <div className="space-y-4 py-2">
-            <div className="p-4 bg-error/5 border border-error/20 rounded-lg space-y-2">
-              <p className="font-medium text-sm">⚠️ This action is permanent and cannot be undone.</p>
-              <p className="text-sm text-muted-foreground">
-                Deleting <strong className="text-foreground">&quot;{deleteFolderDialog?.name}&quot;</strong> will permanently remove:
-              </p>
-              <ul className="text-sm text-muted-foreground list-disc list-inside space-y-1">
-                <li>The folder and all sub-folders</li>
-                <li>All sightings contained within</li>
-                <li>All associated images from cloud storage (S3)</li>
-              </ul>
+            <div className="flex items-center gap-3 mb-1">
+              <div className="h-10 w-10 rounded-xl bg-error/15 text-error flex items-center justify-center shrink-0">
+                <AlertTriangle className="h-5 w-5" />
+              </div>
+              <div>
+                <DialogTitle className="text-lg font-heading font-semibold text-error">
+                  Delete Folder
+                </DialogTitle>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Permanent removal confirmation
+                </p>
+              </div>
             </div>
-            <p className="text-sm text-muted-foreground">
-              Images that have been deleted from S3 <strong>cannot be recovered</strong>. Make sure you have a backup if needed.
+          </DialogHeader>
+
+          <div className="space-y-3 py-2 text-xs">
+            <div className="p-3 bg-error/10 border border-error/20 rounded-xl text-error space-y-1.5">
+              <p className="font-semibold text-sm">
+                Are you sure you want to delete &ldquo;{deleteFolderDialog?.name}&rdquo;?
+              </p>
+              <p className="text-foreground/80 leading-relaxed text-xs">
+                Deleting this folder will cascade-delete the folder hierarchy and its subfolders.
+                {deleteFolderDialog?.id && folderCounts[deleteFolderDialog.id]?.total > 0 && (
+                  <span className="block mt-1 font-semibold text-error">
+                    Warning: This folder currently contains {folderCounts[deleteFolderDialog.id].total} sightings.
+                  </span>
+                )}
+              </p>
+            </div>
+            <p className="text-muted-foreground leading-relaxed">
+              All associated camera captures and cloud storage files in this folder tree will be permanently purged.
             </p>
           </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setDeleteFolderDialog(null)} disabled={isDeletingFolder}>
+
+          <DialogFooter className="gap-2 sm:gap-0 pt-2">
+            <Button variant="outline" size="sm" onClick={() => setDeleteFolderDialog(null)} disabled={isDeletingFolder} className="h-8 text-xs">
               Cancel
             </Button>
-            <Button variant="destructive" onClick={handleDeleteFolderConfirm} disabled={isDeletingFolder}>
-              {isDeletingFolder ? 'Deleting...' : 'Delete Everything'}
+            <Button variant="destructive" size="sm" onClick={handleDeleteFolderConfirm} disabled={isDeletingFolder} className="h-8 text-xs">
+              {isDeletingFolder ? 'Deleting...' : 'Delete Permanently'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ── Bulk Tag Dialog ── */}
+      <Dialog open={isBulkTagOpen} onOpenChange={setIsBulkTagOpen}>
+        <DialogContent className="max-w-md bg-surface border-border-subtle">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Tag className="h-5 w-5 text-accent-forest" />
+              Tag Selected Sightings
+            </DialogTitle>
+          </DialogHeader>
+          <div className="py-2 space-y-4">
+            <p className="text-xs text-muted-foreground">
+              Select one or more tags to apply to the <strong className="text-foreground">{selectedSightings.length}</strong> selected sightings:
+            </p>
+            <div className="max-h-60 overflow-y-auto space-y-2 pr-1">
+              {tags.length === 0 ? (
+                <div className="text-center py-6 text-xs text-muted-foreground">
+                  No tags created in this project yet. Create tags in the Tags tab first.
+                </div>
+              ) : (
+                tags.map(t => {
+                  const isChecked = selectedBulkTagIds.includes(t.id);
+                  return (
+                    <div
+                      key={t.id}
+                      onClick={() => {
+                        setSelectedBulkTagIds(prev =>
+                          isChecked ? prev.filter(id => id !== t.id) : [...prev, t.id]
+                        );
+                      }}
+                      className={`flex items-center justify-between p-2.5 rounded-lg border cursor-pointer transition-colors ${
+                        isChecked 
+                          ? 'bg-accent-forest/10 border-accent-forest text-foreground' 
+                          : 'bg-surface-sunken border-border-subtle hover:border-border text-muted-foreground'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <Checkbox checked={isChecked} />
+                        <span className="text-sm font-medium">{t.name}</span>
+                      </div>
+                      <Badge variant="outline" className="text-[10px] uppercase font-mono">
+                        {t.type || 'custom'}
+                      </Badge>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setIsBulkTagOpen(false)} disabled={isBulkTagging}>
+              Cancel
+            </Button>
+            <Button
+              onClick={handleBulkTag}
+              disabled={isBulkTagging || selectedBulkTagIds.length === 0}
+              className="bg-accent-forest hover:bg-accent-forest/90 text-white"
+            >
+              {isBulkTagging ? 'Applying Tags...' : `Apply Tags (${selectedBulkTagIds.length})`}
             </Button>
           </DialogFooter>
         </DialogContent>

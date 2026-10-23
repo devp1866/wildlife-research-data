@@ -11,7 +11,8 @@ import { updateSighting, deleteSighting, assignTagToSighting, removeTagFromSight
 import { useRouter } from 'next/navigation';
 import { 
   X, Trash2, Edit3, Check, ExternalLink, Tag,
-  BarChart2, FileText, AlertTriangle, Calendar, Hash, RefreshCw, MapPin, Camera as CameraIcon
+  BarChart2, FileText, AlertTriangle, Calendar, Hash, RefreshCw, MapPin, Camera as CameraIcon,
+  MessageSquare, Scan, Eye, EyeOff
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { LocationPicker, LatLng } from './location-picker';
@@ -93,7 +94,8 @@ export function SightingDetailModal({
   const [sightingTags, setSightingTags] = useState<string[]>(sighting?.tags || []);
   const [addingTag, setAddingTag] = useState(false);
   const [tagLoading, setTagLoading] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<'ai' | 'notes' | 'tags' | 'location'>('ai');
+  const [activeTab, setActiveTab] = useState<'ai' | 'notes' | 'comments' | 'tags' | 'location'>('ai');
+  const [showBoxes, setShowBoxes] = useState(true);
   const [correction, setCorrection] = useState("");
   const [correcting, setCorrecting] = useState(false);
   const [rescanning, setRescanning] = useState(false);
@@ -294,19 +296,59 @@ export function SightingDetailModal({
         <div className="flex w-full h-[75vh] max-h-160">
 
           {/* ── Image Panel ── */}
-          <div className="flex-1 bg-[#0a0a0a] relative overflow-hidden min-w-0 flex items-center justify-center">
+          <div className="flex-1 bg-[#0a0a0a] relative overflow-hidden min-w-0 flex items-center justify-center p-3 select-none">
             {mediaUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img 
-                key={mediaUrl} // Force re-render for transition
-                src={mediaUrl} 
-                alt="Sighting"
-                className="w-full h-full object-contain animate-in fade-in duration-300"
-              />
+              <div className="relative inline-flex items-center justify-center max-w-full max-h-full">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img 
+                  key={mediaUrl} // Force re-render for transition
+                  src={mediaUrl} 
+                  alt="Sighting"
+                  className="max-w-full max-h-[72vh] w-auto h-auto object-contain rounded shadow-lg animate-in fade-in duration-300"
+                />
+
+                {/* Multi-species detection bounding box overlay */}
+                {showBoxes && detection.boxes && detection.boxes.map((box, idx) => {
+                  const left = Math.max(0, Math.min(100, box.x1 * 100));
+                  const top = Math.max(0, Math.min(100, box.y1 * 100));
+                  const width = Math.max(0, Math.min(100 - left, (box.x2 - box.x1) * 100));
+                  const height = Math.max(0, Math.min(100 - top, (box.y2 - box.y1) * 100));
+                  return (
+                    <div
+                      key={idx}
+                      style={{
+                        position: 'absolute',
+                        left: `${left}%`,
+                        top: `${top}%`,
+                        width: `${width}%`,
+                        height: `${height}%`,
+                      }}
+                      className="border-2 border-emerald-400 bg-emerald-500/15 pointer-events-none rounded shadow-sm z-10 transition-all"
+                    >
+                      <span className="absolute -top-5 left-0 bg-emerald-700/90 backdrop-blur-xs text-white text-[10px] font-semibold px-1.5 py-0.5 rounded shadow whitespace-nowrap">
+                        {aiSpecies ? `${aiSpecies} ` : 'Animal '}{(box.confidence * 100).toFixed(0)}%
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
             ) : (
               <div className="absolute inset-0 bg-[#0a0a0a] flex items-center justify-center">
                 <div className="w-8 h-8 rounded-full border-4 border-accent-forest border-t-transparent animate-spin opacity-50" />
               </div>
+            )}
+
+            {/* Bounding box toggle button */}
+            {detection.boxes && detection.boxes.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowBoxes(!showBoxes)}
+                title={showBoxes ? "Hide Detection Boxes" : "Show Detection Boxes"}
+                className="absolute bottom-4 left-4 z-10 flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-black/60 hover:bg-black/80 backdrop-blur-sm text-white text-xs font-medium border border-white/10 transition-colors shadow-lg"
+              >
+                {showBoxes ? <Eye className="h-3.5 w-3.5 text-emerald-400" /> : <EyeOff className="h-3.5 w-3.5 text-muted-foreground" />}
+                <span>Boxes ({detection.boxes.length})</span>
+              </button>
             )}
 
             {/* Status badge and navigation overlay */}
@@ -362,7 +404,6 @@ export function SightingDetailModal({
               </button>
             )}
 
-
             {/* Rescan ML CTA */}
             {sighting?.status === 'failed' && canVerify && (
               <button
@@ -401,6 +442,7 @@ export function SightingDetailModal({
             <div className="flex border-b border-border-subtle shrink-0">
               {([
                 { key: 'ai', label: 'AI', icon: BarChart2 },
+                { key: 'comments', label: 'Chat', icon: MessageSquare },
                 { key: 'notes', label: 'Notes', icon: FileText },
                 { key: 'location', label: 'Location', icon: MapPin },
                 { key: 'tags', label: 'Tags', icon: Tag },
@@ -408,13 +450,13 @@ export function SightingDetailModal({
                 <button
                   key={key}
                   onClick={() => setActiveTab(key)}
-                  className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 text-[11px] uppercase tracking-wider font-semibold transition-colors border-b-2 ${
+                  className={`flex-1 flex items-center justify-center gap-1 py-2.5 text-[10px] uppercase tracking-wider font-semibold transition-colors border-b-2 ${
                     activeTab === key 
                       ? 'border-accent-forest text-accent-forest' 
                       : 'border-transparent text-muted-foreground hover:text-foreground'
                   }`}
                 >
-                  <Icon className="h-3.5 w-3.5 mb-px" />
+                  <Icon className="h-3 w-3 mb-px" />
                   {label}
                 </button>
               ))}
@@ -509,6 +551,22 @@ export function SightingDetailModal({
                                 <span className="font-mono">{detection.boxes?.length || 0}</span>
                               </div>
                             </div>
+
+                            {/* Detected Bounding Boxes Breakdown */}
+                            {detection.boxes && detection.boxes.length > 0 && (
+                              <div className="mt-3 pt-3 border-t border-border-subtle/50 space-y-1.5">
+                                <p className="text-[11px] font-semibold text-muted-foreground">Detected Objects:</p>
+                                {detection.boxes.map((b, idx) => (
+                                  <div key={idx} className="flex items-center justify-between p-2 rounded bg-surface-sunken border border-border-subtle text-xs">
+                                    <div className="flex items-center gap-1.5">
+                                      <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                                      <span className="font-medium text-foreground capitalize">{aiSpecies || 'Animal'} #{idx + 1}</span>
+                                    </div>
+                                    <span className="font-mono text-emerald-400 font-semibold">{(b.confidence * 100).toFixed(1)}%</span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
                           </div>
                         )}
 
@@ -552,6 +610,13 @@ export function SightingDetailModal({
                   </div>
                 )}
 
+                {/* Comments / Discussion Tab */}
+                {activeTab === 'comments' && (
+                  <div className="space-y-3">
+                    <SightingComments projectId={projectId} sightingId={sighting.id} />
+                  </div>
+                )}
+
                 {/* Notes Tab */}
                 {activeTab === 'notes' && (
                   <div className="space-y-3">
@@ -590,8 +655,6 @@ export function SightingDetailModal({
                         )}
                       </div>
                     )}
-                    
-                    <SightingComments projectId={projectId} sightingId={sighting.id} />
                   </div>
                 )}
 

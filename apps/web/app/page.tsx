@@ -1,3 +1,5 @@
+'use client';
+
 import Link from "next/link";
 import { ArrowRight, Camera, Brain, Map as MapIcon, Database } from "lucide-react";
 import { Button } from "@/components/ui/button";

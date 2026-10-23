@@ -54,7 +54,7 @@ export const getProjectAnalytics = async (req: AuthenticatedRequest, res: Respon
     // ── 3. Fetch lightweight sightings for time series & species (minimal cols) ─
     let lightQuery = supabase
       .from('sightings')
-      .select('id, status, camera_id, created_at, timestamp, verified_at, metadata, location')
+      .select('id, status, camera_id, created_at, timestamp, verified_at, metadata, location, species ( common_name, scientific_name )')
       .eq('project_id', projectId);
 
     if (camera_id) {
@@ -98,15 +98,24 @@ export const getProjectAnalytics = async (req: AuthenticatedRequest, res: Respon
         // Location coverage
         s.location !== null ? mappedCount++ : unmappedCount++;
 
-        // Species
-        const species = s.metadata?.classification?.species;
+        // Species resolution: check verified_species, joined DB species, classification, or metadata.species
+        const sMeta = (s.metadata as Record<string, any>) || {};
+        const sSpec = s.species as { common_name?: string; scientific_name?: string } | null;
+        const species = 
+          sMeta.verified_species ||
+          sSpec?.common_name ||
+          sMeta.classification?.species ||
+          sMeta.species ||
+          sMeta.identified_species ||
+          null;
+
         if (species && s.status !== 'empty') {
           speciesSet.add(species);
           speciesCounts[species] = (speciesCounts[species] || 0) + 1;
         }
 
         // Confidence distribution
-        const confidence = s.metadata?.confidence;
+        const confidence = sMeta.confidence ?? sMeta.classification?.confidence;
         if (typeof confidence === 'number') {
           let idx = Math.floor(confidence * 10);
           if (idx >= 10) idx = 9;
@@ -153,6 +162,53 @@ export const getProjectAnalytics = async (req: AuthenticatedRequest, res: Respon
       .sort((a, b) => b[1] - a[1])
       .map(([name, count]) => ({ name, count }));
 
+    const topSpecies = sortedSpecies.slice(0, 6).map(s => s.name);
+    const speciesTrendMap: Record<string, Record<string, number>> = {};
+
+    if (sightings) {
+      for (const s of sightings) {
+        const sMeta = (s.metadata as Record<string, any>) || {};
+        const sSpec = s.species as { common_name?: string; scientific_name?: string } | null;
+        const species = 
+          sMeta.verified_species ||
+          sSpec?.common_name ||
+          sMeta.classification?.species ||
+          sMeta.species ||
+          sMeta.identified_species ||
+          null;
+
+        const dateVal = s.timestamp || s.created_at;
+        if (species && s.status !== 'empty' && dateVal) {
+          const day = dateVal.slice(0, 10);
+          if (!speciesTrendMap[day]) {
+            speciesTrendMap[day] = {};
+            topSpecies.forEach(sp => { speciesTrendMap[day][sp] = 0; });
+          }
+          if (topSpecies.includes(species)) {
+            speciesTrendMap[day][species] = (speciesTrendMap[day][species] || 0) + 1;
+          }
+        }
+      }
+    }
+
+    const formattedSpeciesTrends = Object.entries(speciesTrendMap)
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([date, counts]) => ({ date, ...counts }));
+
+    // Scientific Biodiversity Indices (Shannon-Wiener H' and Pielou's J)
+    let totalIdentified = 0;
+    sortedSpecies.forEach(s => { totalIdentified += s.count; });
+    let shannonIndex = 0;
+    if (totalIdentified > 0) {
+      sortedSpecies.forEach(s => {
+        const p = s.count / totalIdentified;
+        if (p > 0) {
+          shannonIndex -= p * Math.log(p);
+        }
+      });
+    }
+    const pielouEvenness = speciesSet.size > 1 ? shannonIndex / Math.log(speciesSet.size) : (speciesSet.size === 1 ? 1 : 0);
+
     const formattedTimeSeries = Object.entries(timeSeries)
       .sort((a, b) => a[0].localeCompare(b[0]))
       .map(([date, counts]) => ({ date, ...counts }));
@@ -183,6 +239,20 @@ export const getProjectAnalytics = async (req: AuthenticatedRequest, res: Respon
       },
       statusCounts,
       speciesDistribution: sortedSpecies,
+      speciesTrends: formattedSpeciesTrends,
+      topSpecies,
+      biodiversity: {
+        speciesRichness: speciesSet.size,
+        shannonIndex: Number(shannonIndex.toFixed(3)),
+        pielouEvenness: Number(pielouEvenness.toFixed(3)),
+        totalIdentified
+      },
+      biodiversityIndices: {
+        speciesRichness: speciesSet.size,
+        shannonIndex: Number(shannonIndex.toFixed(3)),
+        pielouEvenness: Number(pielouEvenness.toFixed(3)),
+        totalIdentified
+      },
       timeSeries: formattedTimeSeries,
       perCamera,
       confidenceDistribution: confidenceBuckets,

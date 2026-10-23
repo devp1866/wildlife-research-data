@@ -1,11 +1,7 @@
-import type { Metadata } from 'next';
+'use client';
+
 import Link from 'next/link';
 import { Shield, Lock, Server, Mail, ArrowLeft } from 'lucide-react';
-
-export const metadata: Metadata = {
-  title: 'Privacy Policy — WildlifeData',
-  description: 'How WildlifeData collects, stores, and protects your research data.',
-};
 
 export default function PrivacyPage() {
   const lastUpdated = '2026-08-01';

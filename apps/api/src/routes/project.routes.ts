@@ -66,6 +66,8 @@ router.get('/sightings/needs-review', sightingsController.getNeedsReviewSighting
 router.post('/sightings', requirePermission('sightings.upload'), sightingsController.createManualSighting);
 router.post('/sightings/upload', requirePermission('sightings.upload'), upload.single('file'), sightingsController.uploadMedia);
 router.post('/sightings/bulk-move', requirePermission('folders.manage'), sightingsController.bulkMoveSightings);
+router.post('/sightings/bulk-tag', requireMembership({ minRole: 'researcher' }), sightingsController.bulkTagSightings);
+router.post('/sightings/auto-verify', requirePermission('sightings.verify'), sightingsController.autoVerifySightings);
 router.get('/sightings/:sightingId/media-url', requireMembership(), sightingsController.getMediaUrl); // Baseline viewer
 router.post('/sightings/:sightingId/verify', requirePermission('sightings.verify'), sightingsController.verifySighting);
 router.post('/sightings/:sightingId/tags', requireMembership({ minRole: 'researcher' }), sightingsController.assignTag);

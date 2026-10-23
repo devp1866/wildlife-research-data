@@ -1,10 +1,10 @@
-"use client";
+'use client';
 
 import { useEffect, useState, useMemo } from "react";
 import { useProject } from "@/contexts/ProjectContext";
 import { fetchProjectAnalytics, fetchCameras, Camera } from "@/lib/api";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { AlertTriangle, BarChart3, TrendingUp, Search, Camera as CameraIcon, MapPin, AlertCircle, FileText, CheckCircle2, ExternalLink } from "lucide-react";
+import { AlertTriangle, BarChart3, TrendingUp, Search, Camera as CameraIcon, MapPin, AlertCircle, FileText, CheckCircle2, ExternalLink, Leaf, Activity } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { 
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer,
@@ -35,6 +35,14 @@ interface AnalyticsStats {
     mapped: number;
     unmapped: number;
   };
+  speciesTrends?: { date: string; [species: string]: number | string }[];
+  topSpecies?: string[];
+  biodiversity?: {
+    speciesRichness: number;
+    shannonIndex: number;
+    pielouEvenness: number;
+    totalIdentified: number;
+  };
 }
 
 export default function AnalyticsPage() {
@@ -45,6 +53,19 @@ export default function AnalyticsPage() {
   const [cameras, setCameras] = useState<Camera[]>([]);
   const [activeCamera, setActiveCamera] = useState<string>('all');
   const [activeLocationStatus, setActiveLocationStatus] = useState<string>('all');
+  const [visibleSpecies, setVisibleSpecies] = useState<string[]>([]);
+
+  useEffect(() => {
+    if (stats?.topSpecies) {
+      setVisibleSpecies(stats.topSpecies);
+    }
+  }, [stats?.topSpecies]);
+
+  const toggleSpecies = (sp: string) => {
+    setVisibleSpecies(prev => 
+      prev.includes(sp) ? prev.filter(s => s !== sp) : [...prev, sp]
+    );
+  };
 
   useEffect(() => {
     let mounted = true;
@@ -222,6 +243,53 @@ export default function AnalyticsPage() {
         <StatCard title="Documents" value={headerStats?.documentsCount || 0} icon={<FileText className="h-4 w-4 text-muted-foreground" />} />
       </div>
 
+      {/* Scientific Biodiversity & Ecological Indicators */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="p-4 rounded-xl bg-surface border border-border-subtle flex flex-col justify-between">
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Species Richness (S)</span>
+            <Leaf className="h-4 w-4 text-emerald-400" />
+          </div>
+          <p className="text-2xl font-bold font-heading text-emerald-400">
+            {stats.biodiversity?.speciesRichness ?? headerStats?.totalSpecies ?? 0}
+          </p>
+          <p className="text-[11px] text-muted-foreground mt-1">Total distinct species identified in dataset</p>
+        </div>
+
+        <div className="p-4 rounded-xl bg-surface border border-border-subtle flex flex-col justify-between">
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Shannon Diversity (H&apos;)</span>
+            <Activity className="h-4 w-4 text-cyan-400" />
+          </div>
+          <p className="text-2xl font-bold font-mono text-cyan-400">
+            {stats.biodiversity?.shannonIndex != null ? stats.biodiversity.shannonIndex.toFixed(2) : '0.00'}
+          </p>
+          <p className="text-[11px] text-muted-foreground mt-1">Information-entropy community diversity index</p>
+        </div>
+
+        <div className="p-4 rounded-xl bg-surface border border-border-subtle flex flex-col justify-between">
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Pielou&apos;s Evenness (J)</span>
+            <BarChart3 className="h-4 w-4 text-amber-400" />
+          </div>
+          <p className="text-2xl font-bold font-mono text-amber-400">
+            {stats.biodiversity?.pielouEvenness != null ? stats.biodiversity.pielouEvenness.toFixed(2) : '0.00'}
+          </p>
+          <p className="text-[11px] text-muted-foreground mt-1">Equitability ratio (0 = dominant, 1 = uniform)</p>
+        </div>
+
+        <div className="p-4 rounded-xl bg-surface border border-border-subtle flex flex-col justify-between">
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Identified Individuals</span>
+            <CheckCircle2 className="h-4 w-4 text-accent-forest" />
+          </div>
+          <p className="text-2xl font-bold font-heading text-foreground">
+            {stats.biodiversity?.totalIdentified ?? (headerStats?.totalSightings ? Math.round(headerStats.totalSightings * (1 - (headerStats.emptyFramePercent || 0)/100)) : 0)}
+          </p>
+          <p className="text-[11px] text-muted-foreground mt-1">Animal detections with verified species classes</p>
+        </div>
+      </div>
+
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
         
         {/* Sightings Over Time - Stacked Area */}
@@ -336,6 +404,81 @@ export default function AnalyticsPage() {
                 </ResponsiveContainer>
               ) : (
                 <div className="h-full flex items-center justify-center text-sm text-muted-foreground">Not enough data.</div>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Species Population Trends - Time Series */}
+        <Card className="bg-surface border-border-subtle xl:col-span-3">
+          <CardHeader>
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <TrendingUp className="h-4 w-4 text-accent-forest" />
+                  <CardTitle className="font-heading text-lg">Species Population Trends</CardTitle>
+                </div>
+                <CardDescription>Relative frequency and temporal activity pattern per top identified species</CardDescription>
+              </div>
+              {stats.topSpecies && stats.topSpecies.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 items-center">
+                  <span className="text-[11px] text-muted-foreground mr-1">Filter Species:</span>
+                  {stats.topSpecies.map((sp, idx) => {
+                    const colors = ['#10b981', '#3b82f6', '#f59e0b', '#ec4899', '#8b5cf6', '#06b6d4'];
+                    const color = colors[idx % colors.length];
+                    const isVisible = visibleSpecies.includes(sp);
+                    return (
+                      <button
+                        key={sp}
+                        onClick={() => toggleSpecies(sp)}
+                        style={{
+                          borderColor: isVisible ? color : '#333',
+                          color: isVisible ? color : '#777',
+                          backgroundColor: isVisible ? `${color}18` : 'transparent',
+                        }}
+                        className="px-2.5 py-1 rounded-full text-xs font-medium border capitalize transition-all"
+                      >
+                        {sp}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </CardHeader>
+          <CardContent>
+            <div className="h-80 w-full">
+              {stats.speciesTrends && stats.speciesTrends.length > 0 ? (
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={stats.speciesTrends} margin={{ top: 10, right: 30, left: 0, bottom: 5 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#2a2a2a" vertical={false} />
+                    <XAxis dataKey="date" stroke="#a3a3a3" tick={{fill: '#a3a3a3', fontSize: 12}} />
+                    <YAxis stroke="#a3a3a3" tick={{fill: '#a3a3a3', fontSize: 12}} />
+                    <RechartsTooltip contentStyle={{ backgroundColor: '#1a1a1a', borderColor: '#2a2a2a', borderRadius: '8px' }} />
+                    <Legend />
+                    {(stats.topSpecies || []).map((sp, idx) => {
+                      if (!visibleSpecies.includes(sp)) return null;
+                      const colors = ['#10b981', '#3b82f6', '#f59e0b', '#ec4899', '#8b5cf6', '#06b6d4'];
+                      const color = colors[idx % colors.length];
+                      return (
+                        <Line
+                          key={sp}
+                          type="monotone"
+                          name={sp}
+                          dataKey={sp}
+                          stroke={color}
+                          strokeWidth={2}
+                          dot={{ r: 3, fill: color }}
+                          activeDot={{ r: 5 }}
+                        />
+                      );
+                    })}
+                  </LineChart>
+                </ResponsiveContainer>
+              ) : (
+                <div className="h-full flex items-center justify-center text-sm text-muted-foreground">
+                  No species trend data available yet for the selected filters.
+                </div>
               )}
             </div>
           </CardContent>

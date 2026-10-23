@@ -1,12 +1,12 @@
 'use client';
 
 import { useEffect, useState, useCallback, useRef } from 'react';
-import { fetchNeedsReview, verifySighting } from '@/lib/api';
+import { fetchNeedsReview, verifySighting, autoVerifySightings } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { useProject } from '@/contexts/ProjectContext';
-import { CheckCircle2, XCircle, AlertTriangle, BarChart2, Keyboard } from 'lucide-react';
+import { CheckCircle2, XCircle, AlertTriangle, BarChart2, Keyboard, Sparkles } from 'lucide-react';
 import { LazyImage } from '@/components/lazy-image';
 import { toast } from 'sonner';
 
@@ -231,9 +231,133 @@ function ShortcutHelp({ onClose }: { onClose: () => void }) {
   );
 }
 
+// ── Auto-Verify Modal with Dry Run ────────────────────────────────────────────
+function AutoVerifyModal({
+  projectId,
+  isOpen,
+  onClose,
+  onSuccess,
+}: {
+  projectId: string;
+  isOpen: boolean;
+  onClose: () => void;
+  onSuccess: () => void;
+}) {
+  const [threshold, setThreshold] = useState(85);
+  const [dryRunLoading, setDryRunLoading] = useState(false);
+  const [previewCount, setPreviewCount] = useState<number | null>(null);
+  const [applying, setApplying] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen || !projectId) return;
+    let cancelled = false;
+    setDryRunLoading(true);
+    const timer = setTimeout(async () => {
+      try {
+        const res = await autoVerifySightings(projectId, threshold / 100, undefined, true);
+        if (!cancelled) {
+          setPreviewCount(res.matchedCount ?? res.verifiedCount ?? 0);
+        }
+      } catch (err) {
+        console.error('Dry run error:', err);
+      } finally {
+        if (!cancelled) setDryRunLoading(false);
+      }
+    }, 250);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [isOpen, projectId, threshold]);
+
+  const handleApply = async () => {
+    setApplying(true);
+    try {
+      const res = await autoVerifySightings(projectId, threshold / 100, undefined, false);
+      toast.success(`Successfully auto-verified ${res.verifiedCount} sightings!`);
+      onSuccess();
+      onClose();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Auto-verification failed';
+      toast.error(msg);
+    } finally {
+      setApplying(false);
+    }
+  };
+
+  if (!isOpen) return null;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+      <div className="bg-surface border border-border-subtle rounded-2xl shadow-2xl max-w-md w-full p-6 animate-in fade-in zoom-in-95">
+        <div className="flex items-center justify-between pb-4 border-b border-border-subtle">
+          <div className="flex items-center gap-2">
+            <Sparkles className="h-5 w-5 text-accent-forest" />
+            <h3 className="font-heading font-semibold text-base">Batch Auto-Verify</h3>
+          </div>
+          <button onClick={onClose} className="text-muted-foreground hover:text-foreground">✕</button>
+        </div>
+
+        <div className="py-4 space-y-4">
+          <p className="text-xs text-muted-foreground leading-relaxed">
+            Automatically approve pending sightings where the AI classification confidence meets or exceeds your selected threshold.
+          </p>
+
+          <div>
+            <div className="flex justify-between items-center mb-1.5">
+              <span className="text-xs font-medium">Confidence Threshold</span>
+              <span className="font-mono text-sm font-bold text-accent-forest">{threshold}%</span>
+            </div>
+            <input
+              type="range"
+              min="50"
+              max="99"
+              step="1"
+              value={threshold}
+              onChange={(e) => setThreshold(Number(e.target.value))}
+              className="w-full accent-accent-forest cursor-pointer"
+            />
+            <div className="flex justify-between text-[10px] text-muted-foreground font-mono mt-1">
+              <span>50% (Permissive)</span>
+              <span>85% (Recommended)</span>
+              <span>99% (Strict)</span>
+            </div>
+          </div>
+
+          <div className="bg-surface-sunken p-3.5 rounded-xl border border-border-subtle flex items-center justify-between">
+            <div className="text-xs">
+              <span className="text-muted-foreground">Qualifying sightings:</span>
+              <p className="font-semibold text-foreground">
+                {dryRunLoading ? 'Calculating candidate count...' : `${previewCount ?? 0} sightings qualify`}
+              </p>
+            </div>
+            {dryRunLoading && (
+              <div className="w-4 h-4 border-2 border-accent-forest border-t-transparent rounded-full animate-spin" />
+            )}
+          </div>
+        </div>
+
+        <div className="flex gap-2 justify-end pt-3 border-t border-border-subtle">
+          <Button variant="ghost" size="sm" onClick={onClose} disabled={applying}>Cancel</Button>
+          <Button
+            size="sm"
+            onClick={handleApply}
+            disabled={applying || dryRunLoading || (previewCount === 0)}
+            className="bg-accent-forest hover:opacity-90 text-white"
+          >
+            {applying ? 'Verifying...' : `Auto-Verify (${previewCount ?? 0})`}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ── Main Page ─────────────────────────────────────────────────────────────────
 export default function ReviewPage() {
-  const { activeProjectId: projectId, activeProject } = useProject();
+  const { activeProjectId: projectId, activeProject, hasPermission } = useProject();
+  const canVerify = hasPermission('sightings.verify');
 
   const [sightings, setSightings] = useState<Sighting[]>([]);
   const [loading, setLoading] = useState(true);
@@ -242,34 +366,36 @@ export default function ReviewPage() {
   const [sort, setSort] = useState<string>('date_desc');
   const [focusedIndex, setFocusedIndex] = useState<number>(0);
   const [showHelp, setShowHelp] = useState(false);
+  const [showAutoVerify, setShowAutoVerify] = useState(false);
   const [knownSpecies, setKnownSpecies] = useState<string[]>([]);
 
-  useEffect(() => {
-    async function loadData() {
-      if (!projectId) { setLoading(false); return; }
-      setLoading(true);
-      setError(null);
-      try {
-        const rawData = await fetchNeedsReview(projectId, sort);
-        const safeData = Array.isArray(rawData) ? rawData : [];
-        setSightings(safeData);
-        setFocusedIndex(0);
+  const loadData = useCallback(async () => {
+    if (!projectId) { setLoading(false); return; }
+    setLoading(true);
+    setError(null);
+    try {
+      const rawData = await fetchNeedsReview(projectId, sort);
+      const safeData = Array.isArray(rawData) ? rawData : [];
+      setSightings(safeData);
+      setFocusedIndex(0);
 
-        // Build species list for autocomplete from verified sightings in result
-        const species = Array.from(new Set(
-          safeData
-            .map((s: Sighting) => s.metadata?.classification?.species)
-            .filter(Boolean) as string[]
-        ));
-        setKnownSpecies(species);
-      } catch {
-        setError('Failed to load review queue. Please try again.');
-      } finally {
-        setLoading(false);
-      }
+      // Build species list for autocomplete from verified sightings in result
+      const species = Array.from(new Set(
+        safeData
+          .map((s: Sighting) => s.metadata?.classification?.species)
+          .filter(Boolean) as string[]
+      ));
+      setKnownSpecies(species);
+    } catch {
+      setError('Failed to load review queue. Please try again.');
+    } finally {
+      setLoading(false);
     }
-    loadData();
   }, [projectId, sort]);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
 
   const handleConfirm = useCallback(async (sighting: Sighting) => {
     if (!projectId) return;
@@ -362,6 +488,14 @@ export default function ReviewPage() {
   return (
     <div className="h-full overflow-y-auto">
       {showHelp && <ShortcutHelp onClose={() => setShowHelp(false)} />}
+      {projectId && (
+        <AutoVerifyModal
+          projectId={projectId}
+          isOpen={showAutoVerify}
+          onClose={() => setShowAutoVerify(false)}
+          onSuccess={loadData}
+        />
+      )}
 
       {/* Header */}
       <div className="border-b border-border-subtle bg-surface sticky top-0 z-10">
@@ -379,6 +513,19 @@ export default function ReviewPage() {
               )}
             </div>
             <div className="flex items-center gap-3">
+              {canVerify && (
+                <Button
+                  onClick={() => setShowAutoVerify(true)}
+                  variant="outline"
+                  size="sm"
+                  className="h-8 gap-1.5 border-accent-forest/30 text-accent-forest hover:bg-accent-forest/10 text-xs font-medium"
+                  title="Auto-verify sightings that meet confidence threshold"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  Auto-Verify
+                </Button>
+              )}
+
               <select
                 value={sort}
                 onChange={(e) => setSort(e.target.value)}
