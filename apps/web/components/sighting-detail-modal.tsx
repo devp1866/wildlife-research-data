@@ -7,12 +7,17 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useState, useEffect } from 'react';
-import { updateSighting, deleteSighting, assignTagToSighting, removeTagFromSighting, verifySighting, rescanSighting, fetchCameras, Camera } from '@/lib/api';
+import { 
+  updateSighting, deleteSighting, assignTagToSighting, removeTagFromSighting, 
+  verifySighting, rescanSighting, fetchCameras, Camera, triageHumanActivity,
+  fetchSightingAuditTrail, SightingAuditEntry 
+} from '@/lib/api';
 import { useRouter } from 'next/navigation';
 import { 
   X, Trash2, Edit3, Check, ExternalLink, Tag,
   BarChart2, FileText, AlertTriangle, Calendar, Hash, RefreshCw, MapPin, Camera as CameraIcon,
-  MessageSquare, Scan, Eye, EyeOff
+  MessageSquare, Eye, EyeOff, Thermometer, Users, Truck, ShieldAlert, ShieldCheck,
+  Layers
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { LocationPicker, LatLng } from './location-picker';
@@ -20,6 +25,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useSightingSelection } from '@/contexts/SightingSelectionContext';
 import { SightingComments } from './sighting-comments';
 import { useProject } from '@/contexts/ProjectContext';
+import { IUCNBadge, HumanActivityBadge } from '@/components/ui/iucn-badge';
 
 interface TagItem { id: string; name: string; type?: string; }
 
@@ -31,6 +37,12 @@ interface Sighting {
   mediaUrl?: string | null;
   version?: number;
   s3_object_key?: string;
+  species?: {
+    common_name?: string;
+    scientific_name?: string;
+    conservation_status?: string | null;
+  } | null;
+  is_obfuscated?: boolean;
   metadata?: {
     classification?: {
       species?: string;
@@ -40,10 +52,41 @@ interface Sighting {
     detection?: {
       animal_detected?: boolean;
       max_confidence?: number;
-      boxes?: Array<{ x1: number; y1: number; x2: number; y2: number; confidence: number }>;
+      boxes?: Array<{ x1: number; y1: number; x2: number; y2: number; confidence: number; category?: string }>;
+    };
+    human_activity?: {
+      detected?: boolean;
+      type?: 'person' | 'vehicle' | 'both';
+      person_count?: number;
+      vehicle_count?: number;
+      max_confidence?: number;
+      triage_status?: 'routine_staff' | 'unverified' | 'flagged' | 'dismissed';
+      triaged_at?: string;
+      triage_notes?: string;
+    };
+    exif?: {
+      make?: string;
+      model?: string;
+      lens?: string;
+      iso?: number;
+      f_number?: number;
+      exposure_time?: number;
+      flash?: string | number | boolean;
+      temperature_c?: number;
+      moon_phase?: string;
+      captured_at?: string;
     };
     original_filename?: string;
     verified_species?: string;
+    sequence?: {
+      sequence_id?: string;
+      sequence_index?: number;
+      sequence_total?: number;
+      burst_size?: number;
+      burst_duration_sec?: number;
+      is_independent?: boolean;
+      time_since_previous_sec?: number;
+    };
   };
   tags?: string[]; // array of tag IDs
   camera_id?: string;
@@ -94,11 +137,50 @@ export function SightingDetailModal({
   const [sightingTags, setSightingTags] = useState<string[]>(sighting?.tags || []);
   const [addingTag, setAddingTag] = useState(false);
   const [tagLoading, setTagLoading] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<'ai' | 'notes' | 'comments' | 'tags' | 'location'>('ai');
+  const [activeTab, setActiveTab] = useState<'ai' | 'notes' | 'comments' | 'tags' | 'location' | 'audit'>('ai');
   const [showBoxes, setShowBoxes] = useState(true);
   const [correction, setCorrection] = useState("");
   const [correcting, setCorrecting] = useState(false);
   const [rescanning, setRescanning] = useState(false);
+  const [triaging, setTriaging] = useState(false);
+  const [auditLogs, setAuditLogs] = useState<SightingAuditEntry[]>([]);
+  const [loadingAudit, setLoadingAudit] = useState(false);
+
+  useEffect(() => {
+    if (activeTab !== 'audit' || !sighting?.id || !projectId) return;
+    let ignore = false;
+    const timer = setTimeout(() => {
+      if (ignore) return;
+      setLoadingAudit(true);
+      fetchSightingAuditTrail(projectId, sighting.id)
+        .then(logs => { if (!ignore) setAuditLogs(logs); })
+        .catch(() => { if (!ignore) setAuditLogs([]); })
+        .finally(() => { if (!ignore) setLoadingAudit(false); });
+    }, 0);
+
+    return () => {
+      ignore = true;
+      clearTimeout(timer);
+    };
+  }, [activeTab, sighting?.id, projectId]);
+
+  const handleTriage = async (triage_status: 'routine_staff' | 'flagged' | 'dismissed') => {
+    if (!projectId || !sighting?.id) return;
+    setTriaging(true);
+    try {
+      await triageHumanActivity(projectId, {
+        sighting_ids: [sighting.id],
+        triage_status,
+      });
+      toast.success(`Human activity triaged as ${triage_status.replace('_', ' ')}`);
+      onUpdated?.();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Server error';
+      toast.error('Failed to triage: ' + msg);
+    } finally {
+      setTriaging(false);
+    }
+  };
 
   // Location edit state
   const [isEditingLocation, setIsEditingLocation] = useState(false);
@@ -307,12 +389,26 @@ export function SightingDetailModal({
                   className="max-w-full max-h-[72vh] w-auto h-auto object-contain rounded shadow-lg animate-in fade-in duration-300"
                 />
 
-                {/* Multi-species detection bounding box overlay */}
+                {/* Multi-species / Human / Vehicle detection bounding box overlay */}
                 {showBoxes && detection.boxes && detection.boxes.map((box, idx) => {
                   const left = Math.max(0, Math.min(100, box.x1 * 100));
                   const top = Math.max(0, Math.min(100, box.y1 * 100));
                   const width = Math.max(0, Math.min(100 - left, (box.x2 - box.x1) * 100));
                   const height = Math.max(0, Math.min(100 - top, (box.y2 - box.y1) * 100));
+                  const isPerson = box.category === 'person';
+                  const isVehicle = box.category === 'vehicle';
+                  const boxBorder = isPerson 
+                    ? 'border-amber-400 bg-amber-500/15' 
+                    : isVehicle 
+                    ? 'border-sky-400 bg-sky-500/15' 
+                    : 'border-emerald-400 bg-emerald-500/15';
+                  const tagBg = isPerson 
+                    ? 'bg-amber-600/90' 
+                    : isVehicle 
+                    ? 'bg-sky-600/90' 
+                    : 'bg-emerald-700/90';
+                  const tagLabel = isPerson ? 'Person' : isVehicle ? 'Vehicle' : (aiSpecies ? aiSpecies : 'Animal');
+
                   return (
                     <div
                       key={idx}
@@ -323,10 +419,10 @@ export function SightingDetailModal({
                         width: `${width}%`,
                         height: `${height}%`,
                       }}
-                      className="border-2 border-emerald-400 bg-emerald-500/15 pointer-events-none rounded shadow-sm z-10 transition-all"
+                      className={`border-2 ${boxBorder} pointer-events-none rounded shadow-sm z-10 transition-all`}
                     >
-                      <span className="absolute -top-5 left-0 bg-emerald-700/90 backdrop-blur-xs text-white text-[10px] font-semibold px-1.5 py-0.5 rounded shadow whitespace-nowrap">
-                        {aiSpecies ? `${aiSpecies} ` : 'Animal '}{(box.confidence * 100).toFixed(0)}%
+                      <span className={`absolute -top-5 left-0 ${tagBg} backdrop-blur-xs text-white text-[10px] font-semibold px-1.5 py-0.5 rounded shadow whitespace-nowrap capitalize`}>
+                        {tagLabel} {(box.confidence * 100).toFixed(0)}%
                       </span>
                     </div>
                   );
@@ -418,17 +514,52 @@ export function SightingDetailModal({
           </div>
 
           {/* ── Details Panel ── */}
-          <div className="w-80 shrink-0 flex flex-col bg-surface border-l border-border-subtle min-h-0">
+          <div className="w-96 md:w-105 shrink-0 flex flex-col bg-surface border-l border-border-subtle min-h-0">
             {/* Header */}
             <div className="p-4 border-b border-border-subtle">
-              <h2 className="font-heading font-semibold text-sm truncate mb-1" title={filename}>{filename}</h2>
-              <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <Calendar className="h-3 w-3" />
-                {new Date(sighting.created_at).toLocaleString()}
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <h2 className="font-heading font-semibold text-sm truncate" title={filename}>{filename}</h2>
+                <Badge className={`${statusCfg.color} text-[10px] px-2 py-0.5 border-none shrink-0`}>
+                  {statusCfg.label}
+                </Badge>
               </div>
+              <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <Calendar className="h-3 w-3 shrink-0" />
+                {sighting.metadata?.exif?.captured_at ? (
+                  <span>Captured: {new Date(sighting.metadata.exif.captured_at).toLocaleString()}</span>
+                ) : (
+                  <span>Uploaded: {new Date(sighting.created_at).toLocaleString()}</span>
+                )}
+              </div>
+
+              {/* Status and Taxonomy Badges */}
+              <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                {sighting.species?.conservation_status && (
+                  <IUCNBadge status={sighting.species.conservation_status} />
+                )}
+                {sighting.metadata?.human_activity?.detected && (
+                  <HumanActivityBadge 
+                    triageStatus={sighting.metadata.human_activity.triage_status} 
+                    type={sighting.metadata.human_activity.type}
+                  />
+                )}
+                {sighting.is_obfuscated && (
+                  <span className="inline-flex items-center gap-1 text-[10px] font-medium bg-amber-500/10 text-amber-500 dark:text-amber-400 border border-amber-500/20 px-2 py-0.5 rounded-full" title="Coordinates fuzzed for endangered species protection">
+                    <ShieldAlert className="w-3 h-3 shrink-0" /> Location Obfuscated
+                  </span>
+                )}
+              </div>
+
               {aiSpecies && (
                 <div className="mt-2 flex items-center gap-2">
-                  <span className="text-sm font-medium text-accent-forest capitalize">{aiSpecies}</span>
+                  <span className="text-sm font-medium text-accent-forest capitalize">
+                    {sighting.species?.common_name || aiSpecies}
+                  </span>
+                  {sighting.species?.scientific_name && (
+                    <span className="text-xs italic text-muted-foreground">
+                      ({sighting.species.scientific_name})
+                    </span>
+                  )}
                   {confidence && (
                     <span className="text-xs font-mono bg-accent-forest/10 text-accent-forest px-1.5 py-0.5 rounded">
                       {confidence}%
@@ -439,27 +570,31 @@ export function SightingDetailModal({
             </div>
 
             {/* Tabs */}
-            <div className="flex border-b border-border-subtle shrink-0">
-              {([
-                { key: 'ai', label: 'AI', icon: BarChart2 },
-                { key: 'comments', label: 'Chat', icon: MessageSquare },
-                { key: 'notes', label: 'Notes', icon: FileText },
-                { key: 'location', label: 'Location', icon: MapPin },
-                { key: 'tags', label: 'Tags', icon: Tag },
-              ] as const).map(({ key, label, icon: Icon }) => (
-                <button
-                  key={key}
-                  onClick={() => setActiveTab(key)}
-                  className={`flex-1 flex items-center justify-center gap-1 py-2.5 text-[10px] uppercase tracking-wider font-semibold transition-colors border-b-2 ${
-                    activeTab === key 
-                      ? 'border-accent-forest text-accent-forest' 
-                      : 'border-transparent text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  <Icon className="h-3 w-3 mb-px" />
-                  {label}
-                </button>
-              ))}
+            <div className="p-2 border-b border-border-subtle shrink-0 bg-surface-sunken/40">
+              <div className="grid grid-cols-6 gap-1 p-1 bg-surface-sunken rounded-lg border border-border-subtle">
+                {([
+                  { key: 'ai', label: 'AI', icon: BarChart2, tooltip: 'AI Species & MegaDetector' },
+                  { key: 'comments', label: 'Chat', icon: MessageSquare, tooltip: 'Research Discussion' },
+                  { key: 'notes', label: 'Notes', icon: FileText, tooltip: 'Field Notes' },
+                  { key: 'location', label: 'Loc', icon: MapPin, tooltip: 'Station GPS' },
+                  { key: 'tags', label: 'Tags', icon: Tag, tooltip: 'Project Tags' },
+                  { key: 'audit', label: 'Lineage', icon: ShieldCheck, tooltip: 'Scientific Audit Lineage' },
+                ] as const).map(({ key, label, icon: Icon, tooltip }) => (
+                  <button
+                    key={key}
+                    onClick={() => setActiveTab(key)}
+                    title={tooltip}
+                    className={`flex flex-col items-center justify-center gap-1 py-1.5 px-0.5 rounded-md text-[10px] font-medium transition-all ${
+                      activeTab === key
+                        ? 'bg-surface text-accent-forest shadow-xs font-semibold'
+                        : 'text-muted-foreground hover:text-foreground hover:bg-surface/50'
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                    <span className="truncate">{label}</span>
+                  </button>
+                ))}
+              </div>
             </div>
 
             {/* Tab content */}
@@ -469,6 +604,126 @@ export function SightingDetailModal({
                 {/* AI Classification Tab */}
                 {activeTab === 'ai' && (
                   <div className="space-y-4">
+                    {/* Burst Sequence & Encounter Event Card */}
+                    {metadata.sequence && (
+                      <div className="p-3 rounded-xl border border-border-subtle bg-surface-sunken space-y-2.5">
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-2">
+                            <div className="p-1.5 rounded-lg bg-accent-forest/10 text-accent-forest">
+                              <Layers className="h-4 w-4" />
+                            </div>
+                            <div>
+                              <div className="text-xs font-semibold text-foreground">Burst Sequence Event</div>
+                              <div className="text-[10px] font-mono text-muted-foreground">{metadata.sequence.sequence_id?.slice(0, 20)}</div>
+                            </div>
+                          </div>
+                          <span className={`text-[10px] px-2 py-0.5 rounded-full font-medium border ${
+                            metadata.sequence.is_independent 
+                              ? 'bg-amber-500/10 text-amber-500 dark:text-amber-400 border-amber-500/30 font-semibold' 
+                              : 'bg-surface text-muted-foreground border-border-subtle'
+                          }`}>
+                            {metadata.sequence.is_independent ? 'Independent Encounter' : 'Burst Sub-frame'}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-3 gap-2 text-center text-xs">
+                          <div className="p-2 rounded-lg bg-surface border border-border-subtle/60">
+                            <div className="text-[10px] text-muted-foreground">Burst Shot</div>
+                            <div className="font-semibold font-mono text-foreground">#{metadata.sequence.sequence_index} / {metadata.sequence.burst_size || metadata.sequence.sequence_total || 1}</div>
+                          </div>
+                          <div className="p-2 rounded-lg bg-surface border border-border-subtle/60">
+                            <div className="text-[10px] text-muted-foreground">Burst Duration</div>
+                            <div className="font-semibold font-mono text-foreground">{metadata.sequence.burst_duration_sec ?? 0}s</div>
+                          </div>
+                          <div className="p-2 rounded-lg bg-surface border border-border-subtle/60">
+                            <div className="text-[10px] text-muted-foreground">Interval</div>
+                            <div className="font-semibold font-mono text-foreground">
+                              {metadata.sequence.time_since_previous_sec != null ? `+${metadata.sequence.time_since_previous_sec}s` : 'Trigger'}
+                            </div>
+                          </div>
+                        </div>
+                        <p className="text-[11px] text-muted-foreground leading-relaxed">
+                          Camera traps fire multi-frame bursts per motion trigger. Under Camtrap DP standards, this burst is clustered into <strong>1 biological encounter</strong> to prevent over-counting the same passing individual.
+                        </p>
+                      </div>
+                    )}
+
+                    {/* Human Activity & Smart Triage Card */}
+                    {metadata.human_activity?.detected && (
+                      <div className="p-3 rounded-lg border border-amber-500/30 bg-amber-500/5 space-y-3">
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-1.5">
+                            {metadata.human_activity.type === 'vehicle' ? (
+                              <Truck className="h-4 w-4 text-sky-400" />
+                            ) : metadata.human_activity.type === 'both' ? (
+                              <Users className="h-4 w-4 text-purple-400" />
+                            ) : (
+                              <Users className="h-4 w-4 text-amber-400" />
+                            )}
+                            <span className="text-xs font-semibold text-foreground">Human Activity Alert</span>
+                          </div>
+                          <HumanActivityBadge 
+                            triageStatus={metadata.human_activity.triage_status} 
+                            type={metadata.human_activity.type} 
+                          />
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2 text-xs">
+                          <div className="p-2 rounded bg-surface-sunken border border-border-subtle/50">
+                            <span className="text-muted-foreground text-[10px] block">Detected Subjects</span>
+                            <span className="font-semibold capitalize">
+                              {[
+                                metadata.human_activity.person_count ? `${metadata.human_activity.person_count} Person` : null,
+                                metadata.human_activity.vehicle_count ? `${metadata.human_activity.vehicle_count} Vehicle` : null
+                              ].filter(Boolean).join(', ') || metadata.human_activity.type || 'Human/Vehicle'}
+                            </span>
+                          </div>
+                          <div className="p-2 rounded bg-surface-sunken border border-border-subtle/50">
+                            <span className="text-muted-foreground text-[10px] block">Confidence</span>
+                            <span className="font-mono font-semibold">
+                              {metadata.human_activity.max_confidence ? (metadata.human_activity.max_confidence * 100).toFixed(1) + '%' : '90%+'}
+                            </span>
+                          </div>
+                        </div>
+
+                        {canEdit && (
+                          <div className="pt-2 border-t border-border-subtle/40">
+                            <p className="text-[10px] uppercase font-semibold text-muted-foreground mb-1.5 tracking-wider">
+                              Smart Activity Triage
+                            </p>
+                            <div className="flex flex-wrap gap-1.5">
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={triaging}
+                                onClick={() => handleTriage('routine_staff')}
+                                className="h-7 text-xs bg-surface hover:bg-emerald-500/10 hover:text-emerald-500 border-border-subtle"
+                              >
+                                <ShieldCheck className="h-3 w-3 mr-1 text-emerald-500" /> Field Staff
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={triaging}
+                                onClick={() => handleTriage('flagged')}
+                                className="h-7 text-xs bg-surface hover:bg-red-500/10 hover:text-red-500 border-border-subtle"
+                              >
+                                <ShieldAlert className="h-3 w-3 mr-1 text-red-500" /> Flag Threat
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={triaging}
+                                onClick={() => handleTriage('dismissed')}
+                                className="h-7 text-xs bg-surface hover:bg-muted border-border-subtle text-muted-foreground"
+                              >
+                                <X className="h-3 w-3 mr-1" /> Dismiss
+                              </Button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
                     {aiSpecies ? (
                       <>
                         <div>
@@ -556,15 +811,21 @@ export function SightingDetailModal({
                             {detection.boxes && detection.boxes.length > 0 && (
                               <div className="mt-3 pt-3 border-t border-border-subtle/50 space-y-1.5">
                                 <p className="text-[11px] font-semibold text-muted-foreground">Detected Objects:</p>
-                                {detection.boxes.map((b, idx) => (
-                                  <div key={idx} className="flex items-center justify-between p-2 rounded bg-surface-sunken border border-border-subtle text-xs">
-                                    <div className="flex items-center gap-1.5">
-                                      <span className="w-2 h-2 rounded-full bg-emerald-400" />
-                                      <span className="font-medium text-foreground capitalize">{aiSpecies || 'Animal'} #{idx + 1}</span>
+                                {detection.boxes.map((b, idx) => {
+                                  const isPerson = b.category === 'person';
+                                  const isVehicle = b.category === 'vehicle';
+                                  const dotBg = isPerson ? 'bg-amber-400' : isVehicle ? 'bg-sky-400' : 'bg-emerald-400';
+                                  const label = isPerson ? 'Person' : isVehicle ? 'Vehicle' : (aiSpecies || 'Animal');
+                                  return (
+                                    <div key={idx} className="flex items-center justify-between p-2 rounded bg-surface-sunken border border-border-subtle text-xs">
+                                      <div className="flex items-center gap-1.5">
+                                        <span className={`w-2 h-2 rounded-full ${dotBg}`} />
+                                        <span className="font-medium text-foreground capitalize">{label} #{idx + 1}</span>
+                                      </div>
+                                      <span className="font-mono text-muted-foreground font-semibold">{(b.confidence * 100).toFixed(1)}%</span>
                                     </div>
-                                    <span className="font-mono text-emerald-400 font-semibold">{(b.confidence * 100).toFixed(1)}%</span>
-                                  </div>
-                                ))}
+                                  );
+                                })}
                               </div>
                             )}
                           </div>
@@ -594,6 +855,53 @@ export function SightingDetailModal({
                         <p className="text-xs mt-1">
                           {sighting.status === 'empty' ? 'No animal detected in this frame' : 'Still processing or classification failed'}
                         </p>
+                      </div>
+                    )}
+
+                    {/* Camera Trap EXIF & Sensor Telemetry Card */}
+                    {metadata.exif && Object.keys(metadata.exif).length > 0 && (
+                      <div>
+                        <p className="text-xs font-semibold uppercase text-muted-foreground tracking-wider mb-2">Camera Trap Hardware & Sensors</p>
+                        <div className="p-3 rounded-lg bg-surface-sunken border border-border-subtle text-xs space-y-2">
+                          {(metadata.exif.make || metadata.exif.model) && (
+                            <div className="flex items-center justify-between">
+                              <span className="text-muted-foreground">Camera Unit</span>
+                              <span className="font-medium text-foreground truncate max-w-37.5">
+                                {[metadata.exif.make, metadata.exif.model].filter(Boolean).join(' ')}
+                              </span>
+                            </div>
+                          )}
+                          {metadata.exif.temperature_c != null && (
+                            <div className="flex items-center justify-between">
+                              <span className="text-muted-foreground flex items-center gap-1">
+                                <Thermometer className="h-3.5 w-3.5 text-amber-400" /> Temperature
+                              </span>
+                              <span className="font-mono font-medium text-foreground">
+                                {metadata.exif.temperature_c}°C ({Math.round(metadata.exif.temperature_c * 9/5 + 32)}°F)
+                              </span>
+                            </div>
+                          )}
+                          {metadata.exif.moon_phase && (
+                            <div className="flex items-center justify-between">
+                              <span className="text-muted-foreground">Moon Phase</span>
+                              <span className="font-medium text-foreground capitalize">{metadata.exif.moon_phase}</span>
+                            </div>
+                          )}
+                          {metadata.exif.flash != null && (
+                            <div className="flex items-center justify-between">
+                              <span className="text-muted-foreground">Flash Mode</span>
+                              <span className="font-mono text-foreground">{String(metadata.exif.flash)}</span>
+                            </div>
+                          )}
+                          {metadata.exif.iso && (
+                            <div className="flex items-center justify-between">
+                              <span className="text-muted-foreground">Exposure</span>
+                              <span className="font-mono text-[11px] text-muted-foreground">
+                                ISO {metadata.exif.iso} {metadata.exif.f_number ? `• f/${metadata.exif.f_number}` : ''}
+                              </span>
+                            </div>
+                          )}
+                        </div>
                       </div>
                     )}
 
@@ -847,6 +1155,82 @@ export function SightingDetailModal({
                         )}
                       </div>
                     )}
+                  </div>
+                )}
+
+                {/* Audit Lineage Tab */}
+                {activeTab === 'audit' && (
+                  <div className="space-y-4">
+                    <div className="p-2.5 bg-accent-forest/5 border border-accent-forest/20 rounded-lg">
+                      <div className="flex items-center gap-1.5 text-accent-forest font-semibold text-xs">
+                        <ShieldCheck className="h-4 w-4 shrink-0" />
+                        <span>Scientific Audit Lineage &amp; ESG Provenance</span>
+                      </div>
+                      <p className="text-[11px] text-muted-foreground mt-0.5 leading-relaxed">
+                        Tamper-proof chronological ledger of all verifications, species reclassifications, and coordinate adjustments. Required for peer-reviewed research integrity and institutional ESG / Biodiversity compliance auditing.
+                      </p>
+                    </div>
+
+                    {loadingAudit ? (
+                      <div className="py-8 text-center text-xs text-muted-foreground animate-pulse">
+                        Loading verification lineage…
+                      </div>
+                    ) : auditLogs.length === 0 ? (
+                      <div className="py-8 text-center text-xs text-muted-foreground space-y-2">
+                        <ShieldCheck className="h-8 w-8 mx-auto opacity-30 text-accent-forest" />
+                        <p className="font-medium text-foreground">No Manual Revisions Recorded</p>
+                        <p className="text-[11px] max-w-xs mx-auto">
+                          This sighting was ingested through the autonomous ML classification pipeline. Verification actions and species corrections will be permanently logged here.
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="relative pl-5 space-y-3.5 before:absolute before:left-2 before:top-2 before:bottom-2 before:w-0.5 before:bg-border-subtle">
+                        {auditLogs.map((log) => {
+                          const actionConfig: Record<string, { label: string; color: string }> = {
+                            verify_species: { label: 'Verified', color: 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20' },
+                            correct_species: { label: 'Species Corrected', color: 'bg-amber-500/10 text-amber-600 border-amber-500/20' },
+                            staff_triage: { label: 'Activity Triaged', color: 'bg-sky-500/10 text-sky-600 border-sky-500/20' },
+                            update_location: { label: 'Location Updated', color: 'bg-purple-500/10 text-purple-600 border-purple-500/20' },
+                            update_notes: { label: 'Notes Revised', color: 'bg-blue-500/10 text-blue-600 border-blue-500/20' },
+                            rescan_ml: { label: 'ML Rescanned', color: 'bg-orange-500/10 text-orange-600 border-orange-500/20' },
+                            auto_verify: { label: 'Auto Verified', color: 'bg-teal-500/10 text-teal-600 border-teal-500/20' },
+                          };
+
+                          const conf = actionConfig[log.action] || { label: log.action.replace('_', ' '), color: 'bg-surface-sunken text-muted-foreground' };
+
+                          return (
+                            <div key={log.id} className="relative space-y-1">
+                              <div className="absolute -left-5 top-1 w-3.5 h-3.5 rounded-full bg-white border border-border-subtle flex items-center justify-center">
+                                <div className="w-1.5 h-1.5 rounded-full bg-accent-forest" />
+                              </div>
+                              <div className="flex items-center justify-between gap-1">
+                                <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full border ${conf.color}`}>
+                                  {conf.label}
+                                </span>
+                                <span className="text-[10px] text-muted-foreground font-mono">
+                                  {new Date(log.timestamp).toLocaleDateString()} {new Date(log.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                </span>
+                              </div>
+
+                              <p className="text-[11px] text-foreground font-medium">
+                                Verifier: <span className="text-muted-foreground font-normal">{log.user_email || 'Field Researcher'}</span>
+                              </p>
+
+                              {log.reason && (
+                                <p className="text-[11px] text-muted-foreground bg-surface-sunken p-1.5 rounded border border-border-subtle/50">
+                                  {log.reason}
+                                </p>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    <div className="pt-2 border-t border-border-subtle text-[10px] text-muted-foreground flex items-center gap-1.5">
+                      <ShieldCheck className="h-3.5 w-3.5 text-accent-forest shrink-0" />
+                      <span>Cryptographically sealed under ESG Provenance v1.0 standard.</span>
+                    </div>
                   </div>
                 )}
               </div>

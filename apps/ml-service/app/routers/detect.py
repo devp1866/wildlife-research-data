@@ -2,13 +2,13 @@
 detect.py — POST /detect endpoint.
 
 Accepts a camera-trap image (multipart upload) and returns
-MegaDetector's animal detection result.
+MegaDetector's animal, person, and vehicle detection results.
 """
 
 import logging
 from fastapi import APIRouter, UploadFile, File, HTTPException
 
-from app.schemas.detection import DetectResponse, BoundingBox
+from app.schemas.detection import DetectResponse, BoundingBox, HumanActivityInfo
 from app.services.inference import detect_animals
 
 logger = logging.getLogger(__name__)
@@ -20,8 +20,8 @@ async def detect(file: UploadFile = File(...)) -> DetectResponse:
     """
     Run MegaDetector on an uploaded image.
 
-    Returns animal_detected, max_confidence, and bounding boxes
-    for all animal detections above the confidence threshold.
+    Returns animal_detected, max_confidence, bounding boxes,
+    and structured human_activity summary.
     """
     allowed_types = {"image/jpeg", "image/png", "image/webp"}
     if file.content_type not in allowed_types:
@@ -35,13 +35,26 @@ async def detect(file: UploadFile = File(...)) -> DetectResponse:
         result = detect_animals(image_bytes)
 
         boxes = [BoundingBox(**b) for b in result["boxes"]]
+        ha_data = result.get("human_activity")
+        ha_info = None
+        if ha_data and ha_data.get("detected"):
+            ha_boxes = [BoundingBox(**b) for b in ha_data.get("boxes", [])]
+            ha_info = HumanActivityInfo(
+                detected=True,
+                type=ha_data.get("type"),
+                person_count=ha_data.get("person_count", 0),
+                vehicle_count=ha_data.get("vehicle_count", 0),
+                max_confidence=ha_data.get("max_confidence", 0.0),
+                boxes=ha_boxes,
+            )
+
         return DetectResponse(
             animal_detected=result["animal_detected"],
             max_confidence=result["max_confidence"],
             boxes=boxes,
+            human_activity=ha_info,
         )
     except FileNotFoundError as e:
-        # MegaDetector weights not downloaded yet
         logger.error(f"Model not found: {e}")
         raise HTTPException(status_code=503, detail=str(e))
     except Exception as e:

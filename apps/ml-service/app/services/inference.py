@@ -124,13 +124,20 @@ def detect_animals(image_bytes: bytes) -> dict:
     confidences = detections.confidence  # np.ndarray shape [N]
     class_ids   = detections.class_id    # np.ndarray shape [N]
 
-    # Filter to animal class (id=0) above confidence threshold
+    # 1. Animal detections (id=0)
     animal_mask = (class_ids == _CATEGORY_ANIMAL) & (confidences >= DETECTION_THRESHOLD)
     animal_xyxy = xyxy[animal_mask]
     animal_conf = confidences[animal_mask]
 
-    if len(animal_xyxy) == 0:
-        return {"animal_detected": False, "max_confidence": 0.0, "boxes": []}
+    # 2. Person detections (id=1)
+    person_mask = (class_ids == _CATEGORY_PERSON) & (confidences >= DETECTION_THRESHOLD)
+    person_xyxy = xyxy[person_mask]
+    person_conf = confidences[person_mask]
+
+    # 3. Vehicle detections (id=2)
+    vehicle_mask = (class_ids == _CATEGORY_VEHICLE) & (confidences >= DETECTION_THRESHOLD)
+    vehicle_xyxy = xyxy[vehicle_mask]
+    vehicle_conf = confidences[vehicle_mask]
 
     boxes = []
     for (x1, y1, x2, y2), conf in zip(animal_xyxy, animal_conf):
@@ -140,10 +147,64 @@ def detect_animals(image_bytes: bytes) -> dict:
             "x2": round(float(x2) / img_w, 4),
             "y2": round(float(y2) / img_h, 4),
             "confidence": round(float(conf), 4),
+            "category": "animal",
         })
 
-    max_conf = max(b["confidence"] for b in boxes)
-    return {"animal_detected": True, "max_confidence": max_conf, "boxes": boxes}
+    human_boxes = []
+    for (x1, y1, x2, y2), conf in zip(person_xyxy, person_conf):
+        b = {
+            "x1": round(float(x1) / img_w, 4),
+            "y1": round(float(y1) / img_h, 4),
+            "x2": round(float(x2) / img_w, 4),
+            "y2": round(float(y2) / img_h, 4),
+            "confidence": round(float(conf), 4),
+            "category": "person",
+        }
+        boxes.append(b)
+        human_boxes.append(b)
+
+    for (x1, y1, x2, y2), conf in zip(vehicle_xyxy, vehicle_conf):
+        b = {
+            "x1": round(float(x1) / img_w, 4),
+            "y1": round(float(y1) / img_h, 4),
+            "x2": round(float(x2) / img_w, 4),
+            "y2": round(float(y2) / img_h, 4),
+            "confidence": round(float(conf), 4),
+            "category": "vehicle",
+        }
+        boxes.append(b)
+        human_boxes.append(b)
+
+    animal_detected = len(animal_xyxy) > 0
+    max_animal_conf = max([float(c) for c in animal_conf], default=0.0)
+
+    person_count = len(person_xyxy)
+    vehicle_count = len(vehicle_xyxy)
+    human_detected = (person_count > 0 or vehicle_count > 0)
+    all_human_conf = [float(c) for c in person_conf] + [float(c) for c in vehicle_conf]
+    max_human_conf = max(all_human_conf, default=0.0)
+
+    human_type = None
+    if person_count > 0 and vehicle_count > 0:
+        human_type = "both"
+    elif vehicle_count > 0:
+        human_type = "vehicle"
+    elif person_count > 0:
+        human_type = "person"
+
+    return {
+        "animal_detected": animal_detected,
+        "max_confidence": round(max_animal_conf, 4),
+        "boxes": boxes,
+        "human_activity": {
+            "detected": human_detected,
+            "type": human_type,
+            "person_count": person_count,
+            "vehicle_count": vehicle_count,
+            "max_confidence": round(max_human_conf, 4),
+            "boxes": human_boxes,
+        },
+    }
 
 
 #  SpeciesNet Classifier 

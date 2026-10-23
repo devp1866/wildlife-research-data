@@ -8,6 +8,26 @@ import path from 'path';
 import { PassThrough } from 'stream';
 import ExcelJS from 'exceljs';
 import { parseWkbPoint } from '../utils/geo';
+import { parseMediaExif } from '../utils/exif';
+import { getOrCreateSpecies } from '../services/taxonomy.service';
+import { streamCamtrapDpPackage } from '../services/camtrap-dp.service';
+import { assignRealtimeSequence } from '../services/sequence.service';
+import { 
+  logSightingAudit, 
+  getSightingAuditTrail, 
+  generateProjectProvenanceCertificate 
+} from '../services/audit.service';
+
+export function obfuscateCoords(lat: number, lng: number, seed: string): [number, number] {
+  let hash = 0;
+  for (let i = 0; i < seed.length; i++) {
+    hash = (hash << 5) - hash + seed.charCodeAt(i);
+    hash |= 0;
+  }
+  const latOffset = (((Math.abs(hash) % 1000) / 1000) - 0.5) * 0.06;
+  const lngOffset = ((((Math.abs(hash * 31)) % 1000) / 1000) - 0.5) * 0.06;
+  return [Number((lat + latOffset).toFixed(4)), Number((lng + lngOffset).toFixed(4))];
+}
 
 export const getSightings = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
@@ -20,8 +40,8 @@ export const getSightings = async (req: AuthenticatedRequest, res: Response, nex
 
     // Select cameras join so detail modal can show camera name + is_demo
     const selectString = tags 
-      ? `*, species ( common_name, scientific_name ), cameras ( id, name, is_demo ), sighting_tags!inner ( tag_id )`
-      : `*, species ( common_name, scientific_name ), cameras ( id, name, is_demo ), sighting_tags ( tag_id )`;
+      ? `*, species ( common_name, scientific_name, conservation_status ), cameras ( id, name, is_demo ), sighting_tags!inner ( tag_id )`
+      : `*, species ( common_name, scientific_name, conservation_status ), cameras ( id, name, is_demo ), sighting_tags ( tag_id )`;
 
     let query = supabase
       .from('sightings')
@@ -45,6 +65,8 @@ export const getSightings = async (req: AuthenticatedRequest, res: Response, nex
         query = query.eq('status', 'verified');
       } else if (status === 'empty') {
         query = query.eq('status', 'empty');
+      } else if (status === 'human_activity') {
+        query = query.not('metadata->human_activity', 'is', null);
       }
     }
 
@@ -139,6 +161,9 @@ export const getSightings = async (req: AuthenticatedRequest, res: Response, nex
       }
     }
     
+    const userRole = (req as any).userRole;
+    const isRestrictedRole = userRole === 'viewer';
+
     // Format tags and fetch presigned URLs
     const formattedPromises = data!.map(async (s) => {
       const { sighting_tags, ...rest } = s;
@@ -152,9 +177,24 @@ export const getSightings = async (req: AuthenticatedRequest, res: Response, nex
         }
       }
 
+      let loc = typeof rest.location === 'string' ? parseWkbPoint(rest.location) : rest.location;
+      let isObfuscated = false;
+
+      // Coordinate protection for IUCN Critically Endangered (CR) & Endangered (EN) species
+      const speciesStatus = s.species?.conservation_status;
+      if (isRestrictedRole && (speciesStatus === 'CR' || speciesStatus === 'EN')) {
+        if (loc?.coordinates) {
+          const [lng, lat] = loc.coordinates;
+          const [fuzzedLat, fuzzedLng] = obfuscateCoords(lat, lng, s.id);
+          loc = { type: 'Point', coordinates: [fuzzedLng, fuzzedLat] };
+          isObfuscated = true;
+        }
+      }
+
       return {
         ...rest,
-        location: typeof rest.location === 'string' ? parseWkbPoint(rest.location) : rest.location,
+        location: loc,
+        is_obfuscated: isObfuscated,
         mediaUrl,
         tags: sighting_tags ? sighting_tags.map((st: any) => st.tag_id) : []
       };
@@ -258,13 +298,34 @@ export const uploadMedia = async (req: AuthenticatedRequest, res: Response, next
       }
     }
 
+    // Parse camera trap EXIF metadata (DateTimeOriginal, temperature, hardware model, embedded GPS)
+    const exifData = await parseMediaExif(file.buffer);
+    const captureTimestamp = exifData.captureTimestamp || new Date().toISOString();
+
+    if (!locationPoint && exifData.latitude !== undefined && exifData.longitude !== undefined) {
+      locationPoint = `POINT(${exifData.longitude} ${exifData.latitude})`;
+      locationSource = 'camera';
+    }
+
     // Metadata
     const metadata = {
       empty_frame_policy: empty_frame_policy || 'keep',
       original_filename: file.originalname,
       mime_type: file.mimetype,
       file_size: file.size,
-      file_hash: fileHash
+      file_hash: fileHash,
+      exif: {
+        make: exifData.make,
+        model: exifData.model,
+        lens: exifData.lensModel,
+        iso: exifData.iso,
+        f_number: exifData.fNumber,
+        exposure_time: exifData.exposureTime,
+        flash: exifData.flash,
+        temperature_c: exifData.temperatureC,
+        moon_phase: exifData.moonPhase,
+        captured_at: exifData.captureTimestamp,
+      }
     };
 
     // Create Sighting Row
@@ -278,7 +339,7 @@ export const uploadMedia = async (req: AuthenticatedRequest, res: Response, next
         location: locationPoint,
         location_source: locationSource,
         status: 'unprocessed',
-        timestamp: new Date().toISOString(),
+        timestamp: captureTimestamp,
         metadata
       })
       .select()
@@ -289,6 +350,27 @@ export const uploadMedia = async (req: AuthenticatedRequest, res: Response, next
       console.error('DB Insert failed, should delete S3 object', error);
       throw error;
     }
+
+    // Assign real-time burst sequence in background
+    assignRealtimeSequence({
+      id: sighting.id,
+      project_id: projectId,
+      camera_id: sighting.camera_id,
+      timestamp: sighting.timestamp,
+      metadata: sighting.metadata as Record<string, unknown>,
+    }).then(async (seqInfo) => {
+      if (seqInfo) {
+        await supabase
+          .from('sightings')
+          .update({
+            metadata: {
+              ...(sighting.metadata as Record<string, unknown>),
+              sequence: seqInfo,
+            },
+          })
+          .eq('id', sighting.id);
+      }
+    }).catch(err => console.warn('[UploadMedia] Sequence assignment notice:', err));
 
     // Enqueue the ML detection job (non-blocking — upload response doesn't wait for ML)
     const emptyFramePolicy = (metadata.empty_frame_policy as 'keep' | 'discard') || 'keep';
@@ -403,8 +485,20 @@ export const removeTag = async (req: AuthenticatedRequest, res: Response, next: 
 
 export const verifySighting = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
-    const { sightingId } = req.params;
+    const { projectId, sightingId } = req.params;
     const { corrected_species, version } = req.body; // optional — if user corrects the AI guess
+
+    // Fetch current state for accurate audit lineage
+    const { data: current } = await supabase
+      .from('sightings')
+      .select('metadata, species_id, status, project_id')
+      .eq('id', sightingId)
+      .single();
+
+    const existingMeta = (current?.metadata as Record<string, any>) || {};
+    const previousStatus = current?.status || 'needs_review';
+    const previousSpeciesId = current?.species_id || null;
+    const previousVerifiedSpecies = existingMeta.verified_species || null;
 
     const updatePayload: Record<string, unknown> = {
       status: 'verified',
@@ -414,13 +508,6 @@ export const verifySighting = async (req: AuthenticatedRequest, res: Response, n
 
     // If the user is correcting the species, persist the correction in metadata and map to species_id
     if (corrected_species) {
-      const { data: current } = await supabase
-        .from('sightings')
-        .select('metadata, species_id')
-        .eq('id', sightingId)
-        .single();
-
-      const existingMeta = (current?.metadata as Record<string, any>) || {};
       const history = existingMeta.correction_history || [];
       
       updatePayload.metadata = {
@@ -429,8 +516,8 @@ export const verifySighting = async (req: AuthenticatedRequest, res: Response, n
         correction_history: [
           ...history,
           {
-            previous_species_id: current?.species_id || null,
-            previous_verified_species: existingMeta.verified_species || null,
+            previous_species_id: previousSpeciesId,
+            previous_verified_species: previousVerifiedSpecies,
             corrected_to: corrected_species,
             timestamp: new Date().toISOString(),
             user_id: req.user?.id
@@ -438,29 +525,10 @@ export const verifySighting = async (req: AuthenticatedRequest, res: Response, n
         ]
       };
 
-      // Map to DB species record
+      // Map to DB species record via GBIF Taxonomy Resolver
       try {
-        const { data: existingSpecies } = await supabase
-          .from('species')
-          .select('id')
-          .ilike('common_name', corrected_species)
-          .maybeSingle();
-
-        if (existingSpecies) {
-          updatePayload.species_id = existingSpecies.id;
-        } else {
-          const { data: newSpecies } = await supabase
-            .from('species')
-            .insert({
-              common_name: corrected_species,
-              scientific_name: 'Unknown (Manual correction)',
-            })
-            .select('id')
-            .single();
-          if (newSpecies) {
-            updatePayload.species_id = newSpecies.id;
-          }
-        }
+        const sp = await getOrCreateSpecies(corrected_species);
+        updatePayload.species_id = sp.id;
       } catch (err) {
         console.error(`[Verify] Failed to map corrected species to DB:`, err);
       }
@@ -487,7 +555,36 @@ export const verifySighting = async (req: AuthenticatedRequest, res: Response, n
       return res.status(409).json({ error: 'CONFLICT_STALE_VERSION', message: 'This sighting was changed by someone else. Please refresh.' });
     }
 
-    res.json({ data: data?.[0] });
+    const verifiedResult = data?.[0];
+
+    // Log scientific audit entry for peer-review traceability
+    if (verifiedResult) {
+      const effectiveProjectId = projectId || current?.project_id || verifiedResult.project_id;
+      if (effectiveProjectId) {
+        logSightingAudit({
+          sightingId,
+          projectId: effectiveProjectId,
+          userId: req.user?.id,
+          userEmail: req.user?.email,
+          action: corrected_species ? 'correct_species' : 'verify_species',
+          previousState: {
+            status: previousStatus,
+            species_id: previousSpeciesId,
+            verified_species: previousVerifiedSpecies,
+          },
+          newState: {
+            status: 'verified',
+            species_id: verifiedResult.species_id,
+            verified_species: corrected_species || (verifiedResult.metadata as any)?.verified_species,
+          },
+          reason: corrected_species 
+            ? `Species reclassified by expert to "${corrected_species}"`
+            : 'Taxonomic identification confirmed by expert reviewer',
+        }).catch(e => console.warn('[Verify] Audit log error:', e));
+      }
+    }
+
+    res.json({ data: verifiedResult });
   } catch (error) {
     next(error);
   }
@@ -1181,6 +1278,30 @@ export const exportSightings = async (req: AuthenticatedRequest, res: Response, 
       });
     };
 
+    // ── 0. TDWG Camtrap DP 1.0 (Camera Trap Data Package ZIP Archive) ──
+    if (format === 'camtrap-dp' || format === 'camtrap') {
+      const filename = `CamtrapDP_${projectId.slice(0, 8)}_${dateStr}.zip`;
+      const mimeType = 'application/zip';
+
+      if (delivery === 'save') {
+        const fileKey = `projects/${projectId}/documents/${crypto.randomUUID()}.zip`;
+        const pass = new PassThrough();
+        const chunks: Buffer[] = [];
+        pass.on('data', (c) => chunks.push(c));
+        pass.on('end', async () => {
+          const buffer = Buffer.concat(chunks);
+          await saveDocumentToDb(fileKey, filename, mimeType, buffer);
+        });
+        await streamCamtrapDpPackage(projectId, pass, { userRole: req.userRole });
+        return res.status(202).json({ message: 'TDWG Camtrap DP 1.0 archive saved to Documents.', filename });
+      } else {
+        res.setHeader('Content-Type', mimeType);
+        res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+        await streamCamtrapDpPackage(projectId, res, { userRole: req.userRole });
+        return;
+      }
+    }
+
     // ── 1. Darwin Core CSV Format (Global Biodiversity Standard GBIF / iNaturalist) ──
     if (format === 'dwc') {
       const escapeCsv = (val: unknown): string => {
@@ -1506,3 +1627,95 @@ export const exportSightings = async (req: AuthenticatedRequest, res: Response, 
     next(error);
   }
 };
+
+/**
+ * Bulk or single triage of detected human/vehicle activity.
+ * Allows researchers to mark detections as routine staff, flagged/suspicious, or dismissed.
+ */
+export const triageHumanActivity = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  try {
+    const { projectId } = req.params;
+    const { sighting_ids, triage_status, notes } = req.body;
+
+    if (!Array.isArray(sighting_ids) || sighting_ids.length === 0) {
+      return res.status(400).json({ error: 'sighting_ids array is required' });
+    }
+
+    if (!['routine_staff', 'flagged', 'dismissed'].includes(triage_status)) {
+      return res.status(400).json({ error: 'Valid triage_status is required: routine_staff, flagged, dismissed' });
+    }
+
+    // Fetch existing sightings to update their metadata.human_activity
+    const { data: sightings, error: fetchErr } = await supabase
+      .from('sightings')
+      .select('id, metadata')
+      .eq('project_id', projectId)
+      .in('id', sighting_ids);
+
+    if (fetchErr) throw fetchErr;
+
+    const updates = (sightings || []).map(async (s) => {
+      const meta = (s.metadata as Record<string, any>) || {};
+      const previousTriage = meta.human_activity?.triage_status || 'unverified';
+      const ha = meta.human_activity || { detected: true };
+      ha.triage_status = triage_status;
+      ha.triaged_at = new Date().toISOString();
+      ha.triaged_by = req.user?.id;
+      if (notes) ha.triage_notes = notes;
+
+      // Log audit trail for staff triage
+      logSightingAudit({
+        sightingId: s.id,
+        projectId,
+        userId: req.user?.id,
+        userEmail: req.user?.email,
+        action: 'staff_triage',
+        previousState: { triage_status: previousTriage },
+        newState: { triage_status, notes: notes || null },
+        reason: notes || `Triaged human/vehicle detection as ${triage_status}`,
+      }).catch(err => console.warn('[Triage] Audit log error:', err));
+
+      return supabase
+        .from('sightings')
+        .update({ metadata: { ...meta, human_activity: ha } })
+        .eq('id', s.id);
+    });
+
+    await Promise.all(updates);
+
+    res.json({ success: true, count: sightings?.length || 0, triage_status });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * GET /projects/:projectId/sightings/:sightingId/audit-trail
+ * Retrieves the complete peer-review and modification lineage for a sighting.
+ */
+export const getAuditTrail = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  try {
+    const { projectId, sightingId } = req.params;
+    const entries = await getSightingAuditTrail(projectId, sightingId);
+    res.json({ data: entries });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * GET /projects/:projectId/provenance-certificate
+ * Generates an immutable, cryptographic ESG & Scientific Research Data Provenance Certificate
+ * with a SHA-256 seal for carbon/biodiversity credit registries and academic peer review.
+ */
+export const getProvenanceCertificate = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  try {
+    const { projectId } = req.params;
+    const certificate = await generateProjectProvenanceCertificate(projectId);
+    res.json({ data: certificate });
+  } catch (error) {
+    next(error);
+  }
+};
+
+

@@ -9,6 +9,17 @@ class BoundingBox(BaseModel):
     x2: float
     y2: float
     confidence: float
+    category: Optional[str] = "animal"
+
+
+class HumanActivityInfo(BaseModel):
+    """Details for detected human or vehicle presence."""
+    detected: bool = False
+    type: Optional[str] = None  # "person" | "vehicle" | "both"
+    person_count: int = 0
+    vehicle_count: int = 0
+    max_confidence: float = 0.0
+    boxes: Optional[List[BoundingBox]] = None
 
 
 class DetectResponse(BaseModel):
@@ -16,8 +27,9 @@ class DetectResponse(BaseModel):
     animal_detected: bool
     # Highest single detection confidence (0.0 if nothing detected)
     max_confidence: float
-    # All boxes above threshold; empty if nothing detected
+    # All boxes above threshold (animal, person, vehicle)
     boxes: List[BoundingBox]
+    human_activity: Optional[HumanActivityInfo] = None
 
 
 class ClassifyResponse(BaseModel):

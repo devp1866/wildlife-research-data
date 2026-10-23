@@ -34,8 +34,8 @@ export function Sidebar() {
   const hasPendingInvites = pendingInvites.length > 0;
 
   return (
-    <div 
-      className={`bg-canopy-deep flex flex-col transition-[width] duration-200 ease-out shrink-0 z-10 border-r border-border/10 overflow-hidden select-none
+    <aside 
+      className={`bg-canopy-deep flex flex-col h-full min-h-screen transition-[width] duration-200 ease-out shrink-0 z-10 border-r border-border/10 select-none overflow-hidden
       ${collapsed ? "w-16" : "w-64"}
       `}
     >
@@ -67,7 +67,7 @@ export function Sidebar() {
         <PresenceIndicator />
       </div>
 
-      <nav className="flex-1 flex flex-col gap-1 px-2 overflow-x-hidden">
+      <nav className="flex-1 flex flex-col gap-1 px-2 overflow-y-auto overflow-x-hidden no-scrollbar">
         {navItems.map((item) => {
           const isActive = pathname.startsWith(item.href);
           const Icon = item.icon;
@@ -105,7 +105,7 @@ export function Sidebar() {
         })}
       </nav>
 
-      <div className="mt-auto flex flex-col gap-1.5 p-2 overflow-x-hidden">
+      <div className="mt-auto flex flex-col gap-1.5 p-2 overflow-x-hidden shrink-0">
         {/* Pending Invitations Bell */}
         {hasPendingInvites && (
           <Button
@@ -148,6 +148,6 @@ export function Sidebar() {
           <LogoutButton collapsed={collapsed} />
         </div>
       </div>
-    </div>
+    </aside>
   );
 }

@@ -23,12 +23,23 @@ export interface DetectionBox {
   x2: number;
   y2: number;
   confidence: number;
+  category?: 'animal' | 'person' | 'vehicle';
+}
+
+export interface HumanActivityInfo {
+  detected: boolean;
+  type?: 'person' | 'vehicle' | 'both' | null;
+  person_count: number;
+  vehicle_count: number;
+  max_confidence: number;
+  boxes?: DetectionBox[];
 }
 
 export interface DetectionResult {
   animal_detected: boolean;
   max_confidence: number;
   boxes: DetectionBox[];
+  human_activity?: HumanActivityInfo;
 }
 
 export interface ClassificationResult {

@@ -1,11 +1,39 @@
 # Wildlife Research Data Management Platform
 
-A full-stack monorepo for wildlife research, providing an interface to upload camera trap images, manage projects, and automatically classify species using ML (MegaDetector + SpeciesNet).
+An institutional, research-grade camera trap data management platform built for ecologists, conservation trusts, and national parks. Combines distributed AI vision (MegaDetector V6 + Google SpeciesNet) with TDWG Camtrap DP compliance, anti-poaching security, and cryptographic ESG biodiversity certification.
 
 ## Architecture
-- **Web (`apps/web`)**: Next.js (React) frontend. Runs on `http://localhost:3000`.
-- **API (`apps/api`)**: Node.js / Express backend with a Bull worker queue. Runs on `http://localhost:3001`.
-- **ML Service (`apps/ml-service`)**: Python / FastAPI inference server running MegaDetector V6 and Google SpeciesNet. Runs on `http://127.0.0.1:8000`.
+- **Web (`apps/web`)**: Next.js 15 (React 19) virtualized dashboard, GIS map analytics, and publication report generator. Runs on `http://localhost:3000`.
+- **API (`apps/api`)**: Node.js / Express backend with Redis Bull worker queues, EXIF telemetry extraction, Darwin Core mapping, and SHA-256 ESG provenance engine. Runs on `http://localhost:3001`.
+- **ML Service (`apps/ml-service`)**: Python / FastAPI inference server running MegaDetector V6 (Animal, Person, Vehicle) and Google SpeciesNet (10,000+ taxa). Runs on `http://127.0.0.1:8000`.
+
+---
+
+## Key Capabilities
+
+1. **Dual-Stage Computer Vision Pipeline**:
+   - **MegaDetector V6**: Real-time bounding box detection for animals, humans, and vehicles.
+   - **Google SpeciesNet**: High-confidence taxonomic classification across 10,000+ global wildlife species.
+2. **Smart Human Activity Triage**:
+   - Automated day/night activity classification distinguishes daytime ranger patrols from off-hour perimeter threats.
+   - 1-click triage workflow for field staff verification and threat escalation.
+3. **Hardware Telemetry & Sensor Extraction**:
+   - Zero-dependency EXIF engine extracts ambient temperature ($^{\circ}\text{C}$ / $^{\circ}\text{F}$), flash trigger, moon phase, and camera trap make/model.
+4. **Anti-Poaching Protection & IUCN Red List**:
+   - Integrated IUCN Red List conservation statuses (CR, EN, VU, NT, LC).
+   - Role-based spatial coordinate obfuscation protects sensitive breeding and denning sites from poachers.
+5. **Burst Sequence Clustering (Camtrap DP Standard)**:
+   - Groups multi-frame bursts (&le;60s) into unified biological events (30-min independence windows) to prevent double-counting individuals in abundance models.
+   - 1-click cluster and undo/reset controls.
+6. **Station Fleet Health & Passive Battery Curves**:
+   - Zero-IoT monitoring: models passive lithium, alkaline, and NiMH discharge curves based on survey duration and photo volume to predict field servicing needs.
+7. **Automated Ecological Reports & ESG Provenance**:
+   - Calculates Species Richness ($S$), Shannon-Wiener Entropy ($H'$), and Pielou's Evenness ($J$).
+   - Generates circular kernel density 24-hour diel activity charts.
+   - SHA-256 sealed ESG & Biodiversity Compliance Certificates aligned with CSRD, TNFD, and nature credit registries.
+8. **Interoperable Data Export**:
+   - TDWG Camtrap DP 1.0 ZIP packages (GBIF standard).
+   - Darwin Core CSV, GIS GeoJSON, Google Earth KML, and publication Excel workbooks.
 
 ---
 
@@ -14,7 +42,7 @@ A full-stack monorepo for wildlife research, providing an interface to upload ca
 Before running the application, ensure you have the following installed:
 - **Node.js** (v18 or higher)
 - **Python** (v3.9 or higher - tested on v3.12)
-- **Redis**: A running Redis server on `127.0.0.1:6379`. (On Windows, you can use WSL to run `sudo apt install redis-server && redis-server`, or install Memurai).
+- **Redis**: A running Redis server on `127.0.0.1:6379`. (On Windows: WSL `sudo service redis-server start`, or Memurai).
 - **Supabase Account**: For Postgres database and authentication.
 - **AWS Account**: S3 bucket for media storage.
 
@@ -25,7 +53,7 @@ Before running the application, ensure you have the following installed:
 You need to create `.env` files in both the Web and API directories. 
 
 ### API Environment (`apps/api/.env`)
-Create a file at `apps/api/.env` and fill it with your credentials:
+Create a file at `apps/api/.env`:
 ```env
 PORT=3001
 SUPABASE_URL="https://your-project.supabase.co"
@@ -51,42 +79,30 @@ NEXT_PUBLIC_API_URL="http://localhost:3001/api"
 
 ## 3. Installation & Running the Services
 
-You will need to open **three separate terminals** to run the three services simultaneously. 
+Open **three separate terminals** to run the services simultaneously:
 
 ### Terminal 1: ML Service (Python)
-**Important:** It is highly recommended to use a virtual environment.
-
 ```bash
 cd apps/ml-service
-
-# Create and activate a virtual environment
 python -m venv venv
-# On Windows:
+
+# Windows:
 .\venv\Scripts\activate
-# On Mac/Linux:
+# Mac/Linux:
 source venv/bin/activate
 
-# Install dependencies
 pip install -r requirements.txt
-
-# Start the FastAPI server
 uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
-> **Note:** The first time you upload an image, the ML service will automatically download the MegaDetector model and the Google SpeciesNet weights (~350MB). This might take a minute, so don't be alarmed if the first inference takes a while.
 
-### Terminal 2: API & Worker (Node.js)
-This runs both the Express API Gateway and the Bull background worker that processes image queues.
-
+### Terminal 2: API Gateway & Worker (Node.js)
 ```bash
 cd apps/api
 npm install
 npm run dev
 ```
-> **Note:** If you see a warning like `[Redis] Connection warning: ECONNREFUSED ::1:6379`, this is harmless. Node is simply trying to connect to Redis over IPv6 before falling back to IPv4 (`127.0.0.1`).
 
-### Terminal 3: Web Client (Next.js)
-This runs the frontend React application.
-
+### Terminal 3: Web Dashboard (Next.js)
 ```bash
 cd apps/web
 npm install
@@ -95,11 +111,13 @@ npm run dev
 
 ---
 
-## 4. Usage
+## 4. Workflow
 
-1. Open your browser and go to `http://localhost:3000`.
-2. Ensure you have a project created in the database.
-3. Navigate to the **Explorer** page to upload your camera trap images.
-4. Uploaded images will be sent to the API, stored in AWS S3, and queued in Redis.
-5. The API worker will pull from Redis, send the image to the ML service for detection and classification, and store the species result back in Supabase.
-6. Check the **Needs Review** tab to verify the AI's classification!
+1. Navigate to `http://localhost:3000` and create an account or log in.
+2. Create a research project and add camera stations in **Stations**.
+3. Upload SD card images in **Explorer** — images are processed asynchronously via Redis Bull queues.
+4. Review AI classifications, crop boxes, and human activity in **Review** and **Explorer**.
+5. Cluster burst events using **Burst Sequences** in Explorer.
+6. Generate publication-ready survey audits and SHA-256 sealed ESG certificates in **Reports**.
+7. Export compliant **TDWG Camtrap DP 1.0** packages for GBIF submission.
+

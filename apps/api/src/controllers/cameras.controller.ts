@@ -15,6 +15,12 @@ function validateCoordinates(lat: unknown, lng: unknown): string | null {
 }
 
 import { parseWkbPoint } from '../utils/geo';
+import { 
+  getFleetHealthOverview, 
+  calculateCameraHealth, 
+  logCameraMaintenance, 
+  getCameraMaintenanceLogs 
+} from '../services/camera-health.service';
 
 // ---------------------------------------------------------------------------
 // GET /projects/:projectId/cameras
@@ -128,6 +134,10 @@ export const updateCamera = async (req: AuthenticatedRequest, res: Response, nex
 
     if (install_date !== undefined) updatePayload.install_date = install_date || null;
     if (is_demo !== undefined) updatePayload.is_demo = is_demo === true || is_demo === 'true';
+    if (req.body.battery_type !== undefined) updatePayload.battery_type = req.body.battery_type;
+    if (req.body.sd_card_capacity_gb !== undefined) updatePayload.sd_card_capacity_gb = Number(req.body.sd_card_capacity_gb);
+    if (req.body.maintenance_interval_days !== undefined) updatePayload.maintenance_interval_days = Number(req.body.maintenance_interval_days);
+    if (req.body.hardware_notes !== undefined) updatePayload.hardware_notes = req.body.hardware_notes;
 
     console.log('UPDATING CAMERA', cameraId, 'WITH PAYLOAD:', updatePayload);
 
@@ -183,3 +193,121 @@ export const deleteCamera = async (req: AuthenticatedRequest, res: Response, nex
     next(error);
   }
 };
+
+// ---------------------------------------------------------------------------
+// GET /projects/:projectId/cameras/fleet-health
+// ---------------------------------------------------------------------------
+export const getFleetHealth = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  try {
+    const { projectId } = req.params;
+    const overview = await getFleetHealthOverview(projectId);
+    res.json({ data: overview });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// ---------------------------------------------------------------------------
+// GET /projects/:projectId/cameras/:cameraId/health
+// ---------------------------------------------------------------------------
+export const getCameraHealth = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  try {
+    const { projectId, cameraId } = req.params;
+    const { data: camera, error: camErr } = await supabase
+      .from('cameras')
+      .select('*')
+      .eq('id', cameraId)
+      .eq('project_id', projectId)
+      .single();
+
+    if (camErr || !camera) {
+      return res.status(404).json({ error: { code: 'CAMERA_NOT_FOUND', message: 'Camera station not found' } });
+    }
+
+    // Sightings count for this camera
+    const { data: sightings } = await supabase
+      .from('sightings')
+      .select('created_at')
+      .eq('camera_id', cameraId)
+      .eq('project_id', projectId);
+
+    const camSightings = sightings || [];
+    const batteryInstallDate = camera.battery_install_date ? new Date(camera.battery_install_date).getTime() : 0;
+    const photosSinceBattery = batteryInstallDate > 0
+      ? camSightings.filter(s => new Date(s.created_at).getTime() >= batteryInstallDate).length
+      : camSightings.length;
+
+    // Check last SD swap
+    let photosSinceSdSwap = camSightings.length;
+    try {
+      const { data: lastSwap } = await supabase
+        .from('camera_maintenance_logs')
+        .select('performed_at')
+        .eq('camera_id', cameraId)
+        .eq('project_id', projectId)
+        .eq('action_type', 'sd_swap')
+        .order('performed_at', { ascending: false })
+        .limit(1)
+        .single();
+
+      if (lastSwap?.performed_at) {
+        const swapTime = new Date(lastSwap.performed_at).getTime();
+        photosSinceSdSwap = camSightings.filter(s => new Date(s.created_at).getTime() >= swapTime).length;
+      }
+    } catch {
+      // Ignore if table not present
+    }
+
+    const health = calculateCameraHealth(camera, photosSinceBattery, photosSinceSdSwap);
+    res.json({ data: health });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// ---------------------------------------------------------------------------
+// POST /projects/:projectId/cameras/:cameraId/maintenance
+// ---------------------------------------------------------------------------
+export const logMaintenance = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  try {
+    const { projectId, cameraId } = req.params;
+    const { action_type, battery_type, battery_level_before, sd_card_status, notes } = req.body;
+
+    if (!action_type) {
+      return res.status(400).json({ error: 'action_type is required' });
+    }
+
+    const validActions = ['battery_change', 'sd_swap', 'lens_cleaning', 'relocation', 'general_inspection'];
+    if (!validActions.includes(action_type)) {
+      return res.status(400).json({ error: `Invalid action_type. Must be one of: ${validActions.join(', ')}` });
+    }
+
+    const result = await logCameraMaintenance(projectId, cameraId, {
+      action_type,
+      battery_type,
+      battery_level_before,
+      sd_card_status,
+      notes,
+      performed_by: req.user?.id,
+      performed_by_name: req.user?.email || 'Field Researcher',
+    });
+
+    res.status(201).json({ data: result });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// ---------------------------------------------------------------------------
+// GET /projects/:projectId/cameras/:cameraId/maintenance-logs
+// ---------------------------------------------------------------------------
+export const getMaintenanceLogs = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  try {
+    const { projectId, cameraId } = req.params;
+    const logs = await getCameraMaintenanceLogs(projectId, cameraId);
+    res.json({ data: logs });
+  } catch (error) {
+    next(error);
+  }
+};
+

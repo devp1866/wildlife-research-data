@@ -271,3 +271,15 @@ export const getProjectAnalytics = async (req: AuthenticatedRequest, res: Respon
 
 // Exposed for tests / admin endpoints
 export const clearAnalyticsCache = () => analyticsCache.clear();
+
+import { computeProjectDielActivity } from '../services/diel.service';
+
+export const getDielActivity = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  try {
+    const { projectId } = req.params;
+    const result = await computeProjectDielActivity(projectId);
+    res.json({ data: result });
+  } catch (err) {
+    next(err);
+  }
+};

@@ -5,6 +5,7 @@ import { supabase } from '../db/supabase';
 
 export interface AuthenticatedRequest extends Request {
   user?: any;
+  userRole?: string;
 }
 
 // ── In-memory token cache ────────────────────────────────────────────────────

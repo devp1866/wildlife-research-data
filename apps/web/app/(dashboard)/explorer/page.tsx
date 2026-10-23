@@ -5,7 +5,7 @@ import {
   Folder, FolderOpen, Tag, Image as ImageIcon, UploadCloud, 
   MoreHorizontal, Edit, Trash, FolderPlus, ChevronRight, ChevronDown,
   CheckSquare, Move, Copy, X, AlertTriangle, ExternalLink, Settings,
-  Filter, ArrowDownAZ, MapPin, Camera as CameraIcon, Sparkles, Download
+  Filter, ArrowDownAZ, MapPin, Camera as CameraIcon, Sparkles, Download, Layers
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -21,7 +21,7 @@ import {
 import { 
   fetchFolders, fetchFolderCounts, fetchTags, fetchSightings, createManualSighting, createFolder, 
   updateFolder, deleteFolder, updateSighting, deleteSighting, bulkMoveSightings, bulkTagSightings,
-  copySighting, exportSightings, fetchCameras, Camera
+  copySighting, exportSightings, recomputeProjectSequences, clearProjectSequences, fetchCameras, Camera
 } from "../../../lib/api";
 import { UploadDialog } from "../../../components/upload-dialog";
 import { useSightingSelection } from "@/contexts/SightingSelectionContext";
@@ -31,6 +31,9 @@ import { useProject } from "../../../contexts/ProjectContext";
 import { useRouter } from "next/navigation";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { toast } from 'sonner';
+import { IUCNBadge, HumanActivityBadge } from "@/components/ui/iucn-badge";
+import { triageHumanActivity } from "../../../lib/api";
+import { Users, ShieldAlert, Thermometer } from "lucide-react";
 
 interface FolderItem {
   id: string;
@@ -48,6 +51,12 @@ interface SightingItem {
   mediaUrl?: string | null;
   version?: number;
   s3_object_key?: string;
+  species?: {
+    common_name?: string;
+    scientific_name?: string;
+    conservation_status?: string | null;
+  } | null;
+  is_obfuscated?: boolean;
   metadata?: {
     original_filename?: string;
     classification?: {
@@ -58,7 +67,36 @@ interface SightingItem {
     detection?: {
       animal_detected?: boolean;
       max_confidence?: number;
-      boxes?: Array<{ x1: number; y1: number; x2: number; y2: number; confidence: number }>;
+      boxes?: Array<{ x1: number; y1: number; x2: number; y2: number; confidence: number; category?: string }>;
+    };
+    human_activity?: {
+      detected?: boolean;
+      type?: 'person' | 'vehicle' | 'both';
+      person_count?: number;
+      vehicle_count?: number;
+      max_confidence?: number;
+      triage_status?: 'routine_staff' | 'unverified' | 'flagged' | 'dismissed';
+      triaged_at?: string;
+    };
+    exif?: {
+      make?: string;
+      model?: string;
+      lens?: string;
+      iso?: number;
+      f_number?: number;
+      exposure_time?: number;
+      flash?: string | number | boolean;
+      temperature_c?: number;
+      moon_phase?: string;
+      captured_at?: string;
+    };
+    sequence?: {
+      sequence_id?: string;
+      sequence_index?: number;
+      sequence_total?: number;
+      is_independent?: boolean;
+      time_gap_seconds?: number | null;
+      evaluated_at?: string;
     };
   };
 }
@@ -124,9 +162,23 @@ const SightingCard = memo(function SightingCard({
       )}
       <div className="aspect-4/3 relative isolate overflow-hidden bg-surface-sunken">
         <LazyImage projectId={projectId ?? ''} sighting={s} />
+        {s.metadata?.sequence && (
+          <div 
+            title={`Burst Sequence ${s.metadata.sequence.sequence_id?.slice(0, 8)} | Shot ${s.metadata.sequence.sequence_index}/${s.metadata.sequence.sequence_total}${s.metadata.sequence.is_independent ? ' (Independent Biological Encounter)' : ' (Burst Sub-event)'}`}
+            className={`absolute top-2 right-2 z-10 inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-mono rounded-full backdrop-blur-md shadow-xs border ${
+              s.metadata.sequence.is_independent 
+                ? 'bg-amber-950/85 text-amber-300 border-amber-500/40 font-semibold' 
+                : 'bg-black/70 text-white/90 border-white/20'
+            }`}
+          >
+            <CameraIcon className="w-2.5 h-2.5 text-accent-forest" />
+            <span>#{s.metadata.sequence.sequence_index}/{s.metadata.sequence.sequence_total}</span>
+            {s.metadata.sequence.is_independent && <Sparkles className="w-2.5 h-2.5 text-amber-400" />}
+          </div>
+        )}
         {needsReview && !isSelectionMode && (
           <button
-            className="absolute bottom-2 right-2 z-20 opacity-0 group-hover:opacity-100 transition-opacity bg-warning/90 hover:bg-warning text-white text-[10px] px-2 py-0.5 rounded-full flex items-center gap-1 backdrop-blur-sm"
+            className="absolute bottom-2 right-2 z-20 opacity-0 group-hover:opacity-100 transition-opacity bg-warning/90 hover:bg-warning text-white text-[10px] px-2 py-0.5 rounded-full flex items-center gap-1 backdrop-blur-sm shadow-xs"
             onClick={(e) => { e.stopPropagation(); onGoToReview(); }}
           >
             <ExternalLink className="h-3 w-3" /> Review
@@ -143,18 +195,35 @@ const SightingCard = memo(function SightingCard({
               </span>
             )}
           </div>
-          {cls?.species && (
-            <p className="text-xs text-accent-forest font-medium capitalize mb-1 truncate">{cls.species}</p>
-          )}
-          <p className="font-mono text-[10px] text-muted-foreground">
-            {(() => { const ts = s.timestamp || s.created_at; return ts ? `${new Date(ts).toLocaleDateString()} ${new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : '—'; })()}
-          </p>
+          <div className="flex items-center gap-1.5 mb-1 overflow-hidden">
+            {cls?.species && (
+              <p className="text-xs text-accent-forest font-medium capitalize truncate">{cls.species}</p>
+            )}
+            <IUCNBadge status={s.species?.conservation_status} />
+            {s.is_obfuscated && (
+              <span title="Coordinates protected for endangered species" className="text-amber-500 shrink-0">
+                <ShieldAlert className="w-3 h-3" />
+              </span>
+            )}
+          </div>
+          <div className="flex items-center justify-between text-[10px] text-muted-foreground font-mono">
+            <span>
+              {(() => { const ts = s.timestamp || s.created_at; return ts ? `${new Date(ts).toLocaleDateString()} ${new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : '—'; })()}
+            </span>
+            {s.metadata?.exif?.temperature_c !== undefined && (
+              <span className="flex items-center gap-0.5 text-muted-foreground bg-surface-sunken px-1 rounded">
+                <Thermometer className="w-2.5 h-2.5 text-accent-amber" />
+                {s.metadata.exif.temperature_c}°C
+              </span>
+            )}
+          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-1.5 mt-auto">
-          {s.status === 'needs_review' && <Badge className="bg-warning/90 text-white border-none shadow text-[10px] px-1.5 py-0">Needs Review</Badge>}
-          {s.status === 'auto_tagged' && <Badge className="bg-accent-forest/90 text-white border-none shadow text-[10px] px-1.5 py-0">Auto Tagged</Badge>}
-          {s.status === 'verified' && <Badge className="bg-success/90 text-white border-none shadow text-[10px] px-1.5 py-0">Verified</Badge>}
-          {(s.status === 'unprocessed' || s.status === 'processing') && <Badge className="bg-surface/80 text-muted-foreground border-border-subtle text-[10px] px-1.5 py-0">Processing...</Badge>}
+        <div className="flex items-center gap-1.5 mt-auto overflow-hidden">
+          <HumanActivityBadge activity={s.metadata?.human_activity} />
+          {s.status === 'needs_review' && <Badge className="bg-warning/90 text-white border-none shadow-xs text-[10px] px-1.5 py-0 shrink-0">Needs Review</Badge>}
+          {s.status === 'auto_tagged' && <Badge className="bg-accent-forest/90 text-white border-none shadow-xs text-[10px] px-1.5 py-0 shrink-0">Auto Tagged</Badge>}
+          {s.status === 'verified' && <Badge className="bg-success/90 text-white border-none shadow-xs text-[10px] px-1.5 py-0 shrink-0">Verified</Badge>}
+          {(s.status === 'unprocessed' || s.status === 'processing') && <Badge className="bg-surface/80 text-muted-foreground border-border-subtle text-[10px] px-1.5 py-0 shrink-0">Processing...</Badge>}
         </div>
       </div>
     </div>
@@ -678,8 +747,76 @@ export default function ExplorerPage() {
     }
   };
 
+  const handleBulkStaffTriage = async () => {
+    if (!projectId || selectedSightings.length === 0) return;
+    try {
+      await triageHumanActivity(projectId, {
+        sighting_ids: selectedSightings,
+        triage_status: 'routine_staff',
+        notes: 'Triaged in bulk as authorized field staff via Explorer',
+      });
+      toast.success(`${selectedSightings.length} sighting(s) triaged as Field Staff`);
+      setSightings(prev => prev.map(s => {
+        if (selectedSightings.includes(s.id)) {
+          const meta = s.metadata || {};
+          const ha = meta.human_activity || { detected: true };
+          return {
+            ...s,
+            metadata: {
+              ...meta,
+              human_activity: {
+                ...ha,
+                triage_status: 'routine_staff',
+                triaged_at: new Date().toISOString(),
+              }
+            }
+          };
+        }
+        return s;
+      }));
+      setSelectedSightings([]);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Server error';
+      toast.error('Failed to triage human activity: ' + msg);
+    }
+  };
+
   const [isExporting, setIsExporting] = useState(false);
-  const handleExport = async (format: 'xlsx' | 'dwc' | 'geojson' | 'kml', delivery: 'download' | 'save') => {
+  const [isDeduplicating, setIsDeduplicating] = useState(false);
+
+  const handleRecomputeSequences = async () => {
+    if (!projectId) return;
+    setIsDeduplicating(true);
+    try {
+      const res = await recomputeProjectSequences(projectId);
+      toast.success(
+        `Sequence Clustering Complete: ${res.data.sequences_created} burst sequences clustered (${res.data.burst_reduction_percent}% reduction), ${res.data.independent_events} independent biological encounters identified.`
+      );
+      refreshSightings();
+    } catch (err: unknown) {
+      console.error(err);
+      toast.error('Failed to run sequence deduplication');
+    } finally {
+      setIsDeduplicating(false);
+    }
+  };
+
+  const handleClearSequences = async () => {
+    if (!projectId) return;
+    setIsDeduplicating(true);
+    try {
+      const res = await clearProjectSequences(projectId);
+      toast.success(`Burst sequences cleared from ${res.data.cleared} sightings`);
+      refreshSightings();
+    } catch (err: unknown) {
+      console.error(err);
+      toast.error('Failed to clear burst sequences');
+    } finally {
+      setIsDeduplicating(false);
+    }
+  };
+
+  const handleExport = async (format: 'xlsx' | 'dwc' | 'geojson' | 'kml' | 'camtrap-dp', delivery: 'download' | 'save') => {
     if (!projectId) return;
     setIsExporting(true);
     try {
@@ -702,8 +839,8 @@ export default function ExplorerPage() {
         const a = document.createElement('a');
         a.href = url;
         const dateStr = new Date().toISOString().split('T')[0];
-        const ext = format === 'xlsx' ? 'xlsx' : format === 'dwc' ? 'csv' : format === 'geojson' ? 'geojson' : 'kml';
-        const prefix = format === 'dwc' ? 'DarwinCore_Sightings' : format === 'geojson' ? 'Sightings_GIS' : format === 'kml' ? 'Sightings_GoogleEarth' : 'Sightings_Export';
+        const ext = format === 'xlsx' ? 'xlsx' : format === 'dwc' ? 'csv' : format === 'geojson' ? 'geojson' : format === 'kml' ? 'kml' : 'zip';
+        const prefix = format === 'dwc' ? 'DarwinCore_Sightings' : format === 'geojson' ? 'Sightings_GIS' : format === 'kml' ? 'Sightings_GoogleEarth' : format === 'camtrap-dp' ? 'CamtrapDP_Package' : 'Sightings_Export';
         a.download = `${prefix}_${dateStr}.${ext}`;
         document.body.appendChild(a);
         a.click();
@@ -864,45 +1001,24 @@ export default function ExplorerPage() {
 
       {/* ── Main Content ── */}
       <div className="flex-1 flex flex-col min-w-0 min-h-0 bg-base">
-        {/* Top Bar */}
-        <div className="h-14 border-b border-border-subtle bg-surface flex items-center gap-3 px-4 shrink-0">
-          {/* Tag filters */}
-          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar flex-1 min-w-0">
-            <Tag className="h-4 w-4 text-muted-foreground shrink-0" />
-            {tags.map(tag => (
-              <Badge
-                key={tag.id}
-                variant="outline"
-                className={`cursor-pointer shrink-0 transition-colors ${
-                  activeTags.includes(tag.id)
-                    ? 'bg-accent-forest text-white border-accent-forest'
-                    : 'bg-surface-sunken border-border-subtle hover:border-accent-forest/40'
-                }`}
-                onClick={() => toggleTag(tag.id)}
-              >
-                {tag.name}
-              </Badge>
-            ))}
-            {tags.length === 0 && (
-              <span className="text-xs text-muted-foreground">No tags yet</span>
-            )}
-          </div>
-
-          {/* Actions */}
-          <div className="flex items-center gap-2 shrink-0">
-            {/* Filter */}
+        {/* Top Bar - Primary Actions & Core Filters */}
+        <div className="h-14 border-b border-border-subtle bg-surface flex items-center justify-between gap-3 px-4 shrink-0">
+          {/* Left: View Filters & Sorting */}
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1">
+            {/* Filter by status */}
             <DropdownMenu>
-              <DropdownMenuTrigger title="Filter by status" className="inline-flex items-center gap-1.5 h-8 px-3 text-xs border border-border-subtle rounded-md bg-surface-sunken hover:bg-surface transition-colors text-foreground focus:outline-none">
-                <Filter className="h-3.5 w-3.5" /> 
-                <span className="hidden sm:inline capitalize">{activeStatus.replace('_', ' ')}</span>
+              <DropdownMenuTrigger title="Filter by status" className="inline-flex items-center gap-1.5 h-8 px-2.5 text-xs border border-border-subtle rounded-lg bg-surface-sunken hover:bg-surface transition-colors text-foreground focus:outline-none shrink-0 font-medium">
+                <Filter className="h-3.5 w-3.5 text-accent-forest" /> 
+                <span className="capitalize">{activeStatus === 'all' ? 'Status: All' : activeStatus.replace('_', ' ')}</span>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-40">
+              <DropdownMenuContent align="start" className="w-44">
                 <DropdownMenuLabel>Status Filter</DropdownMenuLabel>
                 <DropdownMenuSeparator />
                 {[
-                  { value: 'all', label: 'All' },
+                  { value: 'all', label: 'All Statuses' },
                   { value: 'needs_review', label: 'Needs Review' },
                   { value: 'verified', label: 'Verified' },
+                  { value: 'human_activity', label: 'Human Activity' },
                   { value: 'ml_failed', label: 'ML Failed' },
                   { value: 'empty', label: 'Blank' }
                 ].map(opt => (
@@ -913,16 +1029,17 @@ export default function ExplorerPage() {
               </DropdownMenuContent>
             </DropdownMenu>
 
+            {/* Filter by camera */}
             <DropdownMenu>
-              <DropdownMenuTrigger title="Filter by camera" className="inline-flex items-center gap-1.5 h-8 px-3 text-xs border border-border-subtle rounded-md bg-surface-sunken hover:bg-surface transition-colors text-foreground focus:outline-none">
-                <CameraIcon className="h-3.5 w-3.5" /> 
-                <span className="hidden xl:inline capitalize truncate max-w-24">
-                  {activeCamera === 'all' ? 'All Cameras' 
+              <DropdownMenuTrigger title="Filter by camera" className="inline-flex items-center gap-1.5 h-8 px-2.5 text-xs border border-border-subtle rounded-lg bg-surface-sunken hover:bg-surface transition-colors text-foreground focus:outline-none shrink-0 font-medium">
+                <CameraIcon className="h-3.5 w-3.5 text-muted-foreground" /> 
+                <span className="capitalize truncate max-w-28">
+                  {activeCamera === 'all' ? 'Camera: All' 
                    : activeCamera === 'unlinked' ? 'Unlinked' 
                    : cameras.find(c => c.id === activeCamera)?.name || 'Camera'}
                 </span>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-48 max-h-80 overflow-y-auto">
+              <DropdownMenuContent align="start" className="w-48 max-h-80 overflow-y-auto">
                 <DropdownMenuLabel>Cameras</DropdownMenuLabel>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={() => setActiveCamera('all')} className={activeCamera === 'all' ? 'bg-accent-forest/10 font-medium text-accent-forest' : ''}>
@@ -940,14 +1057,15 @@ export default function ExplorerPage() {
               </DropdownMenuContent>
             </DropdownMenu>
 
+            {/* Filter by location */}
             <DropdownMenu>
-              <DropdownMenuTrigger title="Filter by location" className="inline-flex items-center gap-1.5 h-8 px-3 text-xs border border-border-subtle rounded-md bg-surface-sunken hover:bg-surface transition-colors text-foreground focus:outline-none">
-                <MapPin className="h-3.5 w-3.5" /> 
-                <span className="hidden xl:inline capitalize">
-                  {activeLocationStatus === 'all' ? 'All Locations' : activeLocationStatus === 'has_location' ? 'Has Location' : 'No Location'}
+              <DropdownMenuTrigger title="Filter by location" className="inline-flex items-center gap-1.5 h-8 px-2.5 text-xs border border-border-subtle rounded-lg bg-surface-sunken hover:bg-surface transition-colors text-foreground focus:outline-none shrink-0 font-medium">
+                <MapPin className="h-3.5 w-3.5 text-muted-foreground" /> 
+                <span className="capitalize">
+                  {activeLocationStatus === 'all' ? 'GPS: All' : activeLocationStatus === 'has_location' ? 'Has Location' : 'No Location'}
                 </span>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-40">
+              <DropdownMenuContent align="start" className="w-40">
                 <DropdownMenuLabel>Location Status</DropdownMenuLabel>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={() => setActiveLocationStatus('all')} className={activeLocationStatus === 'all' ? 'bg-accent-forest/10 font-medium text-accent-forest' : ''}>
@@ -964,13 +1082,13 @@ export default function ExplorerPage() {
 
             {/* AI Confidence Filter */}
             <DropdownMenu>
-              <DropdownMenuTrigger title="Filter by AI confidence" className="inline-flex items-center gap-1.5 h-8 px-3 text-xs border border-border-subtle rounded-md bg-surface-sunken hover:bg-surface transition-colors text-foreground focus:outline-none">
+              <DropdownMenuTrigger title="Filter by AI confidence" className="inline-flex items-center gap-1.5 h-8 px-2.5 text-xs border border-border-subtle rounded-lg bg-surface-sunken hover:bg-surface transition-colors text-foreground focus:outline-none shrink-0 font-medium">
                 <Sparkles className="h-3.5 w-3.5 text-accent-forest" /> 
-                <span className="hidden sm:inline">
-                  {activeConfidence === 'all' ? 'All Conf.' : `≥ ${(Number(activeConfidence) * 100).toFixed(0)}%`}
+                <span>
+                  {activeConfidence === 'all' ? 'Conf: All' : `≥ ${(Number(activeConfidence) * 100).toFixed(0)}%`}
                 </span>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-52">
+              <DropdownMenuContent align="start" className="w-52">
                 <DropdownMenuLabel>AI Detection Confidence</DropdownMenuLabel>
                 <DropdownMenuSeparator />
                 {[
@@ -993,11 +1111,11 @@ export default function ExplorerPage() {
 
             {/* Sort */}
             <DropdownMenu>
-              <DropdownMenuTrigger title="Sort sightings" className="inline-flex items-center gap-1.5 h-8 px-3 text-xs border border-border-subtle rounded-md bg-surface-sunken hover:bg-surface transition-colors text-foreground focus:outline-none">
-                <ArrowDownAZ className="h-3.5 w-3.5" /> 
-                <span className="hidden sm:inline">Sort</span>
+              <DropdownMenuTrigger title="Sort sightings" className="inline-flex items-center gap-1.5 h-8 px-2.5 text-xs border border-border-subtle rounded-lg bg-surface-sunken hover:bg-surface transition-colors text-foreground focus:outline-none shrink-0 font-medium">
+                <ArrowDownAZ className="h-3.5 w-3.5 text-muted-foreground" /> 
+                <span>Sort</span>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-40">
+              <DropdownMenuContent align="start" className="w-40">
                 <DropdownMenuLabel>Sort By</DropdownMenuLabel>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={() => setActiveSort('date_desc')} className={activeSort === 'date_desc' ? 'bg-accent-forest/10 font-medium text-accent-forest' : ''}>
@@ -1015,6 +1133,28 @@ export default function ExplorerPage() {
               </DropdownMenuContent>
             </DropdownMenu>
 
+            {/* Reset filters shortcut if any filter is active */}
+            {(activeStatus !== 'all' || activeCamera !== 'all' || activeLocationStatus !== 'all' || activeConfidence !== 'all' || activeTags.length > 0) && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setActiveStatus('all');
+                  setActiveCamera('all');
+                  setActiveLocationStatus('all');
+                  setActiveConfidence('all');
+                  setActiveTags([]);
+                }}
+                className="h-8 px-2 text-xs text-muted-foreground hover:text-foreground shrink-0"
+                title="Reset all filters"
+              >
+                Reset
+              </Button>
+            )}
+          </div>
+
+          {/* Right: Actions */}
+          <div className="flex items-center gap-2 shrink-0">
             {canManageFolders && (
               <Button
                 size="sm"
@@ -1023,17 +1163,53 @@ export default function ExplorerPage() {
                   setIsSelectionMode(!isSelectionMode);
                   if (isSelectionMode) setSelectedSightings([]);
                 }}
-                className={`h-8 text-xs ${isSelectionMode ? "bg-accent-forest text-white hover:bg-accent-forest/90" : "border-border-subtle"}`}
+                className={`h-8 text-xs rounded-lg ${isSelectionMode ? "bg-accent-forest text-white hover:bg-accent-forest/90" : "border-border-subtle bg-surface-sunken hover:bg-surface text-foreground"}`}
               >
                 <CheckSquare className="h-3.5 w-3.5 mr-1" />
                 {isSelectionMode ? <><X className="h-3 w-3 mr-1" />Exit</>  : 'Select'}
               </Button>
             )}
 
+            {canManageFolders && (
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  disabled={isDeduplicating}
+                  title="Camera trap burst sequence management"
+                  className="inline-flex items-center gap-1.5 h-8 px-2.5 text-xs border border-border-subtle rounded-lg bg-surface-sunken hover:bg-surface text-foreground focus:outline-none transition-colors"
+                >
+                  <Layers className="h-3.5 w-3.5 text-accent-amber" />
+                  <span className="hidden sm:inline">{isDeduplicating ? 'Processing...' : 'Burst Sequences'}</span>
+                  <ChevronDown className="h-3 w-3 text-muted-foreground" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="bg-surface border-border-subtle w-72">
+                  <DropdownMenuLabel>Camtrap DP Burst Clustering</DropdownMenuLabel>
+                  <p className="px-2 py-1 text-[11px] text-muted-foreground leading-snug">
+                    Groups rapid consecutive triggers (&le;60s) into single biological events to prevent over-counting.
+                  </p>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onClick={handleRecomputeSequences} className="cursor-pointer py-2">
+                    <Layers className="h-4 w-4 mr-2 text-accent-amber shrink-0" />
+                    <div>
+                      <div className="font-medium text-xs">Run Burst Deduplication</div>
+                      <div className="text-[10px] text-muted-foreground">Cluster triggers &amp; mark independent events</div>
+                    </div>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={handleClearSequences} className="cursor-pointer py-2 text-error focus:text-error">
+                    <X className="h-4 w-4 mr-2 text-error shrink-0" />
+                    <div>
+                      <div className="font-medium text-xs">Undo / Clear All Sequences</div>
+                      <div className="text-[10px] text-muted-foreground">Remove sequence tags &amp; reset to raw frames</div>
+                    </div>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
+
             <DropdownMenu>
-              <DropdownMenuTrigger title="Export" disabled={isExporting} className="inline-flex items-center justify-center whitespace-nowrap rounded-md transition-colors focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50 h-8 px-3 text-xs border border-border-subtle bg-surface-sunken hover:bg-surface text-foreground">
+              <DropdownMenuTrigger title="Export" disabled={isExporting} className="inline-flex items-center justify-center whitespace-nowrap rounded-lg transition-colors focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50 h-8 px-2.5 text-xs border border-border-subtle bg-surface-sunken hover:bg-surface text-foreground">
                 <Download className="mr-1.5 h-3.5 w-3.5" />
-                {isExporting ? 'Exporting...' : 'Export'} <ChevronDown className="ml-1 h-3.5 w-3.5" />
+                <span className="hidden sm:inline">{isExporting ? 'Exporting...' : 'Export'}</span>
+                <ChevronDown className="ml-1 h-3.5 w-3.5 text-muted-foreground" />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="bg-surface border-border-subtle w-56">
                 <DropdownMenuLabel>Export Data Format</DropdownMenuLabel>
@@ -1041,6 +1217,13 @@ export default function ExplorerPage() {
                 <DropdownMenuItem onClick={() => handleExport('xlsx', 'download')} className="cursor-pointer flex items-center justify-between">
                   <span>Excel Workbook</span>
                   <span className="text-[10px] text-muted-foreground font-mono">.xlsx</span>
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => handleExport('camtrap-dp', 'download')} className="cursor-pointer flex items-center justify-between">
+                  <div>
+                    <div className="font-medium text-xs">Camtrap DP 1.0 (GBIF)</div>
+                    <div className="text-[10px] text-muted-foreground">TDWG Camera Trap ZIP</div>
+                  </div>
+                  <span className="text-[10px] text-accent-forest font-mono">.zip</span>
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => handleExport('dwc', 'download')} className="cursor-pointer flex items-center justify-between">
                   <span>Darwin Core (GBIF)</span>
@@ -1066,11 +1249,74 @@ export default function ExplorerPage() {
             </DropdownMenu>
 
             {canUpload && (
-              <Button size="sm" variant="outline" onClick={() => setIsUploadModalOpen(true)} className="h-8 text-xs border-border-subtle bg-accent-forest text-white hover:bg-accent-forest/90 border-none">
-                <UploadCloud className="h-3.5 w-3.5 mr-1" /> Upload
+              <Button size="sm" onClick={() => setIsUploadModalOpen(true)} className="h-8 text-xs bg-accent-forest text-white hover:bg-accent-forest/90 border-none rounded-lg font-medium px-3">
+                <UploadCloud className="h-3.5 w-3.5 mr-1.5" /> Upload
               </Button>
             )}
           </div>
+        </div>
+
+        {/* Dedicated Tags Sub-Bar & Live Sighting Summary */}
+        <div className="px-4 py-2 border-b border-border-subtle bg-surface-sunken/60 flex items-center justify-between gap-4 shrink-0 min-h-10">
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar flex-1 min-w-0">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground shrink-0 uppercase tracking-wider">
+              <Tag className="h-3.5 w-3.5 text-accent-forest" />
+              <span>Tags</span>
+            </div>
+            <div className="h-3.5 w-px bg-border-subtle shrink-0 mx-1" />
+            {tags.map(tag => (
+              <Badge
+                key={tag.id}
+                variant="outline"
+                className={`cursor-pointer shrink-0 text-xs px-2.5 py-0.5 rounded-full transition-all ${
+                  activeTags.includes(tag.id)
+                    ? 'bg-accent-forest text-white border-accent-forest font-semibold shadow-xs'
+                    : 'bg-surface border-border-subtle hover:border-accent-forest/50 text-foreground hover:bg-surface-sunken'
+                }`}
+                onClick={() => toggleTag(tag.id)}
+              >
+                {tag.name}
+              </Badge>
+            ))}
+            {tags.length === 0 && (
+              <span className="text-xs text-muted-foreground italic">No tags created yet. Use the Tags page to define classifications.</span>
+            )}
+            {activeTags.length > 0 && (
+              <button
+                onClick={() => setActiveTags([])}
+                className="text-[11px] text-accent-forest hover:underline shrink-0 font-medium ml-1.5"
+              >
+                Clear ({activeTags.length})
+              </button>
+            )}
+          </div>
+
+          {/* Inline Sighting Stats */}
+          {!loading && sightings.length > 0 && (() => {
+            const counts = sightings.reduce<Record<string, number>>((acc, s) => {
+              acc[s.status] = (acc[s.status] || 0) + 1;
+              return acc;
+            }, {});
+            const stats = [
+              { label: 'Total', value: sightings.length, className: 'text-foreground' },
+              counts['needs_review'] ? { label: 'Review', value: counts['needs_review'], className: 'text-warning' } : null,
+              counts['verified'] ? { label: 'Verified', value: counts['verified'], className: 'text-success' } : null,
+              counts['auto_tagged'] ? { label: 'Auto', value: counts['auto_tagged'], className: 'text-accent-forest' } : null,
+              (counts['processing'] || counts['unprocessed']) ? { label: 'Processing', value: (counts['processing'] || 0) + (counts['unprocessed'] || 0), className: 'text-muted-foreground' } : null,
+              counts['ml_failed'] ? { label: 'Failed', value: counts['ml_failed'], className: 'text-error' } : null,
+            ].filter(Boolean) as { label: string; value: number; className: string }[];
+
+            return (
+              <div className="hidden sm:flex items-center gap-3 shrink-0 pl-3 border-l border-border-subtle/80">
+                {stats.map(stat => (
+                  <div key={stat.label} className="flex items-center gap-1.5 text-xs">
+                    <span className="text-muted-foreground text-[11px]">{stat.label}:</span>
+                    <span className={`font-semibold font-mono text-[11px] ${stat.className}`}>{stat.value}</span>
+                  </div>
+                ))}
+              </div>
+            );
+          })()}
         </div>
 
         {/* Dedicated Contextual Floating Selection Action Bar */}
@@ -1096,6 +1342,18 @@ export default function ExplorerPage() {
             </div>
 
             <div className="flex items-center gap-2">
+              {/* Staff Triage */}
+              <Button 
+                size="sm" 
+                variant="outline" 
+                onClick={handleBulkStaffTriage}
+                title="Mark selected human/vehicle activity as authorized Field Staff"
+                className="h-7 text-xs border-sky-400/30 bg-sky-500/20 text-sky-200 hover:bg-sky-500/30"
+              >
+                <Users className="h-3.5 w-3.5 mr-1.5 text-sky-300" /> 
+                Mark Staff
+              </Button>
+
               {/* Bulk Tag */}
               <Button 
                 size="sm" 
@@ -1175,32 +1433,6 @@ export default function ExplorerPage() {
           </div>
         )}
 
-        {/* 2.5 — Quick Stats bar */}
-        {!loading && sightings.length > 0 && (() => {
-          const counts = sightings.reduce<Record<string, number>>((acc, s) => {
-            acc[s.status] = (acc[s.status] || 0) + 1;
-            return acc;
-          }, {});
-          const stats = [
-            { label: 'Total', value: sightings.length, className: 'text-foreground' },
-            counts['needs_review'] ? { label: 'Review', value: counts['needs_review'], className: 'text-warning' } : null,
-            counts['verified'] ? { label: 'Verified', value: counts['verified'], className: 'text-success' } : null,
-            counts['auto_tagged'] ? { label: 'Auto', value: counts['auto_tagged'], className: 'text-accent-forest' } : null,
-            (counts['processing'] || counts['unprocessed']) ? { label: 'Processing', value: (counts['processing'] || 0) + (counts['unprocessed'] || 0), className: 'text-muted-foreground' } : null,
-            counts['ml_failed'] ? { label: 'Failed', value: counts['ml_failed'], className: 'text-error' } : null,
-          ].filter(Boolean) as { label: string; value: number; className: string }[];
-
-          return (
-            <div className="px-5 py-2 border-b border-border-subtle bg-surface-sunken flex items-center gap-3 flex-wrap shrink-0">
-              {stats.map(stat => (
-                <div key={stat.label} className="flex items-center gap-1.5 text-xs">
-                  <span className="text-muted-foreground">{stat.label}:</span>
-                  <span className={`font-semibold font-mono ${stat.className}`}>{stat.value}</span>
-                </div>
-              ))}
-            </div>
-          );
-        })()}
 
         {/* Loading subtle indicator bar */}
         {loading && sightings.length > 0 && (

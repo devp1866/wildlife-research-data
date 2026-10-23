@@ -38,8 +38,11 @@ import {
   Sun,
   Flame,
   Search,
+  ShieldAlert,
+  ShieldCheck,
 } from "lucide-react";
 import { LazyImage } from "@/components/lazy-image";
+import { IUCNBadge, HumanActivityBadge } from "@/components/ui/iucn-badge";
 
 // Fix Leaflet default icon path issue with webpack/Next.js
 delete (L.Icon.Default.prototype as unknown as Record<string, unknown>)._getIconUrl;
@@ -237,11 +240,50 @@ function MarkersLayer({
         marker.addTo(map);
         markersRef.current.push(marker);
       } else {
-        const status = props.status || "unprocessed";
-        const id = props.id!;
+        const pointData = cluster.properties as MapSightingPoint;
+        const status = pointData.status || "unprocessed";
+        const id = pointData.id;
         const color = getStatusColor(status);
         const icon = makeMarkerIcon(color);
         const marker = L.marker([lat, lng], { icon });
+
+        const isHuman = pointData.human_activity?.detected;
+        const humanType = pointData.human_activity?.type || 'Activity';
+        const triageStatus = pointData.human_activity?.triage_status;
+        const humanLabel = triageStatus === 'routine_staff' ? 'Routine Staff Patrol' : triageStatus === 'flagged' ? 'Flagged Alert' : 'Unverified Human';
+
+        const tooltipHtml = `
+          <div style="font-family: system-ui, sans-serif; font-size: 11px; padding: 2px 0; min-width: 140px; color: #111;">
+            <div style="font-weight: 700; text-transform: capitalize; font-size: 12px; margin-bottom: 2px;">
+              ${pointData.species || (isHuman ? humanType : 'Wildlife Sighting')}
+            </div>
+            ${pointData.conservation_status ? `
+              <div style="display:inline-block; font-size: 9px; font-weight: 700; padding: 1px 5px; border-radius: 4px; background: #DC2626; color: white; margin-bottom: 4px;">
+                IUCN ${pointData.conservation_status}
+              </div>
+            ` : ''}
+            ${isHuman ? `
+              <div style="font-size: 10px; color: ${triageStatus === 'routine_staff' ? '#059669' : '#D97706'}; font-weight: 600; margin-bottom: 2px;">
+                ${humanLabel}
+              </div>
+            ` : ''}
+            ${pointData.is_obfuscated ? `
+              <div style="font-size: 9px; color: #D97706; font-weight: 600; margin-bottom: 2px;">
+                🛡️ Fuzzed GPS (Protected Species)
+              </div>
+            ` : ''}
+            <div style="font-size: 10px; color: #6B7280; border-top: 1px solid #E5E7EB; padding-top: 2px; margin-top: 2px;">
+              ${pointData.timestamp ? new Date(pointData.timestamp).toLocaleDateString() : 'Unknown date'}
+            </div>
+          </div>
+        `;
+
+        marker.bindTooltip(tooltipHtml, {
+          direction: 'top',
+          offset: [0, -36],
+          opacity: 0.96,
+        });
+
         marker.on("click", () => {
           const idx = visibleSingleIds.indexOf(id);
           // Pass all visible sightings as nav context so arrows appear in the modal
@@ -387,14 +429,31 @@ function ClusterListPanel({
             )}
             <div className="flex-1 min-w-0">
               <div className="flex items-center justify-between mb-0.5">
-                <p className="text-sm font-medium truncate">
-                  {p.species || "Unknown Species"}
+                <p className="text-sm font-medium truncate capitalize">
+                  {p.species || (p.human_activity?.detected ? `${p.human_activity.type || 'Human'} Activity` : "Unknown Species")}
                 </p>
                 <div
                   className="w-2.5 h-2.5 rounded-full shrink-0"
                   style={{ backgroundColor: getStatusColor(p.status) }}
                   title={p.status}
                 />
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 my-1">
+                {p.conservation_status && (
+                  <IUCNBadge status={p.conservation_status} size="xs" />
+                )}
+                {p.human_activity?.detected && (
+                  <HumanActivityBadge 
+                    triageStatus={p.human_activity.triage_status} 
+                    type={p.human_activity.type} 
+                    size="xs" 
+                  />
+                )}
+                {p.is_obfuscated && (
+                  <span className="inline-flex items-center gap-0.5 text-[9px] font-medium bg-amber-500/10 text-amber-500 border border-amber-500/20 px-1.5 py-0.2 rounded-full" title="Coordinates fuzzed for endangered species protection">
+                    <ShieldAlert className="w-2.5 h-2.5" /> Fuzzed GPS
+                  </span>
+                )}
               </div>
               <p className="text-xs text-muted-foreground">
                 {p.timestamp ? new Date(p.timestamp).toLocaleString() : "No date"}
@@ -619,6 +678,7 @@ export default function MapView() {
             <SelectContent>
               <SelectItem value="all">All statuses</SelectItem>
               <SelectItem value="needs_review">Needs Review</SelectItem>
+              <SelectItem value="human_activity">Human Activity</SelectItem>
               <SelectItem value="auto_tagged">Auto Tagged</SelectItem>
               <SelectItem value="verified">Verified</SelectItem>
               <SelectItem value="empty">Empty</SelectItem>
@@ -838,7 +898,7 @@ export default function MapView() {
       </div>
 
       {/* Legend */}
-      <div className="px-4 py-2 bg-white border-t border-border-subtle flex items-center gap-4 text-xs text-muted-foreground flex-wrap">
+      <div className="px-4 py-2 bg-surface border-t border-border-subtle flex items-center gap-4 text-xs text-muted-foreground flex-wrap">
         <span className="font-medium text-foreground">Legend:</span>
         {[
           { label: "Needs Review", color: "#B5720B" },
@@ -854,6 +914,9 @@ export default function MapView() {
             {label}
           </span>
         ))}
+        <span className="inline-flex items-center gap-1 text-[11px] text-amber-600 dark:text-amber-400 font-medium">
+          <ShieldAlert className="w-3 h-3" /> Fuzzed GPS on IUCN CR/EN (Restricted)
+        </span>
         <span className="ml-auto text-xs">
           {points.length} point{points.length !== 1 ? "s" : ""} in view
         </span>

@@ -31,6 +31,8 @@ export const requireMembership = (options?: { minRole?: string }) => {
 
       if (error || !data) throw new APIError('You do not have access to this project', 'FORBIDDEN', 403);
 
+      (req as any).userRole = data.role;
+
       if (options?.minRole) {
         const roles = ['viewer', 'researcher', 'project_lead', 'admin'];
         const userRoleIdx = roles.indexOf(data.role);

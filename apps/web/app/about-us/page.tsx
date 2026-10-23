@@ -1,3 +1,5 @@
+'use client';
+
 import { ShieldAlert, BookOpen, Scale, ArrowRight, Eye, Globe } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";

@@ -26,6 +26,7 @@ import { supabase } from '../db/supabase';
 import { getObjectBuffer, deleteObject } from '../services/storage.service';
 import { detectAnimal, classifySpecies } from '../services/ml-client.service';
 import { detectQueue } from '../services/queue.service';
+import { getOrCreateSpecies } from '../services/taxonomy.service';
 
 export interface DetectSpeciesJobData {
   sightingId: string;
@@ -66,8 +67,41 @@ async function processJob(job: Job<DetectSpeciesJobData>): Promise<void> {
     const detection = await detectAnimal(imageBuffer, mimeType, originalFilename);
     console.log(`[Worker] Detection result for ${sightingId}: animal_detected=${detection.animal_detected}, max_confidence=${detection.max_confidence}`);
 
+    const captureDate = updatedSighting.timestamp ? new Date(updatedSighting.timestamp) : new Date();
+    const captureHour = captureDate.getHours();
+    const isDaylightHours = captureHour >= 7 && captureHour < 19;
+    const triageStatus = isDaylightHours ? 'routine_staff' : 'unverified';
+
     if (!detection.animal_detected) {
-      // ── No animal detected ────────────────────────────────────────────────
+      // Check if human or vehicle activity was detected
+      if (detection.human_activity?.detected) {
+        console.log(`[Worker] Human/vehicle activity detected for ${sightingId}: type=${detection.human_activity.type}, triage=${triageStatus}`);
+        const metadata = {
+          detection: {
+            animal_detected: false,
+            max_confidence: detection.max_confidence,
+            boxes: detection.boxes,
+          },
+          human_activity: {
+            detected: true,
+            type: detection.human_activity.type,
+            person_count: detection.human_activity.person_count,
+            vehicle_count: detection.human_activity.vehicle_count,
+            max_confidence: detection.human_activity.max_confidence,
+            triage_status: triageStatus,
+          },
+          original_filename: originalFilename,
+          empty_frame_policy: emptyFramePolicy,
+        };
+        await supabase
+          .from('sightings')
+          .update({ status: 'needs_review', metadata })
+          .eq('id', sightingId);
+        console.log(`[Worker] Sighting ${sightingId} saved as human_activity (triage=${triageStatus}).`);
+        return;
+      }
+
+      // ── No animal and no human detected ─────────────────────────────────
       if (emptyFramePolicy === 'discard') {
         // Delete S3 object and sighting row (user opted in to discarding)
         console.log(`[Worker] Policy=discard, removing sighting ${sightingId} and S3 object`);
@@ -95,10 +129,12 @@ async function processJob(job: Job<DetectSpeciesJobData>): Promise<void> {
     }
 
     // ── Step 4: Animal detected — run classifier ──────────────────────────────
-    // Use the highest-confidence bounding box for classification crop
+    // Use the highest-confidence animal bounding box for classification crop
+    const animalBoxes = detection.boxes.filter(b => b.category === 'animal' || !b.category);
+    const candidateBoxes = animalBoxes.length > 0 ? animalBoxes : detection.boxes;
     const bestBox =
-      detection.boxes.length > 0
-        ? detection.boxes.reduce((prev: any, cur: any) =>
+      candidateBoxes.length > 0
+        ? candidateBoxes.reduce((prev: any, cur: any) =>
             cur.confidence > prev.confidence ? cur : prev
           )
         : undefined;
@@ -111,31 +147,12 @@ async function processJob(job: Job<DetectSpeciesJobData>): Promise<void> {
     );
     console.log(`[Worker] Classification: species=${classification.species}, confidence=${classification.confidence}`);
 
-    // ── Step 4.5: Map to database species record ────────────────────────────
+    // ── Step 4.5: Map to database species record via GBIF Taxonomy Resolver ──
     let speciesId: string | null = null;
     if (classification.species && classification.species !== 'unknown') {
       try {
-        const { data: existingSpecies } = await supabase
-          .from('species')
-          .select('id')
-          .ilike('common_name', classification.species)
-          .maybeSingle();
-
-        if (existingSpecies) {
-          speciesId = existingSpecies.id;
-        } else {
-          const { data: newSpecies } = await supabase
-            .from('species')
-            .insert({
-              common_name: classification.species,
-              scientific_name: 'Unknown (Auto-generated)',
-            })
-            .select('id')
-            .single();
-          if (newSpecies) {
-            speciesId = newSpecies.id;
-          }
-        }
+        const sp = await getOrCreateSpecies(classification.species);
+        speciesId = sp.id;
       } catch (err) {
         console.error(`[Worker] Failed to map species to DB for ${classification.species}:`, err);
         // Continue anyway so we don't fail the job just because species lookup failed
@@ -152,6 +169,16 @@ async function processJob(job: Job<DetectSpeciesJobData>): Promise<void> {
         max_confidence: detection.max_confidence,
         boxes: detection.boxes,
       },
+      human_activity: detection.human_activity?.detected
+        ? {
+            detected: true,
+            type: detection.human_activity.type,
+            person_count: detection.human_activity.person_count,
+            vehicle_count: detection.human_activity.vehicle_count,
+            max_confidence: detection.human_activity.max_confidence,
+            triage_status: triageStatus,
+          }
+        : undefined,
       classification: {
         species: classification.species,
         confidence: classification.confidence,

@@ -545,7 +545,7 @@ export async function autoVerifySightings(
   return res.json();
 }
 
-// Enhanced multi-format Export (XLSX, Darwin Core CSV, GeoJSON, KML)
+// Enhanced multi-format Export (XLSX, Darwin Core CSV, GeoJSON, KML, TDWG Camtrap DP 1.0)
 export async function exportSightings(
   projectId: string,
   folderId?: string,
@@ -554,7 +554,7 @@ export async function exportSightings(
   delivery: 'download' | 'save' = 'download',
   cameraId?: string,
   locationStatus?: string,
-  format: 'xlsx' | 'dwc' | 'geojson' | 'kml' = 'xlsx',
+  format: 'xlsx' | 'dwc' | 'geojson' | 'kml' | 'camtrap-dp' = 'xlsx',
   minConfidence?: number,
   maxConfidence?: number
 ) {
@@ -598,7 +598,13 @@ export interface Camera {
   install_date: string | null;
   is_demo: boolean;
   created_at: string;
-  updated_at: string;
+  updated_at?: string;
+  last_serviced_at?: string | null;
+  battery_install_date?: string | null;
+  battery_type?: 'Lithium' | 'Alkaline' | 'NiMH';
+  sd_card_capacity_gb?: number;
+  maintenance_interval_days?: number;
+  hardware_notes?: string | null;
 }
 
 export async function fetchCameras(projectId: string): Promise<Camera[]> {
@@ -611,7 +617,16 @@ export async function fetchCameras(projectId: string): Promise<Camera[]> {
 
 export async function createCamera(
   projectId: string,
-  payload: { name: string; location?: { lat: number; lng: number } | null; install_date?: string | null; is_demo?: boolean }
+  payload: {
+    name: string;
+    location?: { lat: number; lng: number } | null;
+    install_date?: string | null;
+    is_demo?: boolean;
+    battery_type?: 'Lithium' | 'Alkaline' | 'NiMH';
+    sd_card_capacity_gb?: number;
+    maintenance_interval_days?: number;
+    hardware_notes?: string | null;
+  }
 ): Promise<Camera> {
   const headers = await getAuthHeaders();
   const res = await fetch(`${getApiUrl()}/projects/${projectId}/cameras`, {
@@ -630,7 +645,16 @@ export async function createCamera(
 export async function updateCamera(
   projectId: string,
   cameraId: string,
-  payload: { name?: string; location?: { lat: number; lng: number } | null; install_date?: string | null; is_demo?: boolean }
+  payload: {
+    name?: string;
+    location?: { lat: number; lng: number } | null;
+    install_date?: string | null;
+    is_demo?: boolean;
+    battery_type?: 'Lithium' | 'Alkaline' | 'NiMH';
+    sd_card_capacity_gb?: number;
+    maintenance_interval_days?: number;
+    hardware_notes?: string | null;
+  }
 ): Promise<Camera> {
   const headers = await getAuthHeaders();
   const res = await fetch(`${getApiUrl()}/projects/${projectId}/cameras/${cameraId}`, {
@@ -666,7 +690,17 @@ export interface MapSightingPoint {
   lng: number;
   status: string;
   species: string | null;
+  conservation_status?: string | null;
+  is_obfuscated?: boolean;
   confidence: number | null;
+  human_activity?: {
+    detected?: boolean;
+    type?: 'person' | 'vehicle' | 'both';
+    person_count?: number;
+    vehicle_count?: number;
+    max_confidence?: number;
+    triage_status?: 'routine_staff' | 'unverified' | 'flagged' | 'dismissed';
+  } | null;
   thumbnail_key: string | null;
   timestamp: string | null;
   location_source: 'camera' | 'manual' | null;
@@ -675,6 +709,20 @@ export interface MapSightingPoint {
 export interface MapSightingsResponse {
   data: MapSightingPoint[];
   noLocationCount: number;
+}
+
+export async function triageHumanActivity(
+  projectId: string,
+  payload: { sighting_ids: string[]; triage_status: 'routine_staff' | 'flagged' | 'dismissed'; notes?: string }
+) {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`${getApiUrl()}/projects/${projectId}/sightings/triage-human`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error('Failed to triage human activity');
+  return res.json();
 }
 
 export async function fetchMapSightings(
@@ -745,3 +793,357 @@ export async function exportMapGeoJSON(
   if (!res.ok) throw new Error('Failed to export GeoJSON');
   return res.blob();
 }
+
+// ============================================================================
+// Phase 2: Scientific Camera Trap & Taxonomic Integration API
+// ============================================================================
+
+export interface HourlyBin {
+  hour: number;
+  label?: string;
+  count: number;
+  density?: number;
+  smoothedDensity?: number;
+  percentage?: number;
+  period?: 'night' | 'dawn' | 'day' | 'dusk';
+}
+
+export interface SpeciesDielProfile {
+  speciesId?: string;
+  species_id?: string;
+  commonName?: string;
+  common_name?: string;
+  scientificName?: string;
+  scientific_name?: string;
+  conservationStatus?: string | null;
+  conservation_status?: string | null;
+  totalSightings?: number;
+  total_sightings?: number;
+  independentSightings?: number;
+  independent_sightings?: number;
+  hourly_bins?: HourlyBin[];
+  hourly?: HourlyBin[];
+  dielCategory?: 'Diurnal' | 'Nocturnal' | 'Crepuscular' | 'Cathemeral' | 'Insufficient Data';
+  diel_category?: 'Diurnal' | 'Nocturnal' | 'Crepuscular' | 'Cathemeral' | 'Insufficient Data';
+  peakHour?: number;
+  peak_hour?: number;
+  peakHourLabel?: string;
+  dayProportion?: number;
+  day_proportion?: number;
+  nightProportion?: number;
+  night_proportion?: number;
+  crepuscularProportion?: number;
+  crepuscular_proportion?: number;
+}
+
+export interface DielAnalysisResult {
+  projectId?: string;
+  project_id?: string;
+  totalSightingsAnalyzed?: number;
+  total_sightings_analyzed?: number;
+  threshold_used_minutes?: number;
+  overallHourly?: HourlyBin[];
+  speciesProfiles?: SpeciesDielProfile[];
+  species_profiles?: SpeciesDielProfile[];
+  topOverlapPairs?: Array<{
+    speciesA: string;
+    speciesB: string;
+    overlapCoefficient: number;
+    overlapPercentage: number;
+  }>;
+}
+
+export async function fetchDielActivity(
+  projectId: string,
+  speciesIds?: string[],
+  independenceThresholdMinutes?: number
+): Promise<{ data: DielAnalysisResult }> {
+  const headers = await getAuthHeaders();
+  const params = new URLSearchParams();
+  if (speciesIds && speciesIds.length > 0) {
+    params.append('species_ids', speciesIds.join(','));
+  }
+  if (independenceThresholdMinutes) {
+    params.append('threshold_minutes', String(independenceThresholdMinutes));
+  }
+  const qs = params.toString();
+  const res = await fetch(`${getApiUrl()}/projects/${projectId}/analytics/diel-activity${qs ? `?${qs}` : ''}`, { headers });
+  if (!res.ok) throw new Error('Failed to fetch diel activity analysis');
+  return res.json();
+}
+
+export interface SequenceProcessingResult {
+  message: string;
+  processed_sightings: number;
+  sequences_created: number;
+  independent_events: number;
+  burst_reduction_percent: number;
+}
+
+export async function recomputeProjectSequences(
+  projectId: string,
+  burstThresholdSeconds?: number,
+  independenceThresholdMinutes?: number
+): Promise<{ data: SequenceProcessingResult }> {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`${getApiUrl()}/projects/${projectId}/sequences/recompute`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      burst_threshold_seconds: burstThresholdSeconds,
+      independence_threshold_minutes: independenceThresholdMinutes
+    })
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error?.message || err.message || 'Failed to recompute sequences');
+  }
+  return res.json();
+}
+
+export async function clearProjectSequences(
+  projectId: string
+): Promise<{ data: { cleared: number } }> {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`${getApiUrl()}/projects/${projectId}/sequences/clear`, {
+    method: 'POST',
+    headers,
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error?.message || err.message || 'Failed to clear burst sequences');
+  }
+  return res.json();
+}
+
+export interface GbifTaxonomyMatch {
+  usageKey?: number;
+  scientificName: string;
+  canonicalName?: string;
+  rank?: string;
+  status?: string;
+  confidence: number;
+  matchType: string;
+  kingdom?: string;
+  phylum?: string;
+  class?: string;
+  order?: string;
+  family?: string;
+  genus?: string;
+  iucnCategory?: string;
+}
+
+export async function lookupTaxonomy(
+  projectId: string,
+  name: string
+): Promise<{ data: { query: string; gbif_match: GbifTaxonomyMatch; resolved_as: unknown } }> {
+  const headers = await getAuthHeaders();
+  const qs = new URLSearchParams({ name }).toString();
+  const res = await fetch(`${getApiUrl()}/projects/${projectId}/taxonomy/lookup?${qs}`, { headers });
+  if (!res.ok) throw new Error('Failed to lookup taxonomy from GBIF');
+  return res.json();
+}
+
+export async function batchResolveTaxonomy(projectId: string): Promise<{ data: { resolved_count: number; failures: number; details: unknown[] } }> {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`${getApiUrl()}/projects/${projectId}/taxonomy/batch-resolve`, {
+    method: 'POST',
+    headers
+  });
+  if (!res.ok) throw new Error('Failed to batch resolve taxonomy');
+  return res.json();
+}
+
+// ---------------------------------------------------------------------------
+// Phase 3: Camera Station Health & Passive Telemetry
+// ---------------------------------------------------------------------------
+
+export interface CameraHealthMetrics {
+  camera_id: string;
+  camera_name: string;
+  battery_percent: number;
+  battery_type: 'Lithium' | 'Alkaline' | 'NiMH';
+  battery_install_date: string;
+  photo_count_since_battery: number;
+  sd_card_capacity_gb: number;
+  storage_used_gb: number;
+  storage_used_percent: number;
+  estimated_photos_remaining: number;
+  last_serviced_at: string;
+  maintenance_interval_days: number;
+  days_since_service: number;
+  days_until_due: number;
+  service_status: 'healthy' | 'due_soon' | 'overdue';
+  hardware_notes?: string | null;
+}
+
+export interface FleetHealthAlert {
+  camera_id: string;
+  camera_name: string;
+  severity: 'critical' | 'warning';
+  type: 'battery' | 'storage' | 'service';
+  message: string;
+}
+
+export interface FleetHealthOverview {
+  total_stations: number;
+  healthy_count: number;
+  due_soon_count: number;
+  overdue_count: number;
+  average_battery_percent: number;
+  total_storage_used_gb: number;
+  total_storage_capacity_gb: number;
+  storage_used_percent: number;
+  alerts: FleetHealthAlert[];
+  stations: CameraHealthMetrics[];
+}
+
+export interface CameraMaintenanceLog {
+  id: string;
+  camera_id: string;
+  project_id: string;
+  performed_by: string | null;
+  performed_by_name: string | null;
+  performed_at: string;
+  action_type: 'battery_change' | 'sd_swap' | 'lens_cleaning' | 'relocation' | 'general_inspection';
+  battery_level_before: number | null;
+  battery_type: string | null;
+  sd_card_status: string | null;
+  notes: string | null;
+  created_at: string;
+}
+
+export async function fetchFleetHealth(projectId: string): Promise<FleetHealthOverview> {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`${getApiUrl()}/projects/${projectId}/cameras/fleet-health`, { headers });
+  if (!res.ok) throw new Error('Failed to fetch fleet health telemetry');
+  const body = await res.json();
+  return body.data;
+}
+
+export async function fetchCameraHealth(projectId: string, cameraId: string): Promise<CameraHealthMetrics> {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`${getApiUrl()}/projects/${projectId}/cameras/${cameraId}/health`, { headers });
+  if (!res.ok) throw new Error('Failed to fetch camera station health');
+  const body = await res.json();
+  return body.data;
+}
+
+export async function logCameraMaintenance(
+  projectId: string,
+  cameraId: string,
+  payload: {
+    action_type: 'battery_change' | 'sd_swap' | 'lens_cleaning' | 'relocation' | 'general_inspection';
+    battery_type?: 'Lithium' | 'Alkaline' | 'NiMH';
+    battery_level_before?: number;
+    sd_card_status?: string;
+    notes?: string;
+  }
+): Promise<{ maintenance_log: CameraMaintenanceLog | null; camera: Camera }> {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`${getApiUrl()}/projects/${projectId}/cameras/${cameraId}/maintenance`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body?.error?.message ?? body?.error ?? 'Failed to log maintenance');
+  }
+  const body = await res.json();
+  return body.data;
+}
+
+export async function fetchCameraMaintenanceLogs(projectId: string, cameraId: string): Promise<CameraMaintenanceLog[]> {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`${getApiUrl()}/projects/${projectId}/cameras/${cameraId}/maintenance-logs`, { headers });
+  if (!res.ok) throw new Error('Failed to fetch camera maintenance history');
+  const body = await res.json();
+  return body.data ?? [];
+}
+
+// ---------------------------------------------------------------------------
+// Phase 3: Scientific Audit Lineage & ESG Provenance Certificate
+// ---------------------------------------------------------------------------
+
+export interface SightingAuditEntry {
+  id: string;
+  sighting_id: string;
+  project_id: string;
+  user_id: string | null;
+  user_email: string | null;
+  action: string;
+  previous_state: Record<string, unknown> | null;
+  new_state: Record<string, unknown> | null;
+  reason: string | null;
+  timestamp: string;
+}
+
+export interface ProvenanceCertificate {
+  certificate_id: string;
+  issued_at: string;
+  standard: string;
+  project: {
+    id: string;
+    name: string;
+    description?: string | null;
+    created_at: string;
+    bounding_box?: {
+      min_lat: number;
+      max_lat: number;
+      min_lng: number;
+      max_lng: number;
+    } | null;
+  };
+  telemetry_summary: {
+    camera_stations_count: number;
+    total_sightings: number;
+    verified_sightings: number;
+    verification_rate_percent: number;
+    empty_frames_count: number;
+    human_activity_screenings: number;
+    date_range: {
+      earliest_capture: string | null;
+      latest_capture: string | null;
+    };
+  };
+  biodiversity_inventory: {
+    species_richness: number;
+    species_list: Array<{
+      scientific_name: string;
+      common_name: string;
+      conservation_status?: string | null;
+      verified_records: number;
+    }>;
+  };
+  scientific_lineage: {
+    total_human_audits: number;
+    unique_peer_verifiers: number;
+    tamper_proof_audit_active: boolean;
+  };
+  cryptographic_verification: {
+    algorithm: 'SHA-256';
+    provenance_hash: string;
+    canonical_payload_bytes: number;
+    verification_instructions: string;
+  };
+  disclaimer: string;
+}
+
+export async function fetchSightingAuditTrail(projectId: string, sightingId: string): Promise<SightingAuditEntry[]> {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`${getApiUrl()}/projects/${projectId}/sightings/${sightingId}/audit-trail`, { headers });
+  if (!res.ok) throw new Error('Failed to fetch sighting audit lineage');
+  const body = await res.json();
+  return body.data ?? [];
+}
+
+export async function fetchProvenanceCertificate(projectId: string): Promise<ProvenanceCertificate> {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`${getApiUrl()}/projects/${projectId}/provenance-certificate`, { headers });
+  if (!res.ok) throw new Error('Failed to generate provenance certificate');
+  const body = await res.json();
+  return body.data;
+}
+
+

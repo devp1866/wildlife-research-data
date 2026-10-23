@@ -1,0 +1,367 @@
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const archiverPkg = require('archiver');
+import { Writable } from 'stream';
+import { supabase } from '../db/supabase';
+import { parseWkbPoint } from '../utils/geo';
+import { obfuscateCoords } from '../controllers/sightings.controller';
+
+export interface CamtrapDpExportOptions {
+  userRole?: string;
+}
+
+/**
+ * Escapes a string value for safe CSV inclusion.
+ */
+function escapeCsv(val: unknown): string {
+  if (val === null || val === undefined) return '';
+  const str = String(val);
+  if (str.includes(',') || str.includes('"') || str.includes('\n') || str.includes('\r')) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+/**
+ * Generates an official TDWG Camtrap DP 1.0 (Camera Trap Data Package) ZIP archive
+ * and streams it directly to the writable response destination.
+ */
+export async function streamCamtrapDpPackage(
+  projectId: string,
+  destination: Writable,
+  options: CamtrapDpExportOptions = {}
+): Promise<void> {
+  const isViewer = options.userRole === 'viewer';
+
+  // 1. Fetch Project Details
+  const { data: project, error: projErr } = await supabase
+    .from('projects')
+    .select('id, name, description, created_at, org_id')
+    .eq('id', projectId)
+    .single();
+
+  if (projErr || !project) {
+    throw new Error('Project not found');
+  }
+
+  // 2. Fetch Cameras (Deployments)
+  const { data: cameras } = await supabase
+    .from('cameras')
+    .select('id, name, location, install_date, created_at')
+    .eq('project_id', projectId);
+
+  // 3. Fetch Sightings (Media & Observations)
+  const { data: sightings } = await supabase
+    .from('sightings')
+    .select(`
+      id,
+      camera_id,
+      folder_id,
+      species_id,
+      s3_object_key,
+      location,
+      location_source,
+      timestamp,
+      metadata,
+      status,
+      notes,
+      created_at,
+      species ( common_name, scientific_name, conservation_status )
+    `)
+    .eq('project_id', projectId)
+    .order('timestamp', { ascending: true });
+
+  const safeSightings = sightings || [];
+  const safeCameras = cameras || [];
+
+  // Build Camera deployments lookup
+  const cameraMap = new Map<string, { lat: number | null; lng: number | null; name: string }>();
+  for (const cam of safeCameras) {
+    let lat: number | null = null;
+    let lng: number | null = null;
+    if (cam.location) {
+      const coords = parseWkbPoint(cam.location);
+      if (coords) {
+        lat = coords.coordinates[1];
+        lng = coords.coordinates[0];
+      }
+    }
+    cameraMap.set(cam.id, { lat, lng, name: cam.name });
+  }
+
+  // ── Build Deployments CSV ──
+  const deploymentsHeader = [
+    'deploymentID',
+    'cameraID',
+    'locationName',
+    'latitude',
+    'longitude',
+    'deploymentStart',
+    'deploymentEnd',
+    'cameraModel',
+    'cameraStatus',
+  ].join(',');
+
+  const deploymentRows: string[] = [];
+  for (const cam of safeCameras) {
+    const loc = cameraMap.get(cam.id);
+    deploymentRows.push([
+      escapeCsv(cam.id),
+      escapeCsv(cam.name),
+      escapeCsv(cam.name),
+      loc?.lat != null ? loc.lat.toFixed(6) : '',
+      loc?.lng != null ? loc.lng.toFixed(6) : '',
+      cam.install_date ? new Date(cam.install_date).toISOString() : new Date(cam.created_at).toISOString(),
+      new Date().toISOString(),
+      'Reconyx / Bushnell Camera Trap',
+      'active',
+    ].join(','));
+  }
+  const deploymentsCsv = [deploymentsHeader, ...deploymentRows].join('\n');
+
+  // ── Build Media CSV & Observations CSV ──
+  const mediaHeader = [
+    'mediaID',
+    'deploymentID',
+    'sequenceID',
+    'captureMethod',
+    'timestamp',
+    'filePath',
+    'filePublic',
+    'fileName',
+    'fileMediatype',
+  ].join(',');
+
+  const observationsHeader = [
+    'observationID',
+    'deploymentID',
+    'sequenceID',
+    'mediaID',
+    'timestamp',
+    'observationType',
+    'scientificName',
+    'vernacularName',
+    'taxonRank',
+    'count',
+    'classificationMethod',
+    'classificationConfidence',
+    'isIndependent',
+    'iucnStatus',
+    'isObfuscatedLocation',
+    'latitude',
+    'longitude',
+  ].join(',');
+
+  const mediaRows: string[] = [];
+  const observationRows: string[] = [];
+
+  for (const s of safeSightings) {
+    const meta = (s.metadata as Record<string, unknown>) || {};
+    const seq = (meta.sequence as Record<string, unknown>) || {};
+    const cls = (meta.classification as Record<string, unknown>) || {};
+    const det = (meta.detection as Record<string, unknown>) || {};
+    const ha = (meta.human_activity as Record<string, unknown>) || {};
+    const sp = s.species as { common_name?: string; scientific_name?: string; conservation_status?: string | null } | null;
+
+    const sequenceId = seq.sequence_id ? String(seq.sequence_id) : `seq_${s.id.slice(0, 8)}`;
+    const captureTime = s.timestamp ? new Date(s.timestamp).toISOString() : new Date(s.created_at).toISOString();
+    const fileName = (meta.original_filename as string) || (s.s3_object_key ? s.s3_object_key.split('/').pop() : `${s.id}.jpg`);
+
+    // Coordinate resolution with role-based anti-poaching obfuscation
+    let lat: number | null = null;
+    let lng: number | null = null;
+    let isObfuscated = false;
+
+    if (s.location) {
+      const coords = parseWkbPoint(s.location);
+      if (coords) {
+        lat = coords.coordinates[1];
+        lng = coords.coordinates[0];
+      }
+    } else if (s.camera_id && cameraMap.has(s.camera_id)) {
+      const camLoc = cameraMap.get(s.camera_id)!;
+      lat = camLoc.lat;
+      lng = camLoc.lng;
+    }
+
+    const isSensitive = sp?.conservation_status === 'CR' || sp?.conservation_status === 'EN';
+    if (isSensitive && isViewer && lat != null && lng != null) {
+      const fuzzed = obfuscateCoords(lat, lng, s.id);
+      lat = fuzzed[0];
+      lng = fuzzed[1];
+      isObfuscated = true;
+    }
+
+    // Media row
+    mediaRows.push([
+      escapeCsv(s.id),
+      escapeCsv(s.camera_id || 'unassigned'),
+      escapeCsv(sequenceId),
+      'activityDetection',
+      escapeCsv(captureTime),
+      escapeCsv(s.s3_object_key || ''),
+      'true',
+      escapeCsv(fileName),
+      'image/jpeg',
+    ].join(','));
+
+    // Observation classification
+    let obsType = 'animal';
+    if (s.status === 'empty') {
+      obsType = 'blank';
+    } else if (ha.detected) {
+      obsType = ha.type === 'vehicle' ? 'vehicle' : 'human';
+    }
+
+    const scientificName = obsType === 'animal'
+      ? (sp?.scientific_name || cls.species || 'Unidentified')
+      : obsType === 'blank' ? '' : 'Homo sapiens';
+
+    const commonName = obsType === 'animal'
+      ? (sp?.common_name || cls.species || 'Wildlife')
+      : obsType === 'blank' ? 'Empty Frame' : 'Human Activity';
+
+    const boxes = (det.boxes as unknown[]) || [];
+    const count = boxes.length > 0 ? boxes.length : 1;
+    const isIndependent = seq.is_independent !== undefined ? Boolean(seq.is_independent) : true;
+    const conf = cls.confidence != null ? Number(cls.confidence).toFixed(2) : (det.max_confidence ? Number(det.max_confidence).toFixed(2) : '1.00');
+
+    observationRows.push([
+      escapeCsv(s.id),
+      escapeCsv(s.camera_id || 'unassigned'),
+      escapeCsv(sequenceId),
+      escapeCsv(s.id),
+      escapeCsv(captureTime),
+      escapeCsv(obsType),
+      escapeCsv(scientificName),
+      escapeCsv(commonName),
+      'species',
+      escapeCsv(count),
+      s.status === 'verified' ? 'human' : 'machine',
+      escapeCsv(conf),
+      escapeCsv(isIndependent),
+      escapeCsv(sp?.conservation_status || ''),
+      escapeCsv(isObfuscated),
+      lat != null ? lat.toFixed(6) : '',
+      lng != null ? lng.toFixed(6) : '',
+    ].join(','));
+  }
+
+  const mediaCsv = [mediaHeader, ...mediaRows].join('\n');
+  const observationsCsv = [observationsHeader, ...observationRows].join('\n');
+
+  // ── Build datapackage.json ──
+  const datapackageJson = {
+    profile: 'https://raw.githubusercontent.com/tdwg/camtrap-dp/1.0/camtrap-dp-profile.json',
+    name: project.name.toLowerCase().replace(/[^a-z0-9_-]/g, '-'),
+    id: project.id,
+    title: project.name,
+    description: project.description || `Camera trap research dataset for ${project.name}`,
+    created: new Date().toISOString(),
+    licenses: [
+      {
+        name: 'CC-BY-4.0',
+        path: 'https://creativecommons.org/licenses/by/4.0/',
+        title: 'Creative Commons Attribution 4.0 International',
+      },
+    ],
+    sources: [
+      {
+        title: 'Wildlife Research Data Platform',
+        path: 'https://wildlife-research.org',
+      },
+    ],
+    resources: [
+      {
+        name: 'deployments',
+        path: 'deployments.csv',
+        profile: 'tabular-data-resource',
+        format: 'csv',
+        mediatype: 'text/csv',
+        encoding: 'utf-8',
+        schema: {
+          fields: [
+            { name: 'deploymentID', type: 'string' },
+            { name: 'cameraID', type: 'string' },
+            { name: 'locationName', type: 'string' },
+            { name: 'latitude', type: 'number' },
+            { name: 'longitude', type: 'number' },
+            { name: 'deploymentStart', type: 'datetime' },
+            { name: 'deploymentEnd', type: 'datetime' },
+            { name: 'cameraModel', type: 'string' },
+            { name: 'cameraStatus', type: 'string' },
+          ],
+        },
+      },
+      {
+        name: 'media',
+        path: 'media.csv',
+        profile: 'tabular-data-resource',
+        format: 'csv',
+        mediatype: 'text/csv',
+        encoding: 'utf-8',
+        schema: {
+          fields: [
+            { name: 'mediaID', type: 'string' },
+            { name: 'deploymentID', type: 'string' },
+            { name: 'sequenceID', type: 'string' },
+            { name: 'captureMethod', type: 'string' },
+            { name: 'timestamp', type: 'datetime' },
+            { name: 'filePath', type: 'string' },
+            { name: 'filePublic', type: 'boolean' },
+            { name: 'fileName', type: 'string' },
+            { name: 'fileMediatype', type: 'string' },
+          ],
+        },
+      },
+      {
+        name: 'observations',
+        path: 'observations.csv',
+        profile: 'tabular-data-resource',
+        format: 'csv',
+        mediatype: 'text/csv',
+        encoding: 'utf-8',
+        schema: {
+          fields: [
+            { name: 'observationID', type: 'string' },
+            { name: 'deploymentID', type: 'string' },
+            { name: 'sequenceID', type: 'string' },
+            { name: 'mediaID', type: 'string' },
+            { name: 'timestamp', type: 'datetime' },
+            { name: 'observationType', type: 'string' },
+            { name: 'scientificName', type: 'string' },
+            { name: 'vernacularName', type: 'string' },
+            { name: 'taxonRank', type: 'string' },
+            { name: 'count', type: 'integer' },
+            { name: 'classificationMethod', type: 'string' },
+            { name: 'classificationConfidence', type: 'number' },
+            { name: 'isIndependent', type: 'boolean' },
+            { name: 'iucnStatus', type: 'string' },
+            { name: 'isObfuscatedLocation', type: 'boolean' },
+            { name: 'latitude', type: 'number' },
+            { name: 'longitude', type: 'number' },
+          ],
+        },
+      },
+    ],
+  };
+
+  // ── Stream ZIP archive ──
+  const archive = archiverPkg.ZipArchive
+    ? new archiverPkg.ZipArchive({ zlib: { level: 9 } })
+    : typeof archiverPkg === 'function'
+    ? archiverPkg('zip', { zlib: { level: 9 } })
+    : new (archiverPkg.default?.ZipArchive || archiverPkg.default)({ zlib: { level: 9 } });
+
+  archive.on('error', (err: any) => {
+    throw err;
+  });
+
+  archive.pipe(destination);
+
+  archive.append(JSON.stringify(datapackageJson, null, 2), { name: 'datapackage.json' });
+  archive.append(deploymentsCsv, { name: 'deployments.csv' });
+  archive.append(mediaCsv, { name: 'media.csv' });
+  archive.append(observationsCsv, { name: 'observations.csv' });
+
+  await archive.finalize();
+}

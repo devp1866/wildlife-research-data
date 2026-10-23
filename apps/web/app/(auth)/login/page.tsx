@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, Suspense } from "react";
 import { supabase } from "@/lib/supabase-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,7 +9,7 @@ import { Card, CardContent, CardFooter } from "@/components/ui/card";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 
-export default function LoginPage() {
+function LoginForm() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -44,6 +44,52 @@ export default function LoginPage() {
   };
 
   return (
+    <Card className="w-full max-w-100 shadow-xl border-border-subtle bg-surface/90 backdrop-blur-md">
+      <CardContent className="pt-8">
+        <form onSubmit={handleLogin} className="space-y-5">
+          <div className="space-y-2 text-left">
+            <Label htmlFor="email" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Email Address</Label>
+            <Input
+              id="email"
+              type="email"
+              placeholder="researcher@example.com"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              required
+              className="h-12 bg-surface-sunken border-border-subtle focus-visible:ring-accent-forest/50"
+            />
+          </div>
+          <div className="space-y-2 text-left">
+            <div className="flex items-center justify-between">
+              <Label htmlFor="password" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Password</Label>
+            </div>
+            <Input
+              id="password"
+              type="password"
+              placeholder="••••••••"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+              className="h-12 bg-surface-sunken border-border-subtle focus-visible:ring-accent-forest/50"
+            />
+          </div>
+          {error && <p className="text-sm text-error text-left bg-error/10 p-3 rounded-md border border-error/20">{error}</p>}
+          <Button type="submit" className="w-full bg-accent-forest text-white hover:bg-accent-forest/90 h-12 font-medium mt-2 shadow-lg shadow-accent-forest/20" disabled={loading}>
+            {loading ? "Signing In..." : "Sign In to Workspace"}
+          </Button>
+        </form>
+      </CardContent>
+      <CardFooter className="flex justify-center border-t border-border-subtle py-6 bg-surface-sunken/50 rounded-b-xl">
+        <p className="text-sm text-muted-foreground">
+          Don&apos;t have an account? <Link href="/register" className="text-accent-forest font-medium hover:underline">Create free account</Link>
+        </p>
+      </CardFooter>
+    </Card>
+  );
+}
+
+export default function LoginPage() {
+  return (
     <div className="flex flex-col items-center justify-center min-h-screen bg-base relative overflow-hidden px-4">
       <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,var(--tw-gradient-stops))] from-accent-forest/10 via-base to-base -z-10" />
       
@@ -57,47 +103,9 @@ export default function LoginPage() {
         </p>
       </div>
 
-      <Card className="w-full max-w-100 shadow-xl border-border-subtle bg-surface/90 backdrop-blur-md">
-        <CardContent className="pt-8">
-          <form onSubmit={handleLogin} className="space-y-5">
-            <div className="space-y-2 text-left">
-              <Label htmlFor="email" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Email Address</Label>
-              <Input
-                id="email"
-                type="email"
-                placeholder="researcher@example.com"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                required
-                className="h-12 bg-surface-sunken border-border-subtle focus-visible:ring-accent-forest/50"
-              />
-            </div>
-            <div className="space-y-2 text-left">
-              <div className="flex items-center justify-between">
-                <Label htmlFor="password" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Password</Label>
-              </div>
-              <Input
-                id="password"
-                type="password"
-                placeholder="••••••••"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-                className="h-12 bg-surface-sunken border-border-subtle focus-visible:ring-accent-forest/50"
-              />
-            </div>
-            {error && <p className="text-sm text-error text-left bg-error/10 p-3 rounded-md border border-error/20">{error}</p>}
-            <Button type="submit" className="w-full bg-accent-forest text-white hover:bg-accent-forest/90 h-12 font-medium mt-2 shadow-lg shadow-accent-forest/20" disabled={loading}>
-              {loading ? "Signing In..." : "Sign In to Workspace"}
-            </Button>
-          </form>
-        </CardContent>
-        <CardFooter className="flex justify-center border-t border-border-subtle py-6 bg-surface-sunken/50 rounded-b-xl">
-          <p className="text-sm text-muted-foreground">
-            Don&apos;t have an account? <Link href="/register" className="text-accent-forest font-medium hover:underline">Create free account</Link>
-          </p>
-        </CardFooter>
-      </Card>
+      <Suspense fallback={<div className="w-full max-w-100 h-64 bg-surface/50 rounded-xl animate-pulse" />}>
+        <LoginForm />
+      </Suspense>
       
       <div className="mt-12 text-center text-xs text-muted-foreground">
         <Link href="/" className="hover:text-foreground transition-colors">&larr; Back to home</Link>

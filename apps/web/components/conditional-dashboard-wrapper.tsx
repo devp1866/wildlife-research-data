@@ -26,7 +26,9 @@ export function ConditionalDashboardWrapper({ children, publicHeader }: { childr
     return (
       <ProjectProvider>
         <div className="flex h-screen overflow-hidden bg-base text-foreground">
-          <Sidebar />
+          <div className="h-full bg-canopy-deep shrink-0 flex flex-col">
+            <Sidebar />
+          </div>
           <div className="flex-1 min-w-0 overflow-y-auto scroll-smooth">
             {children}
           </div>

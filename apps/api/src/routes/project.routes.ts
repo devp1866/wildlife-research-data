@@ -27,10 +27,21 @@ import * as projectsController from '../controllers/projects.controller';
 import * as analyticsController from '../controllers/analytics.controller';
 import * as invitesController from '../controllers/invites.controller';
 import * as membersController from '../controllers/members.controller';
+import * as sequenceController from '../controllers/sequence.controller';
+import * as taxonomyController from '../controllers/taxonomy.controller';
 
 router.put('/', requirePermission('project.edit_settings'), projectsController.updateProject);
 router.delete('/', requirePermission('project.delete'), projectsController.deleteProject);
 router.get('/analytics', analyticsController.getProjectAnalytics); // Baseline viewer
+router.get('/analytics/diel-activity', analyticsController.getDielActivity); // Baseline viewer
+
+// Burst Sequences & Deduplication
+router.post('/sequences/recompute', requireMembership({ minRole: 'researcher' }), sequenceController.recomputeSequences);
+router.post('/sequences/clear', requireMembership({ minRole: 'researcher' }), sequenceController.clearSequences);
+
+// GBIF Taxonomy
+router.get('/taxonomy/lookup', taxonomyController.lookupTaxonomy);
+router.post('/taxonomy/batch-resolve', requireMembership({ minRole: 'researcher' }), taxonomyController.batchResolveTaxonomy);
 
 // Invites
 router.get('/invites', requireMembership(), invitesController.getInvites); // Baseline viewer
@@ -68,12 +79,17 @@ router.post('/sightings/upload', requirePermission('sightings.upload'), upload.s
 router.post('/sightings/bulk-move', requirePermission('folders.manage'), sightingsController.bulkMoveSightings);
 router.post('/sightings/bulk-tag', requireMembership({ minRole: 'researcher' }), sightingsController.bulkTagSightings);
 router.post('/sightings/auto-verify', requirePermission('sightings.verify'), sightingsController.autoVerifySightings);
+router.post('/sightings/triage-human', requireMembership({ minRole: 'researcher' }), sightingsController.triageHumanActivity);
 router.get('/sightings/:sightingId/media-url', requireMembership(), sightingsController.getMediaUrl); // Baseline viewer
+router.get('/sightings/:sightingId/audit-trail', requireMembership(), sightingsController.getAuditTrail); // Scientific lineage viewer
 router.post('/sightings/:sightingId/verify', requirePermission('sightings.verify'), sightingsController.verifySighting);
 router.post('/sightings/:sightingId/tags', requireMembership({ minRole: 'researcher' }), sightingsController.assignTag);
 router.delete('/sightings/:sightingId/tags/:tagId', requireMembership({ minRole: 'researcher' }), sightingsController.removeTag);
 router.post('/sightings/:sightingId/copy', requirePermission('sightings.upload'), sightingsController.copySighting);
 router.post('/sightings/:sightingId/rescan', requirePermission('sightings.verify'), sightingsController.rescanSighting);
+
+// ESG & Scientific Data Provenance Certificate
+router.get('/provenance-certificate', requireMembership(), sightingsController.getProvenanceCertificate);
 
 const checkSightingUpdatePermissions = (req: Request, res: Response, next: NextFunction) => {
   if (req.body && (req.body.location !== undefined || req.body.camera_id !== undefined)) {
@@ -91,8 +107,12 @@ router.post('/sightings/:sightingId/comments', requireMembership({ minRole: 'res
 router.put('/sightings/:sightingId/comments/:commentId', requireMembership({ minRole: 'researcher' }), commentsController.updateComment);
 router.delete('/sightings/:sightingId/comments/:commentId', requireMembership({ minRole: 'researcher' }), commentsController.deleteComment);
 
-// Cameras
+// Cameras & Station Health Telemetry
 router.get('/cameras', camerasController.getCameras); // Baseline viewer
+router.get('/cameras/fleet-health', requireMembership(), camerasController.getFleetHealth);
+router.get('/cameras/:cameraId/health', requireMembership(), camerasController.getCameraHealth);
+router.post('/cameras/:cameraId/maintenance', requirePermission('cameras.manage'), camerasController.logMaintenance);
+router.get('/cameras/:cameraId/maintenance-logs', requireMembership(), camerasController.getMaintenanceLogs);
 router.post('/cameras', requirePermission('cameras.manage'), camerasController.createCamera);
 router.patch('/cameras/:cameraId', requirePermission('cameras.manage'), camerasController.updateCamera);
 router.delete('/cameras/:cameraId', requirePermission('cameras.manage'), camerasController.deleteCamera);

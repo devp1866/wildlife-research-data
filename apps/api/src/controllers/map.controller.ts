@@ -3,6 +3,7 @@ import { supabase } from '../db/supabase';
 import { AuthenticatedRequest } from '../middleware/auth.middleware';
 import { getPresignedDownloadUrl } from '../services/storage.service';
 import { parseWkbPoint } from '../utils/geo';
+import { obfuscateCoords } from './sightings.controller';
 
 // --- Helpers ---
 
@@ -51,7 +52,7 @@ export const getMapSightings = async (req: AuthenticatedRequest, res: Response, 
         timestamp,
         location,
         location_source,
-        species ( common_name ),
+        species ( common_name, conservation_status ),
         metadata
       `)
       .eq('project_id', projectId)
@@ -62,7 +63,11 @@ export const getMapSightings = async (req: AuthenticatedRequest, res: Response, 
       query = query.eq('folder_id', folder as string);
     }
     if (status && status !== 'all') {
-      query = query.eq('status', status as string);
+      if (status === 'human_activity') {
+        query = (query as any).not('metadata->human_activity', 'is', null);
+      } else {
+        query = query.eq('status', status as string);
+      }
     }
     if (species) {
       // Species filter: join on species table
@@ -107,9 +112,18 @@ export const getMapSightings = async (req: AuthenticatedRequest, res: Response, 
       .select('id', { count: 'exact', head: true })
       .eq('project_id', projectId)
       .is('location', null);
-    if (status && status !== 'all') noLocQuery = noLocQuery.eq('status', status as string);
+    if (status && status !== 'all') {
+      if (status === 'human_activity') {
+        noLocQuery = noLocQuery.not('metadata->human_activity', 'is', null);
+      } else {
+        noLocQuery = noLocQuery.eq('status', status as string);
+      }
+    }
 
     const { count: noLocationCount } = await noLocQuery;
+
+    const userRole = (req as any).userRole;
+    const isRestrictedRole = userRole === 'viewer';
 
     // Shape: extract lat/lng from PostGIS location
     const points = (sightings || []).map((s: Record<string, unknown>) => {
@@ -118,16 +132,31 @@ export const getMapSightings = async (req: AuthenticatedRequest, res: Response, 
         loc = parseWkbPoint(s.location);
       }
       
-      const coords = loc?.coordinates;
+      let coords = loc?.coordinates;
       const meta = s.metadata as Record<string, unknown> | null;
-      const speciesInfo = s.species as { common_name?: string } | null;
+      const speciesInfo = s.species as { common_name?: string; conservation_status?: string } | null;
+      let isObfuscated = false;
+
+      // Coordinate protection for IUCN Critically Endangered (CR) & Endangered (EN) species
+      const statusCat = speciesInfo?.conservation_status;
+      if (isRestrictedRole && (statusCat === 'CR' || statusCat === 'EN')) {
+        if (coords) {
+          const [fuzzedLat, fuzzedLng] = obfuscateCoords(coords[1], coords[0], s.id as string);
+          coords = [fuzzedLng, fuzzedLat];
+          isObfuscated = true;
+        }
+      }
+
       return {
         id: s.id,
         lng: coords?.[0] ?? null,
         lat: coords?.[1] ?? null,
         status: s.status,
         species: speciesInfo?.common_name ?? null,
+        conservation_status: speciesInfo?.conservation_status ?? null,
+        is_obfuscated: isObfuscated,
         confidence: (meta?.confidence as number) ?? null,
+        human_activity: meta?.human_activity ?? null,
         thumbnail_key: s.s3_object_key,
         timestamp: s.timestamp,
         location_source: s.location_source,
