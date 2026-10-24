@@ -1,6 +1,7 @@
 import { Response, NextFunction } from 'express';
 import { supabase } from '../db/supabase';
 import { AuthenticatedRequest } from '../middleware/auth.middleware';
+import { deleteProjectS3Folder } from '../services/storage.service';
 
 export const createProject = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
@@ -96,7 +97,14 @@ export const deleteProject = async (req: AuthenticatedRequest, res: Response, ne
   try {
     const { projectId } = req.params;
 
-    // Supabase foreign keys should handle cascade, but let's just delete the project directly
+    // 1. Purge all S3 storage objects under projects/${projectId}/ (images, thumbnails, docs)
+    try {
+      await deleteProjectS3Folder(projectId);
+    } catch (s3Err) {
+      console.error(`[deleteProject] Warning: S3 purge error for project ${projectId}:`, s3Err);
+    }
+
+    // 2. Delete project from Supabase — ON DELETE CASCADE purges all related tables
     const { error } = await supabase
       .from('projects')
       .delete()

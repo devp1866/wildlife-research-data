@@ -179,7 +179,12 @@ export async function fetchSightings(
   const qs = params.toString();
   const url = `${getApiUrl()}/projects/${projectId}/sightings${qs ? `?${qs}` : ''}`;
   
-  const res = await fetch(url, { headers });
+  let res: Response;
+  try {
+    res = await fetch(url, { headers });
+  } catch {
+    res = await fetch(url, { headers });
+  }
   if (!res.ok) throw new Error('Failed to fetch sightings');
   return res.json();
 }
@@ -244,9 +249,12 @@ export async function createFolder(projectId: string, name: string, parent_id?: 
   const res = await fetch(`${getApiUrl()}/projects/${projectId}/folders`, {
     method: 'POST',
     headers,
-    body: JSON.stringify({ name, parent_id })
+    body: JSON.stringify({ name, parent_id: parent_id || null })
   });
-  if (!res.ok) throw new Error('Failed to create folder');
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.message || err.error?.message || err.error || 'Failed to create folder');
+  }
   return res.json();
 }
 
@@ -360,13 +368,29 @@ export async function rescanSighting(projectId: string, sightingId: string) {
   return res.json();
 }
 
-// On-demand presigned URL for a single sighting's media
-export async function getMediaUrl(projectId: string, sightingId: string): Promise<string> {
+// On-demand presigned URL for a single sighting's media (cached in Redis)
+export async function getMediaUrl(projectId: string, sightingId: string, preferThumbnail: boolean = false): Promise<string> {
   const headers = await getAuthHeaders();
   const res = await fetch(`${getApiUrl()}/projects/${projectId}/sightings/${sightingId}/media-url`, { headers });
   if (!res.ok) throw new Error('Failed to get media URL');
   const data = await res.json();
-  return data.url;
+  return (preferThumbnail && data.thumbnailUrl) ? data.thumbnailUrl : (data.url || data.thumbnailUrl);
+}
+
+// Batch presigned URL resolution for multiple sightings in 1 roundtrip
+export async function batchGetMediaUrls(
+  projectId: string,
+  sightingIds: string[]
+): Promise<Record<string, { mediaUrl: string | null; thumbnailUrl: string | null }>> {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`${getApiUrl()}/projects/${projectId}/sightings/batch-media-urls`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ sighting_ids: sightingIds }),
+  });
+  if (!res.ok) throw new Error('Failed to batch fetch media URLs');
+  const data = await res.json();
+  return data.urls || {};
 }
 
 // Bulk move multiple sightings to a folder (or root if folder_id is null)

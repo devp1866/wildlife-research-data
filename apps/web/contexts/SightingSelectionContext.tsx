@@ -81,10 +81,11 @@ export function SightingSelectionProvider({ children }: { children: ReactNode })
       setNavContext(newNavContext ?? null);
       currentFetchIdRef.current = id;
 
-      // Immediately show the modal with whatever we have (clears stale image).
+      // Immediately show the modal with preloaded data + mediaUrl without blanking out
+      const initialMediaUrl = preloadedData?.mediaUrl || null;
       setSightingData(
         preloadedData
-          ? { created_at: '', status: 'unprocessed', ...preloadedData, id, mediaUrl: null }
+          ? { created_at: '', status: 'unprocessed', ...preloadedData, id, mediaUrl: initialMediaUrl }
           : { id, created_at: '', status: 'unprocessed', mediaUrl: null }
       );
 
@@ -94,7 +95,10 @@ export function SightingSelectionProvider({ children }: { children: ReactNode })
         ? Promise.resolve(preloadedData)
         : fetchMapSightingDetail(activeProject.id, id).catch(() => null);
 
-      const imagePromise = getMediaUrl(activeProject.id, id).catch(() => null);
+      // If mediaUrl is already inlined on preloadedData, use it directly (0ms latency!)
+      const imagePromise = initialMediaUrl
+        ? Promise.resolve(initialMediaUrl)
+        : getMediaUrl(activeProject.id, id, false).catch(() => null);
 
       Promise.all([dataPromise, imagePromise]).then(([data, mediaUrl]) => {
         // Discard if the user has already moved to a different sighting.
@@ -106,7 +110,7 @@ export function SightingSelectionProvider({ children }: { children: ReactNode })
             status: 'unprocessed',
             ...data,
             id,
-            mediaUrl: mediaUrl ?? null,
+            mediaUrl: mediaUrl ?? initialMediaUrl,
           } as SightingShape);
         }
       });
@@ -128,10 +132,15 @@ export function SightingSelectionProvider({ children }: { children: ReactNode })
           projectTags={projectTags}
           onUpdated={() => {
             if (selectedId) selectSighting(selectedId);
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(new CustomEvent('sighting-updated', { detail: { id: selectedId } }));
+            }
           }}
           onDelete={() => {
             clearSelection();
-            window.dispatchEvent(new Event('refresh-sightings'));
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(new Event('refresh-sightings'));
+            }
           }}
         />
       )}

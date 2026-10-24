@@ -48,6 +48,78 @@ export interface ClassificationResult {
   top5: Array<{ label: string; confidence: number }>;
 }
 
+export interface AnalyzeResult {
+  animal_detected: boolean;
+  max_confidence: number;
+  boxes: DetectionBox[];
+  human_activity?: HumanActivityInfo;
+  classification?: ClassificationResult | null;
+  inference_time_ms: number;
+}
+
+class CircuitBreaker {
+  private failureCount = 0;
+  private lastFailureTime = 0;
+  private state: 'CLOSED' | 'OPEN' | 'HALF_OPEN' = 'CLOSED';
+  private readonly failureThreshold = 3;
+  private readonly recoveryTimeoutMs = 15_000;
+
+  async execute<T>(fn: () => Promise<T>): Promise<T> {
+    const now = Date.now();
+    if (this.state === 'OPEN') {
+      if (now - this.lastFailureTime > this.recoveryTimeoutMs) {
+        this.state = 'HALF_OPEN';
+      } else {
+        throw new Error('CircuitBreaker is OPEN — ML Service temporarily unavailable to protect queue from cascading failures');
+      }
+    }
+
+    try {
+      const result = await fn();
+      if (this.state === 'HALF_OPEN') {
+        this.state = 'CLOSED';
+        this.failureCount = 0;
+      }
+      return result;
+    } catch (err: any) {
+      this.failureCount++;
+      this.lastFailureTime = Date.now();
+      if (this.failureCount >= this.failureThreshold) {
+        this.state = 'OPEN';
+        console.warn(`[ML CircuitBreaker] OPEN: ${this.failureCount} consecutive failures. Tripped for 15s.`);
+      }
+      throw err;
+    }
+  }
+}
+
+const mlBreaker = new CircuitBreaker();
+
+/**
+ * Execute an async operation with exponential backoff and jitter.
+ */
+async function withRetry<T>(
+  fn: () => Promise<T>,
+  retries: number = 2,
+  baseDelayMs: number = 500
+): Promise<T> {
+  let attempt = 0;
+  while (true) {
+    try {
+      return await mlBreaker.execute(fn);
+    } catch (err: any) {
+      attempt++;
+      if (attempt > retries || (err.message && err.message.includes('CircuitBreaker is OPEN'))) {
+        throw err;
+      }
+      const jitter = Math.random() * 200;
+      const delay = baseDelayMs * Math.pow(2, attempt - 1) + jitter;
+      console.warn(`[ML Retry] Attempt ${attempt} failed: ${err.message}. Retrying in ${Math.round(delay)}ms...`);
+      await new Promise((resolve) => setTimeout(resolve, delay));
+    }
+  }
+}
+
 /**
  * Send an image buffer to FastAPI /detect (MegaDetector).
  *
@@ -58,29 +130,31 @@ export async function detectAnimal(
   mimeType: string,
   filename: string = 'image.jpg'
 ): Promise<DetectionResult> {
-  const form = new FormData();
-  form.append('file', imageBuffer, { filename, contentType: mimeType });
+  return withRetry(async () => {
+    const form = new FormData();
+    form.append('file', imageBuffer, { filename, contentType: mimeType });
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
 
-  try {
-    const response = await fetch(`${ML_SERVICE_URL}/detect`, {
-      method: 'POST',
-      headers: form.getHeaders(),
-      body: form.getBuffer() as unknown as BodyInit,
-      signal: controller.signal,
-    });
+    try {
+      const response = await fetch(`${ML_SERVICE_URL}/detect`, {
+        method: 'POST',
+        headers: form.getHeaders(),
+        body: form.getBuffer() as unknown as BodyInit,
+        signal: controller.signal,
+      });
 
-    if (!response.ok) {
-      const text = await response.text();
-      throw new Error(`ML /detect returned ${response.status}: ${text}`);
+      if (!response.ok) {
+        const text = await response.text();
+        throw new Error(`ML /detect returned ${response.status}: ${text}`);
+      }
+
+      return (await response.json()) as DetectionResult;
+    } finally {
+      clearTimeout(timer);
     }
-
-    return (await response.json()) as DetectionResult;
-  } finally {
-    clearTimeout(timer);
-  }
+  });
 }
 
 /**
@@ -96,30 +170,68 @@ export async function classifySpecies(
   box?: DetectionBox,
   filename: string = 'image.jpg'
 ): Promise<ClassificationResult> {
-  const form = new FormData();
-  form.append('file', imageBuffer, { filename, contentType: mimeType });
-  if (box) {
-    form.append('box', JSON.stringify({ x1: box.x1, y1: box.y1, x2: box.x2, y2: box.y2 }));
-  }
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-
-  try {
-    const response = await fetch(`${ML_SERVICE_URL}/classify`, {
-      method: 'POST',
-      headers: form.getHeaders(),
-      body: form.getBuffer() as unknown as BodyInit,
-      signal: controller.signal,
-    });
-
-    if (!response.ok) {
-      const text = await response.text();
-      throw new Error(`ML /classify returned ${response.status}: ${text}`);
+  return withRetry(async () => {
+    const form = new FormData();
+    form.append('file', imageBuffer, { filename, contentType: mimeType });
+    if (box) {
+      form.append('box', JSON.stringify({ x1: box.x1, y1: box.y1, x2: box.x2, y2: box.y2 }));
     }
 
-    return (await response.json()) as ClassificationResult;
-  } finally {
-    clearTimeout(timer);
-  }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+
+    try {
+      const response = await fetch(`${ML_SERVICE_URL}/classify`, {
+        method: 'POST',
+        headers: form.getHeaders(),
+        body: form.getBuffer() as unknown as BodyInit,
+        signal: controller.signal,
+      });
+
+      if (!response.ok) {
+        const text = await response.text();
+        throw new Error(`ML /classify returned ${response.status}: ${text}`);
+      }
+
+      return (await response.json()) as ClassificationResult;
+    } finally {
+      clearTimeout(timer);
+    }
+  });
+}
+
+/**
+ * Send an image buffer to FastAPI /analyze (unified MegaDetector + SpeciesNet single-hop pipeline).
+ * Eliminates duplicate image upload over HTTP and executes crop classification in-memory.
+ */
+export async function analyzeImage(
+  imageBuffer: Buffer,
+  mimeType: string,
+  filename: string = 'image.jpg'
+): Promise<AnalyzeResult> {
+  return withRetry(async () => {
+    const form = new FormData();
+    form.append('file', imageBuffer, { filename, contentType: mimeType });
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+
+    try {
+      const response = await fetch(`${ML_SERVICE_URL}/analyze`, {
+        method: 'POST',
+        headers: form.getHeaders(),
+        body: form.getBuffer() as unknown as BodyInit,
+        signal: controller.signal,
+      });
+
+      if (!response.ok) {
+        const text = await response.text();
+        throw new Error(`ML /analyze returned ${response.status}: ${text}`);
+      }
+
+      return (await response.json()) as AnalyzeResult;
+    } finally {
+      clearTimeout(timer);
+    }
+  });
 }

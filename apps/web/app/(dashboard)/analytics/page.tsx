@@ -11,6 +11,7 @@ import {
   LineChart, Line, PieChart, Pie, Cell, Legend, AreaChart, Area
 } from "recharts";
 import Link from "next/link";
+import { getQueryCache, setQueryCache } from "@/lib/query-cache";
 
 interface AnalyticsStats {
   headerStats: {
@@ -47,8 +48,14 @@ interface AnalyticsStats {
 
 export default function AnalyticsPage() {
   const { activeProject } = useProject();
-  const [stats, setStats] = useState<AnalyticsStats | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [stats, setStats] = useState<AnalyticsStats | null>(() => {
+    if (activeProject) return getQueryCache<AnalyticsStats>(`analytics:${activeProject.id}:all:all`) || null;
+    return null;
+  });
+  const [loading, setLoading] = useState(() => {
+    if (activeProject && getQueryCache(`analytics:${activeProject.id}:all:all`)) return false;
+    return true;
+  });
   const [error, setError] = useState<string | null>(null);
   const [cameras, setCameras] = useState<Camera[]>([]);
   const [activeCamera, setActiveCamera] = useState<string>('all');
@@ -74,7 +81,14 @@ export default function AnalyticsPage() {
         setLoading(false);
         return;
       }
-      setLoading(true);
+      const cacheKey = `analytics:${activeProject.id}:${activeCamera}:${activeLocationStatus}`;
+      const cached = getQueryCache<AnalyticsStats>(cacheKey);
+      if (cached) {
+        setStats(cached);
+        setLoading(false);
+      } else {
+        setLoading(true);
+      }
       setError(null);
       try {
         const [data, cams] = await Promise.all([
@@ -88,6 +102,7 @@ export default function AnalyticsPage() {
         if (mounted) {
           setStats(data);
           setCameras(cams);
+          setQueryCache(cacheKey, data);
         }
       } catch (err: unknown) {
         if (mounted) {

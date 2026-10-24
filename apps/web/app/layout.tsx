@@ -24,22 +24,46 @@ export const metadata: Metadata = {
     default: "WildlifeData | AI-Powered Camera Trap Analysis",
     template: "%s | WildlifeData"
   },
-  description: "Open-source wildlife research platform. Upload camera trap images, auto-tag with MegaDetector and Google SpeciesNet, and manage ecological data efficiently.",
-  keywords: ["wildlife research", "camera trap", "ecology", "AI", "SpeciesNet", "MegaDetector", "conservation technology"],
+  description: "Institutional AI platform for global camera trap research. Automate species classification with MegaDetector V6 and Google SpeciesNet, manage biodiversity records, and export TDWG Camtrap DP & Darwin Core packages.",
+  keywords: [
+    "wildlife research",
+    "camera trap analysis",
+    "MegaDetector V6",
+    "Google SpeciesNet",
+    "Camtrap DP",
+    "Darwin Core export",
+    "biodiversity monitoring",
+    "ecological data management",
+    "AI species classification"
+  ],
   authors: [{ name: "Wildlife Research Platform Team" }],
   creator: "Wildlife Research Platform",
+  alternates: {
+    canonical: "https://wildlife-research.org",
+  },
   openGraph: {
     type: "website",
     locale: "en_US",
-    url: "https://wildlifedata.example.com",
+    url: "https://wildlife-research.org",
     title: "WildlifeData | AI-Powered Camera Trap Analysis",
-    description: "Upload camera trap images and auto-tag them with AI. Built for ecologists.",
+    description: "Automate camera trap classification with MegaDetector V6 and Google SpeciesNet. Institutional data management built for ecologists.",
     siteName: "WildlifeData",
   },
   twitter: {
     card: "summary_large_image",
     title: "WildlifeData | AI-Powered Camera Trap Analysis",
-    description: "Upload camera trap images and auto-tag them with AI. Built for ecologists.",
+    description: "Automate camera trap classification with MegaDetector V6 and Google SpeciesNet. Institutional data management built for ecologists.",
+  },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: {
+      index: true,
+      follow: true,
+      'max-video-preview': -1,
+      'max-image-preview': 'large',
+      'max-snippet': -1,
+    },
   },
 };
 

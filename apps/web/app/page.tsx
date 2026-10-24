@@ -25,6 +25,35 @@ export default function Home() {
       </header>
 
       <main className="flex-1">
+        {/* Structured Data (JSON-LD) for Search Engine Rich Snippets */}
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{
+            __html: JSON.stringify({
+              "@context": "https://schema.org",
+              "@graph": [
+                {
+                  "@type": "SoftwareApplication",
+                  "name": "WildlifeData",
+                  "applicationCategory": "ScienceApplication",
+                  "operatingSystem": "Web",
+                  "url": "https://wildlife-research.org",
+                  "description": "Institutional AI platform for global camera trap research, automated species classification with MegaDetector V6 and Google SpeciesNet, and Darwin Core data packaging.",
+                  "offers": {
+                    "@type": "Offer",
+                    "price": "0",
+                    "priceCurrency": "USD"
+                  }
+                },
+                {
+                  "@type": "Organization",
+                  "name": "Wildlife Research Platform",
+                  "url": "https://wildlife-research.org"
+                }
+              ]
+            })
+          }}
+        />
         {/* Hero Section */}
         <section className="relative overflow-hidden min-h-[90vh] flex items-center pt-24 pb-16 bg-canopy-deep text-white">
           <div className="absolute inset-0 bg-linear-to-b from-black/30 via-black/50 to-black/80 z-0" />

@@ -43,6 +43,7 @@ import {
 } from "lucide-react";
 import { LazyImage } from "@/components/lazy-image";
 import { IUCNBadge, HumanActivityBadge } from "@/components/ui/iucn-badge";
+import { getQueryCache, setQueryCache } from "@/lib/query-cache";
 
 // Fix Leaflet default icon path issue with webpack/Next.js
 delete (L.Icon.Default.prototype as unknown as Record<string, unknown>)._getIconUrl;
@@ -521,7 +522,17 @@ export default function MapView() {
     async (currentBbox: string, currentFilters: Filters) => {
       const projectId = activeProjectIdRef.current;
       if (!projectId || !currentBbox) return;
-      setLoading(true);
+
+      const cacheKey = `map:${projectId}:${currentBbox}:${JSON.stringify(currentFilters)}`;
+      const cached = getQueryCache<any>(cacheKey);
+      if (cached) {
+        setPoints(cached.data);
+        setNoLocationCount(cached.noLocationCount);
+        setLoading(false);
+      } else {
+        setLoading(true);
+      }
+
       try {
         const result = await fetchMapSightings(projectId, {
           bbox: currentBbox,
@@ -535,6 +546,7 @@ export default function MapView() {
         });
         setPoints(result.data);
         setNoLocationCount(result.noLocationCount);
+        setQueryCache(cacheKey, result);
       } catch (err) {
         console.error("Failed to fetch map sightings:", err);
       } finally {

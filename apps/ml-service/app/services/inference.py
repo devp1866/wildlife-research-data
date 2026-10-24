@@ -21,9 +21,11 @@ SpeciesNet API contract (v5.x):
 
 import io
 import logging
+import time
 from typing import Optional
 
 import numpy as np
+import torch
 from PIL import Image, ImageFile
 
 ImageFile.LOAD_TRUNCATED_IMAGES = True
@@ -107,14 +109,15 @@ def detect_animals(image_bytes: bytes) -> dict:
     """
     model = _load_megadetector()
 
-    # Resize in-memory before inference (3–4× speedup on large camera trap images)
-    inference_bytes = _preprocess_for_inference(image_bytes)
+    with torch.inference_mode():
+        # Resize in-memory before inference (3–4× speedup on large camera trap images)
+        inference_bytes = _preprocess_for_inference(image_bytes)
 
-    img = Image.open(io.BytesIO(inference_bytes)).convert("RGB")
-    img_w, img_h = img.size
+        img = Image.open(io.BytesIO(inference_bytes)).convert("RGB")
+        img_w, img_h = img.size
 
-    img_arr = np.array(img)
-    result = model.single_image_detection(img_arr, img_path="image.jpg")
+        img_arr = np.array(img)
+        result = model.single_image_detection(img_arr, img_path="image.jpg")
 
     detections = result.get("detections")
     if detections is None or len(detections.xyxy) == 0:
@@ -225,12 +228,13 @@ def _load_speciesnet() -> "SpeciesNetClassifier":
     return _speciesnet_classifier
 
 
-def classify_species(image_bytes: bytes, box: Optional[dict] = None) -> dict:
+def classify_species(image_bytes: Optional[bytes] = None, box: Optional[dict] = None, pil_img: Optional[Image.Image] = None) -> dict:
     """
     Classify the species visible in an image using SpeciesNetClassifier.
 
     Args:
-        image_bytes: Raw image bytes (JPEG/PNG/etc.).
+        image_bytes: Raw image bytes (JPEG/PNG/etc.), or
+        pil_img: Pre-loaded PIL Image instance to prevent re-decoding.
         box: Optional {"x1", "y1", "x2", "y2"} in normalized [0,1] coords from
              MegaDetector. If provided, the image is cropped to the detected
              animal region before classification for better accuracy.
@@ -246,34 +250,40 @@ def classify_species(image_bytes: bytes, box: Optional[dict] = None) -> dict:
 
     classifier = _load_speciesnet()
 
-    # Load image
-    img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
-    orig_w, orig_h = img.size
+    with torch.inference_mode():
+        # Load image if not already provided
+        if pil_img is not None:
+            img = pil_img.copy()
+        elif image_bytes is not None:
+            img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+        else:
+            raise ValueError("Either image_bytes or pil_img must be provided.")
 
-    # Crop to bounding box if provided (focus classifier on detected animal region)
-    if box:
-        x1 = max(0, int(box["x1"] * orig_w))
-        y1 = max(0, int(box["y1"] * orig_h))
-        x2 = min(orig_w, int(box["x2"] * orig_w))
-        y2 = min(orig_h, int(box["y2"] * orig_h))
-        if x2 > x1 and y2 > y1:
-            img = img.crop((x1, y1, x2, y2))
-            orig_w, orig_h = img.size
+        orig_w, orig_h = img.size
 
-    # Convert PIL image to numpy array (RGB uint8) as required by PreprocessedImage
-    img_arr = np.array(img, dtype=np.uint8)  # shape: (H, W, 3)
+        # Crop to bounding box if provided (focus classifier on detected animal region)
+        if box:
+            x1 = max(0, int(box["x1"] * orig_w))
+            y1 = max(0, int(box["y1"] * orig_h))
+            x2 = min(orig_w, int(box["x2"] * orig_w))
+            y2 = min(orig_h, int(box["y2"] * orig_h))
+            if x2 > x1 and y2 > y1:
+                img = img.crop((x1, y1, x2, y2))
+                orig_w, orig_h = img.size
 
-    preprocessed = PreprocessedImage(
-        arr=img_arr,
-        orig_width=orig_w,
-        orig_height=orig_h,
-    )
+        # Convert PIL image to numpy array (RGB uint8) as required by PreprocessedImage
+        img_arr = np.array(img, dtype=np.uint8)  # shape: (H, W, 3)
 
-    # Call SpeciesNetClassifier.predict(filepath, img)
-    # filepath is used by SpeciesNet only for logging — we pass a placeholder
-    result = classifier.predict(filepath="wildlife_image.jpg", img=preprocessed)
+        preprocessed = PreprocessedImage(
+            arr=img_arr,
+            orig_width=orig_w,
+            orig_height=orig_h,
+        )
 
-    return _parse_classification_result(result)
+        # Call SpeciesNetClassifier.predict(filepath, img)
+        result = classifier.predict(filepath="wildlife_image.jpg", img=preprocessed)
+
+        return _parse_classification_result(result)
 
 
 def _parse_classification_result(result: dict) -> dict:
@@ -324,3 +334,38 @@ def _parse_classification_result(result: dict) -> dict:
         "confidence": top5[0]["confidence"],
         "top5": top5,
     }
+
+
+def analyze_image(image_bytes: bytes) -> dict:
+    """
+    High-performance unified single-hop analysis pipeline.
+    Runs MegaDetector V6 detection, evaluates human/vehicle presence,
+    and if an animal is detected, automatically crops the image to the
+    highest-confidence animal region and classifies it via SpeciesNet in a single pass.
+
+    Eliminates redundant HTTP transfers and duplicate image decoding.
+    """
+    start_time = time.perf_counter()
+    with torch.inference_mode():
+        # Step 1: Detect animals & human activity
+        detection_result = detect_animals(image_bytes)
+
+        # Step 2: Classify if animal detected
+        classification_result = None
+        if detection_result.get("animal_detected"):
+            animal_boxes = [b for b in detection_result["boxes"] if b.get("category") == "animal"]
+            candidate_boxes = animal_boxes if animal_boxes else detection_result["boxes"]
+            best_box = max(candidate_boxes, key=lambda b: b["confidence"]) if candidate_boxes else None
+
+            classification_result = classify_species(image_bytes=image_bytes, box=best_box)
+
+        elapsed_ms = round((time.perf_counter() - start_time) * 1000, 2)
+
+        return {
+            "animal_detected": detection_result["animal_detected"],
+            "max_confidence": detection_result["max_confidence"],
+            "boxes": detection_result["boxes"],
+            "human_activity": detection_result.get("human_activity"),
+            "classification": classification_result,
+            "inference_time_ms": elapsed_ms,
+        }

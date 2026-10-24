@@ -41,19 +41,41 @@ export interface PendingInvite {
 
 export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [projects, setProjects] = useState<Project[]>([]);
-  const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
+  const [activeProjectId, setActiveProjectId] = useState<string | null>(() => {
+    if (typeof window !== 'undefined') {
+      return localStorage.getItem('wildlife_active_project_id');
+    }
+    return null;
+  });
   const [loading, setLoading] = useState(true);
-  const [permissions, setPermissions] = useState<Record<string, boolean>>({});
+  const [permissions, setPermissions] = useState<Record<string, boolean>>(() => {
+    if (typeof window !== 'undefined') {
+      const storedId = localStorage.getItem('wildlife_active_project_id');
+      if (storedId) {
+        try {
+          const cached = localStorage.getItem(`wildlife_perms_${storedId}`);
+          if (cached) return JSON.parse(cached);
+        } catch {
+          // Non-fatal
+        }
+      }
+    }
+    return {};
+  });
   const [pendingInvites, setPendingInvites] = useState<PendingInvite[]>([]);
   const [processingCount, setProcessingCount] = useState(0);
 
   const loadPermissions = useCallback(async (projectId: string) => {
     try {
       const data = await fetchMemberPermissions(projectId, 'me');
-      setPermissions(data.resolved);
+      if (data?.resolved) {
+        setPermissions(data.resolved);
+        if (typeof window !== 'undefined') {
+          localStorage.setItem(`wildlife_perms_${projectId}`, JSON.stringify(data.resolved));
+        }
+      }
     } catch (err) {
       console.error('Failed to load permissions', err);
-      setPermissions({});
     }
   }, []);
 

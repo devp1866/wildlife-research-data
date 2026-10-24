@@ -6,17 +6,18 @@ dotenv.config();
 
 const redisUrl = process.env.REDIS_URL || 'redis://localhost:6379';
 
-// Setup connection for ping/health check if needed
-const connection = new Redis(redisUrl, {
+// Setup connection for ping/health check and application caching
+export const redisClient = new Redis(redisUrl, {
   maxRetriesPerRequest: null,
+  lazyConnect: true,
 });
 
-connection.on('error', (err) => {
+redisClient.on('error', (err) => {
   console.warn('[Redis] Connection warning:', err.message);
 });
 
 export const detectQueue = new Queue('detect-species', redisUrl);
 
 export const testQueueConnection = async () => {
-  await connection.ping();
+  await redisClient.ping();
 };

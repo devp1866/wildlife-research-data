@@ -62,13 +62,19 @@ export const createFolder = async (req: AuthenticatedRequest, res: Response, nex
   try {
     const { projectId } = req.params;
     const { name, parent_folder_id, parent_id } = req.body;
-    const parentFolderId = parent_folder_id || parent_id || null;
+
+    if (!name || typeof name !== 'string' || !name.trim()) {
+      return res.status(400).json({ error: 'VALIDATION_ERROR', message: 'Folder name is required.' });
+    }
+
+    const rawParent = parent_folder_id || parent_id;
+    const parentFolderId = (typeof rawParent === 'string' && rawParent.trim() !== '' && rawParent !== 'null' && rawParent !== 'undefined') ? rawParent.trim() : null;
     
     const { data, error } = await supabase
       .from('folders')
       .insert({ 
         project_id: projectId, 
-        name, 
+        name: name.trim(), 
         parent_folder_id: parentFolderId,
         created_by: req.user?.id 
       })

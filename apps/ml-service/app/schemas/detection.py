@@ -38,3 +38,13 @@ class ClassifyResponse(BaseModel):
     confidence: float
     # Top-5 guesses for transparency
     top5: List[dict]
+
+
+class AnalyzeResponse(BaseModel):
+    """Unified single-hop response combining detection and classification."""
+    animal_detected: bool
+    max_confidence: float
+    boxes: List[BoundingBox]
+    human_activity: Optional[HumanActivityInfo] = None
+    classification: Optional[ClassifyResponse] = None
+    inference_time_ms: float

@@ -9,11 +9,13 @@ import { useProject } from '@/contexts/ProjectContext';
 import { CheckCircle2, XCircle, AlertTriangle, BarChart2, Keyboard, Sparkles } from 'lucide-react';
 import { LazyImage } from '@/components/lazy-image';
 import { toast } from 'sonner';
+import { getQueryCache, setQueryCache, invalidateQueryCache } from '@/lib/query-cache';
 
 interface Sighting {
   id: string;
   created_at: string;
   mediaUrl?: string;
+  thumbnailUrl?: string;
   s3_object_key?: string;
   metadata?: {
     classification?: {
@@ -359,11 +361,17 @@ export default function ReviewPage() {
   const { activeProjectId: projectId, activeProject, hasPermission } = useProject();
   const canVerify = hasPermission('sightings.verify');
 
-  const [sightings, setSightings] = useState<Sighting[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [sort, setSort] = useState<string>('date_desc');
+  const [sightings, setSightings] = useState<Sighting[]>(() => {
+    if (projectId) return getQueryCache<Sighting[]>(`review:${projectId}:${sort}`) || [];
+    return [];
+  });
+  const [loading, setLoading] = useState(() => {
+    if (projectId && getQueryCache(`review:${projectId}:${sort}`)) return false;
+    return true;
+  });
   const [error, setError] = useState<string | null>(null);
   const [processing, setProcessing] = useState<Record<string, boolean>>({});
-  const [sort, setSort] = useState<string>('date_desc');
   const [focusedIndex, setFocusedIndex] = useState<number>(0);
   const [showHelp, setShowHelp] = useState(false);
   const [showAutoVerify, setShowAutoVerify] = useState(false);
@@ -371,12 +379,19 @@ export default function ReviewPage() {
 
   const loadData = useCallback(async () => {
     if (!projectId) { setLoading(false); return; }
-    setLoading(true);
+    const cached = getQueryCache<Sighting[]>(`review:${projectId}:${sort}`);
+    if (cached && cached.length > 0) {
+      setSightings(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     setError(null);
     try {
       const rawData = await fetchNeedsReview(projectId, sort);
       const safeData = Array.isArray(rawData) ? rawData : [];
       setSightings(safeData);
+      setQueryCache(`review:${projectId}:${sort}`, safeData);
       setFocusedIndex(0);
 
       // Build species list for autocomplete from verified sightings in result
@@ -399,39 +414,41 @@ export default function ReviewPage() {
 
   const handleConfirm = useCallback(async (sighting: Sighting) => {
     if (!projectId) return;
-    setProcessing(p => ({ ...p, [sighting.id]: true }));
+    // Optimistic removal: instantly advance UI with 0ms delay
+    setSightings(prev => {
+      const next = Array.isArray(prev) ? prev.filter(s => s.id !== sighting.id) : [];
+      setFocusedIndex(i => Math.min(i, Math.max(0, next.length - 1)));
+      setQueryCache(`review:${projectId}:${sort}`, next);
+      return next;
+    });
+    toast.success('Sighting confirmed ✓');
     try {
       await verifySighting(projectId, sighting.id);
-      setSightings(prev => {
-        const next = Array.isArray(prev) ? prev.filter(s => s.id !== sighting.id) : [];
-        setFocusedIndex(i => Math.min(i, Math.max(0, next.length - 1)));
-        return next;
-      });
-      toast.success('Sighting confirmed ✓');
+      invalidateQueryCache(`sightings:${projectId}`);
     } catch {
-      toast.error('Failed to confirm sighting.');
-    } finally {
-      setProcessing(p => ({ ...p, [sighting.id]: false }));
+      toast.error('Failed to confirm sighting. Restoring to queue.');
+      loadData();
     }
-  }, [projectId]);
+  }, [projectId, sort, loadData]);
 
   const handleCorrect = useCallback(async (sighting: Sighting, corrected: string) => {
     if (!projectId) return;
-    setProcessing(p => ({ ...p, [sighting.id]: true }));
+    // Optimistic removal: instantly advance UI with 0ms delay
+    setSightings(prev => {
+      const next = Array.isArray(prev) ? prev.filter(s => s.id !== sighting.id) : [];
+      setFocusedIndex(i => Math.min(i, Math.max(0, next.length - 1)));
+      setQueryCache(`review:${projectId}:${sort}`, next);
+      return next;
+    });
+    toast.success(`Corrected to "${corrected}" ✓`);
     try {
       await verifySighting(projectId, sighting.id, corrected);
-      setSightings(prev => {
-        const next = Array.isArray(prev) ? prev.filter(s => s.id !== sighting.id) : [];
-        setFocusedIndex(i => Math.min(i, Math.max(0, next.length - 1)));
-        return next;
-      });
-      toast.success(`Corrected to "${corrected}" ✓`);
+      invalidateQueryCache(`sightings:${projectId}`);
     } catch {
-      toast.error('Failed to correct sighting.');
-    } finally {
-      setProcessing(p => ({ ...p, [sighting.id]: false }));
+      toast.error('Failed to correct sighting. Restoring to queue.');
+      loadData();
     }
-  }, [projectId]);
+  }, [projectId, sort, loadData]);
 
   // ── Keyboard shortcuts ──────────────────────────────────────────────────────
   useEffect(() => {

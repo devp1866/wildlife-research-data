@@ -81,6 +81,7 @@ router.post('/sightings/bulk-tag', requireMembership({ minRole: 'researcher' }),
 router.post('/sightings/auto-verify', requirePermission('sightings.verify'), sightingsController.autoVerifySightings);
 router.post('/sightings/triage-human', requireMembership({ minRole: 'researcher' }), sightingsController.triageHumanActivity);
 router.get('/sightings/:sightingId/media-url', requireMembership(), sightingsController.getMediaUrl); // Baseline viewer
+router.post('/sightings/batch-media-urls', requireMembership(), sightingsController.batchMediaUrls); // Batch presigned URLs
 router.get('/sightings/:sightingId/audit-trail', requireMembership(), sightingsController.getAuditTrail); // Scientific lineage viewer
 router.post('/sightings/:sightingId/verify', requirePermission('sightings.verify'), sightingsController.verifySighting);
 router.post('/sightings/:sightingId/tags', requireMembership({ minRole: 'researcher' }), sightingsController.assignTag);

@@ -24,7 +24,7 @@
 import { Job } from 'bull';
 import { supabase } from '../db/supabase';
 import { getObjectBuffer, deleteObject } from '../services/storage.service';
-import { detectAnimal, classifySpecies } from '../services/ml-client.service';
+import { analyzeImage } from '../services/ml-client.service';
 import { detectQueue } from '../services/queue.service';
 import { getOrCreateSpecies } from '../services/taxonomy.service';
 
@@ -63,35 +63,36 @@ async function processJob(job: Job<DetectSpeciesJobData>): Promise<void> {
     // ── Step 2: Fetch image from S3 ───────────────────────────────────────────
     const imageBuffer = await getObjectBuffer(s3ObjectKey);
 
-    // ── Step 3: Run MegaDetector ──────────────────────────────────────────────
-    const detection = await detectAnimal(imageBuffer, mimeType, originalFilename);
-    console.log(`[Worker] Detection result for ${sightingId}: animal_detected=${detection.animal_detected}, max_confidence=${detection.max_confidence}`);
+    // ── Step 3: Run Unified ML Analysis Pipeline (MegaDetector + SpeciesNet) ──
+    const analysis = await analyzeImage(imageBuffer, mimeType, originalFilename);
+    console.log(`[Worker] Analysis result for ${sightingId}: animal_detected=${analysis.animal_detected}, max_conf=${analysis.max_confidence}, time=${analysis.inference_time_ms}ms`);
 
     const captureDate = updatedSighting.timestamp ? new Date(updatedSighting.timestamp) : new Date();
     const captureHour = captureDate.getHours();
     const isDaylightHours = captureHour >= 7 && captureHour < 19;
     const triageStatus = isDaylightHours ? 'routine_staff' : 'unverified';
 
-    if (!detection.animal_detected) {
+    if (!analysis.animal_detected) {
       // Check if human or vehicle activity was detected
-      if (detection.human_activity?.detected) {
-        console.log(`[Worker] Human/vehicle activity detected for ${sightingId}: type=${detection.human_activity.type}, triage=${triageStatus}`);
+      if (analysis.human_activity?.detected) {
+        console.log(`[Worker] Human/vehicle activity detected for ${sightingId}: type=${analysis.human_activity.type}, triage=${triageStatus}`);
         const metadata = {
           detection: {
             animal_detected: false,
-            max_confidence: detection.max_confidence,
-            boxes: detection.boxes,
+            max_confidence: analysis.max_confidence,
+            boxes: analysis.boxes,
           },
           human_activity: {
             detected: true,
-            type: detection.human_activity.type,
-            person_count: detection.human_activity.person_count,
-            vehicle_count: detection.human_activity.vehicle_count,
-            max_confidence: detection.human_activity.max_confidence,
+            type: analysis.human_activity.type,
+            person_count: analysis.human_activity.person_count,
+            vehicle_count: analysis.human_activity.vehicle_count,
+            max_confidence: analysis.human_activity.max_confidence,
             triage_status: triageStatus,
           },
           original_filename: originalFilename,
           empty_frame_policy: emptyFramePolicy,
+          inference_time_ms: analysis.inference_time_ms,
         };
         await supabase
           .from('sightings')
@@ -118,6 +119,7 @@ async function processJob(job: Job<DetectSpeciesJobData>): Promise<void> {
           },
           original_filename: originalFilename,
           empty_frame_policy: emptyFramePolicy,
+          inference_time_ms: analysis.inference_time_ms,
         };
         await supabase
           .from('sightings')
@@ -128,23 +130,12 @@ async function processJob(job: Job<DetectSpeciesJobData>): Promise<void> {
       return;
     }
 
-    // ── Step 4: Animal detected — run classifier ──────────────────────────────
-    // Use the highest-confidence animal bounding box for classification crop
-    const animalBoxes = detection.boxes.filter(b => b.category === 'animal' || !b.category);
-    const candidateBoxes = animalBoxes.length > 0 ? animalBoxes : detection.boxes;
-    const bestBox =
-      candidateBoxes.length > 0
-        ? candidateBoxes.reduce((prev: any, cur: any) =>
-            cur.confidence > prev.confidence ? cur : prev
-          )
-        : undefined;
-
-    const classification = await classifySpecies(
-      imageBuffer,
-      mimeType,
-      bestBox,
-      originalFilename
-    );
+    // ── Step 4: Animal detected — process classification result ────────────────
+    const classification = analysis.classification || {
+      species: 'unknown',
+      confidence: 0.0,
+      top5: [],
+    };
     console.log(`[Worker] Classification: species=${classification.species}, confidence=${classification.confidence}`);
 
     // ── Step 4.5: Map to database species record via GBIF Taxonomy Resolver ──
@@ -166,16 +157,16 @@ async function processJob(job: Job<DetectSpeciesJobData>): Promise<void> {
     const metadata = {
       detection: {
         animal_detected: true,
-        max_confidence: detection.max_confidence,
-        boxes: detection.boxes,
+        max_confidence: analysis.max_confidence,
+        boxes: analysis.boxes,
       },
-      human_activity: detection.human_activity?.detected
+      human_activity: analysis.human_activity?.detected
         ? {
             detected: true,
-            type: detection.human_activity.type,
-            person_count: detection.human_activity.person_count,
-            vehicle_count: detection.human_activity.vehicle_count,
-            max_confidence: detection.human_activity.max_confidence,
+            type: analysis.human_activity.type,
+            person_count: analysis.human_activity.person_count,
+            vehicle_count: analysis.human_activity.vehicle_count,
+            max_confidence: analysis.human_activity.max_confidence,
             triage_status: triageStatus,
           }
         : undefined,
@@ -187,6 +178,7 @@ async function processJob(job: Job<DetectSpeciesJobData>): Promise<void> {
       original_filename: originalFilename,
       empty_frame_policy: emptyFramePolicy,
       confidence_threshold: CONFIDENCE_THRESHOLD,
+      inference_time_ms: analysis.inference_time_ms,
     };
 
     await supabase

@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, useRef, memo } from "react";
 import { 
   Folder, FolderOpen, Tag, Image as ImageIcon, UploadCloud, 
   MoreHorizontal, Edit, Trash, FolderPlus, ChevronRight, ChevronDown,
-  CheckSquare, Move, Copy, X, AlertTriangle, ExternalLink, Settings,
+  CheckSquare, Move, X, AlertTriangle, ExternalLink, Settings,
   Filter, ArrowDownAZ, MapPin, Camera as CameraIcon, Sparkles, Download, Layers
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -21,7 +21,8 @@ import {
 import { 
   fetchFolders, fetchFolderCounts, fetchTags, fetchSightings, createManualSighting, createFolder, 
   updateFolder, deleteFolder, updateSighting, deleteSighting, bulkMoveSightings, bulkTagSightings,
-  copySighting, exportSightings, recomputeProjectSequences, clearProjectSequences, fetchCameras, Camera
+  exportSightings, recomputeProjectSequences, clearProjectSequences, fetchCameras, Camera,
+  fetchMapSightingDetail
 } from "../../../lib/api";
 import { UploadDialog } from "../../../components/upload-dialog";
 import { useSightingSelection } from "@/contexts/SightingSelectionContext";
@@ -34,6 +35,8 @@ import { toast } from 'sonner';
 import { IUCNBadge, HumanActivityBadge } from "@/components/ui/iucn-badge";
 import { triageHumanActivity } from "../../../lib/api";
 import { Users, ShieldAlert, Thermometer } from "lucide-react";
+import { supabase } from "@/lib/supabase-client";
+import { getQueryCache, setQueryCache, invalidateQueryCache } from "@/lib/query-cache";
 
 interface FolderItem {
   id: string;
@@ -43,12 +46,28 @@ interface FolderItem {
   version?: number;
 }
 
+// Exclude document-specific export folders from the camera trap Explorer
+const isSightingFolder = (f: FolderItem): boolean => {
+  const lower = (f.name || '').trim().toLowerCase();
+  return lower !== 'export' && lower !== 'exports';
+};
+
+const filterSightingFolderTree = (nodes: FolderItem[]): FolderItem[] => {
+  return (nodes || [])
+    .filter(isSightingFolder)
+    .map(node => ({
+      ...node,
+      children: node.children ? filterSightingFolderTree(node.children) : []
+    }));
+};
+
 interface SightingItem {
   id: string;
   created_at: string;
   timestamp?: string | null;
   status: string;
   mediaUrl?: string | null;
+  thumbnailUrl?: string | null;
   version?: number;
   s3_object_key?: string;
   species?: {
@@ -59,6 +78,7 @@ interface SightingItem {
   is_obfuscated?: boolean;
   metadata?: {
     original_filename?: string;
+    verified_species?: string;
     classification?: {
       species?: string;
       confidence?: number;
@@ -125,8 +145,10 @@ const SightingCard = memo(function SightingCard({
   onGoToReview: () => void;
 }) {
   const metadata = s.metadata || {};
-  const title = metadata.original_filename || s.id.slice(0, 8);
   const cls = metadata.classification;
+  const verifiedSpecies = metadata.verified_species;
+  const displaySpecies = verifiedSpecies || s.species?.common_name || s.species?.scientific_name || cls?.species;
+  const title = metadata.original_filename || displaySpecies || s.id.slice(0, 8);
   const needsReview = s.status === 'needs_review';
 
   return (
@@ -196,8 +218,10 @@ const SightingCard = memo(function SightingCard({
             )}
           </div>
           <div className="flex items-center gap-1.5 mb-1 overflow-hidden">
-            {cls?.species && (
-              <p className="text-xs text-accent-forest font-medium capitalize truncate">{cls.species}</p>
+            {displaySpecies && (
+              <p className="text-xs text-accent-forest font-medium capitalize truncate" title={displaySpecies}>
+                {displaySpecies}
+              </p>
             )}
             <IUCNBadge status={s.species?.conservation_status} />
             {s.is_obfuscated && (
@@ -367,9 +391,18 @@ export default function ExplorerPage() {
   const [activeConfidence, setActiveConfidence] = useState<string>('all');
   const [activeSort, setActiveSort] = useState<string>('date_desc');
   const [leftRailTab, setLeftRailTab] = useState<'folders' | 'settings'>('folders');
-  const [sightings, setSightings] = useState<SightingItem[]>([]);
-  const [cameras, setCameras] = useState<Camera[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [sightings, setSightings] = useState<SightingItem[]>(() => {
+    if (projectId) return getQueryCache<SightingItem[]>(`sightings:${projectId}:root`) || [];
+    return [];
+  });
+  const [cameras, setCameras] = useState<Camera[]>(() => {
+    if (projectId) return getQueryCache<Camera[]>(`cameras:${projectId}`) || [];
+    return [];
+  });
+  const [loading, setLoading] = useState(() => {
+    if (projectId && getQueryCache(`sightings:${projectId}:root`)) return false;
+    return true;
+  });
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const [sightingsOffset, setSightingsOffset] = useState(0);
@@ -402,24 +435,36 @@ export default function ExplorerPage() {
   const [deleteFolderDialog, setDeleteFolderDialog] = useState<{id: string, name: string} | null>(null);
   const [isDeletingFolder, setIsDeletingFolder] = useState(false);
 
-  // Virtualization
+  // Virtualization & Responsive Layout
+  const scrollElementRef = useRef<HTMLDivElement>(null);
   const gridContainerRef = useRef<HTMLDivElement>(null);
-  const [gridCols, setGridCols] = useState(4); // Default to xl
+  const [gridCols, setGridCols] = useState(4); // Default to 4 columns for desktop
 
   useEffect(() => {
-    if (!gridContainerRef.current) return;
+    const el = scrollElementRef.current;
+    if (!el) return;
+
+    const updateCols = (width: number) => {
+      // 40px accounts for container padding (p-5 = 20px on each side)
+      const contentWidth = width > 40 ? width - 40 : width;
+      let cols = 4;
+      if (contentWidth >= 800) cols = 4;
+      else if (contentWidth >= 580) cols = 3;
+      else if (contentWidth >= 380) cols = 2;
+      else cols = 1;
+
+      setGridCols(prev => (prev !== cols ? cols : prev));
+    };
+
+    updateCols(el.clientWidth);
+
     const resizeObserver = new ResizeObserver(entries => {
-      const width = entries[0].contentRect.width;
-      if (width >= 1280) setGridCols(4);
-      else if (width >= 1024) setGridCols(3);
-      else if (width >= 640) setGridCols(2);
-      else setGridCols(1);
+      if (!entries[0]) return;
+      updateCols(entries[0].contentRect.width);
     });
-    resizeObserver.observe(gridContainerRef.current);
+    resizeObserver.observe(el);
     return () => resizeObserver.disconnect();
   }, []);
-
-  const scrollElementRef = useRef<HTMLDivElement>(null);
 
   const rowCount = Math.ceil(sightings.length / gridCols);
   
@@ -428,15 +473,21 @@ export default function ExplorerPage() {
     count: rowCount,
     getScrollElement: () => scrollElementRef.current,
     estimateSize: () => {
-      if (!gridContainerRef.current) return 300;
+      const containerWidth = scrollElementRef.current 
+        ? Math.max(scrollElementRef.current.clientWidth - 40, 320)
+        : 1000;
       const gap = 16; // gap-4 is 16px
       const totalGap = gap * (gridCols - 1);
-      const exactColWidth = (gridContainerRef.current.clientWidth - totalGap) / gridCols;
+      const exactColWidth = (containerWidth - totalGap) / gridCols;
       // image height (aspect 4/3) + 112px fixed content box + 2px border + 16px padding bottom (pb-4)
       return (exactColWidth * 0.75) + 130; 
     },
     overscan: 8,
   });
+
+  useEffect(() => {
+    rowVirtualizer.measure();
+  }, [gridCols, rowVirtualizer]);
 
   const refreshFolders = useCallback(async () => {
     if (!projectId) return;
@@ -444,8 +495,10 @@ export default function ExplorerPage() {
       fetchFolders(projectId),
       fetchFolderCounts(projectId).catch(() => ({ data: {} }))
     ]);
-    setFolders(res.data);
-    setFlatFolders(res.flatList || res.data);
+    const filteredFolders = filterSightingFolderTree(res.data);
+    const filteredFlat = (res.flatList || res.data).filter(isSightingFolder);
+    setFolders(filteredFolders);
+    setFlatFolders(filteredFlat);
     if (countsRes.data) setFolderCounts(countsRes.data);
   }, [projectId]);
 
@@ -454,13 +507,33 @@ export default function ExplorerPage() {
     const camId = activeCamera === 'all' ? undefined : activeCamera;
     const locStatus = activeLocationStatus === 'all' ? undefined : activeLocationStatus;
     const minConf = activeConfidence === 'all' ? undefined : parseFloat(activeConfidence);
+    const isRoot = !activeFolder && activeStatus === 'all' && activeSort === 'date_desc' && activeCamera === 'all' && activeLocationStatus === 'all' && activeConfidence === 'all';
+    const cacheKey = `sightings:${projectId}:${activeFolder || 'root'}:${activeStatus}:${activeSort}:${activeCamera}:${activeLocationStatus}:${activeConfidence}`;
+
     setSightingsOffset(0);
-    setLoading(true);
+    const cached = getQueryCache<SightingItem[]>(cacheKey) || (isRoot ? getQueryCache<SightingItem[]>(`sightings:${projectId}:root`) : undefined);
+    if (cached && cached.length > 0) {
+      setSightings(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
+
     fetchSightings(projectId, activeFolder || undefined, activeTags.join(',') || undefined, activeStatus, activeSort, camId, locStatus, PAGE_SIZE, 0, minConf)
       .then(res => {
-        setSightings(res.data);
+        const seen = new Set<string>();
+        const uniqueSightings: SightingItem[] = (res.data as SightingItem[]).filter(item => {
+          if (seen.has(item.id)) return false;
+          seen.add(item.id);
+          return true;
+        });
+        setSightings(uniqueSightings);
+        setQueryCache(cacheKey, uniqueSightings);
+        if (isRoot) {
+          setQueryCache(`sightings:${projectId}:root`, uniqueSightings);
+        }
         setHasMore(res.pagination?.hasMore ?? false);
-        setSightingsOffset(res.data.length);
+        setSightingsOffset(uniqueSightings.length);
         const params = new URLSearchParams(window.location.search);
         const sid = params.get('sightingId');
         if (sid && !initialLoadDone.current) {
@@ -481,7 +554,11 @@ export default function ExplorerPage() {
     setLoadingMore(true);
     fetchSightings(projectId, activeFolder || undefined, activeTags.join(',') || undefined, activeStatus, activeSort, camId, locStatus, PAGE_SIZE, sightingsOffset, minConf)
       .then(res => {
-        setSightings(prev => [...prev, ...res.data]);
+        setSightings(prev => {
+          const existingIds = new Set(prev.map(s => s.id));
+          const fresh = res.data.filter((s: SightingItem) => !existingIds.has(s.id));
+          return [...prev, ...fresh];
+        });
         setHasMore(res.pagination?.hasMore ?? false);
         setSightingsOffset(prev => prev + res.data.length);
       })
@@ -489,26 +566,127 @@ export default function ExplorerPage() {
       .finally(() => setLoadingMore(false));
   }, [projectId, activeFolder, activeTags, activeStatus, activeSort, activeCamera, activeLocationStatus, activeConfidence, loadingMore, hasMore, sightingsOffset]);
 
-  // Auto-refresh processing sightings every 5 seconds
+  // Supabase Realtime WebSocket subscription for live card updates (0ms latency, zero polling)
   useEffect(() => {
-    const hasProcessing = sightings.some(s => s.status === 'processing' || s.status === 'unprocessed');
-    if (!hasProcessing || !projectId) return;
+    if (!projectId) return;
 
-    const intervalId = setInterval(() => {
+    const channel = supabase
+      .channel(`realtime:sightings:${projectId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'sightings',
+          filter: `project_id=eq.${projectId}`,
+        },
+        (payload) => {
+          if (payload.eventType === 'UPDATE') {
+            const updated = payload.new as unknown as Partial<SightingItem>;
+            setSightings(prev => {
+              const next = prev.map(s => {
+                if (s.id !== updated.id) return s;
+                return {
+                  ...s,
+                  ...updated,
+                  species: updated.species !== undefined ? updated.species : s.species,
+                  metadata: (updated.metadata || s.metadata) as SightingItem['metadata'],
+                  mediaUrl: s.mediaUrl,
+                  thumbnailUrl: s.thumbnailUrl,
+                };
+              });
+              setQueryCache(`sightings:${projectId}:root`, next);
+              return next;
+            });
+          } else if (payload.eventType === 'INSERT') {
+            const inserted = payload.new as unknown as SightingItem;
+            setSightings(prev => {
+              if (prev.some(s => s.id === inserted.id)) return prev;
+              const next = [inserted, ...prev];
+              setQueryCache(`sightings:${projectId}:root`, next);
+              return next;
+            });
+          } else if (payload.eventType === 'DELETE') {
+            const oldId = (payload.old as { id?: string })?.id;
+            if (oldId) {
+              setSightings(prev => {
+                const next = prev.filter(s => s.id !== oldId);
+                setQueryCache(`sightings:${projectId}:root`, next);
+                return next;
+              });
+            }
+          }
+        }
+      )
+      .subscribe();
+
+    const handleSightingUpdated = (e: Event) => {
+      const custom = e as CustomEvent<{ id: string }>;
+      const updatedId = custom.detail?.id;
+      if (!updatedId || !projectId) {
+        refreshSightings();
+        return;
+      }
+      fetchMapSightingDetail(projectId, updatedId).then(detail => {
+        if (!detail) return;
+        setSightings(prev => {
+          const next = prev.map(s => s.id === updatedId ? { 
+            ...s, 
+            ...detail, 
+            species: detail.species || s.species, 
+            metadata: detail.metadata || s.metadata 
+          } : s);
+          setQueryCache(`sightings:${projectId}:root`, next);
+          return next;
+        });
+      }).catch(() => refreshSightings());
+    };
+
+    window.addEventListener('sighting-updated', handleSightingUpdated);
+    window.addEventListener('refresh-sightings', refreshSightings);
+
+    return () => {
+      supabase.removeChannel(channel);
+      window.removeEventListener('sighting-updated', handleSightingUpdated);
+      window.removeEventListener('refresh-sightings', refreshSightings);
+    };
+  }, [projectId, refreshSightings]);
+
+  // Smart background live poller for jobs in progress (ensures seamless card updates even if WebSockets drop)
+  useEffect(() => {
+    if (!projectId) return;
+    const hasActiveJobs = sightings.some(s => s.status === 'processing' || s.status === 'unprocessed');
+    if (!hasActiveJobs) return;
+
+    const timer = setInterval(() => {
       const camId = activeCamera === 'all' ? undefined : activeCamera;
       const locStatus = activeLocationStatus === 'all' ? undefined : activeLocationStatus;
       const minConf = activeConfidence === 'all' ? undefined : parseFloat(activeConfidence);
+
       fetchSightings(projectId, activeFolder || undefined, activeTags.join(',') || undefined, activeStatus, activeSort, camId, locStatus, PAGE_SIZE, 0, minConf)
         .then(res => {
-          setSightings(res.data);
-          setHasMore(res.pagination?.hasMore ?? false);
-          setSightingsOffset(res.data.length);
+          if (!res?.data || res.data.length === 0) return;
+          setSightings(prev => {
+            const map = new Map(res.data.map((x: SightingItem) => [x.id, x]));
+            return prev.map(old => {
+              const fresh = map.get(old.id) as SightingItem | undefined;
+              if (!fresh) return old;
+              return {
+                ...old,
+                ...fresh,
+                species: fresh.species || old.species,
+                metadata: fresh.metadata || old.metadata,
+                mediaUrl: old.mediaUrl || fresh.mediaUrl,
+                thumbnailUrl: old.thumbnailUrl || fresh.thumbnailUrl,
+              };
+            });
+          });
         })
-        .catch(console.error);
-    }, 5000);
+        .catch(() => {});
+    }, 3000);
 
-    return () => clearInterval(intervalId);
-  }, [sightings, projectId, activeFolder, activeTags, activeStatus, activeSort, activeCamera, activeLocationStatus, activeConfidence]);
+    return () => clearInterval(timer);
+  }, [projectId, sightings, activeFolder, activeTags, activeStatus, activeSort, activeCamera, activeLocationStatus, activeConfidence]);
 
   useEffect(() => {
     if (!projectId) return;
@@ -516,20 +694,32 @@ export default function ExplorerPage() {
     
     const loadInitialData = async () => {
       try {
-        const [foldersRes, tagsRes, sightingsRes, camerasRes] = await Promise.all([
+        const [foldersRes, tagsRes, sightingsRes, camerasRes, countsRes] = await Promise.all([
           fetchFolders(projectId),
           fetchTags(projectId),
           fetchSightings(projectId, undefined, undefined, activeStatus, activeSort, undefined, undefined, PAGE_SIZE, 0),
-          fetchCameras(projectId)
+          fetchCameras(projectId),
+          fetchFolderCounts(projectId).catch(() => ({ data: {} }))
         ]);
         if (!mounted) return;
-        setFolders(foldersRes.data);
-        setFlatFolders(foldersRes.flatList || foldersRes.data);
+        const filteredFolders = filterSightingFolderTree(foldersRes.data);
+        const filteredFlat = (foldersRes.flatList || foldersRes.data).filter(isSightingFolder);
+        setFolders(filteredFolders);
+        setFlatFolders(filteredFlat);
+        if (countsRes.data) setFolderCounts(countsRes.data);
         setTags(Array.isArray(tagsRes) ? tagsRes : (tagsRes as { data?: TagItem[] }).data || []);
-        setSightings(sightingsRes.data);
+        const seen = new Set<string>();
+        const uniqueSightings: SightingItem[] = (sightingsRes.data as SightingItem[]).filter(item => {
+          if (seen.has(item.id)) return false;
+          seen.add(item.id);
+          return true;
+        });
+        setSightings(uniqueSightings);
+        setQueryCache(`sightings:${projectId}:root`, uniqueSightings);
         setHasMore(sightingsRes.pagination?.hasMore ?? false);
-        setSightingsOffset(sightingsRes.data.length);
+        setSightingsOffset(uniqueSightings.length);
         setCameras(camerasRes);
+        setQueryCache(`cameras:${projectId}`, camerasRes);
         
         // Check URL for sightingId to open modal automatically
         const params = new URLSearchParams(window.location.search);
@@ -664,12 +854,12 @@ export default function ExplorerPage() {
     } catch (err) {
       console.error(err);
       const error = err as Error;
-      if (error.message && error.message.includes('CONFLICT_DUPLICATE')) {
+      if (error.message && (error.message.includes('CONFLICT_DUPLICATE') || error.message.includes('already exists'))) {
         toast.error('A folder with this name already exists in this location.');
       } else if (error.message && error.message.includes('CONFLICT_STALE_VERSION')) {
         toast.error('Conflict: This folder was changed by someone else. Please refresh.');
       } else {
-        toast.error('Failed to save folder');
+        toast.error(error.message || 'Failed to save folder');
       }
     }
   };
@@ -709,35 +899,45 @@ export default function ExplorerPage() {
 
   const handleBatchDelete = async () => {
     if (!projectId || !window.confirm(`Delete ${selectedSightings.length} sighting(s)? This cannot be undone.`)) return;
-    await Promise.allSettled(selectedSightings.map(id => deleteSighting(projectId, id)));
+    const toDelete = [...selectedSightings];
+    // Optimistic UI update: instantly drop from local sightings array
+    setSightings(prev => prev.filter(s => !toDelete.includes(s.id)));
     setSelectedSightings([]);
     setIsSelectionMode(false);
-    refreshSightings();
+    toast.success(`Deleted ${toDelete.length} sighting(s)`);
+    try {
+      await Promise.allSettled(toDelete.map(id => deleteSighting(projectId, id)));
+      invalidateQueryCache(`sightings:${projectId}`);
+      refreshFolders();
+    } catch {
+      toast.error('Failed to complete delete on server');
+      refreshSightings();
+    }
   };
 
   const handleBulkMove = async (targetFolderId: string | null) => {
     if (!projectId || selectedSightings.length === 0) return;
+    const toMove = [...selectedSightings];
+    // Optimistic UI update: update or remove immediately
+    if (activeFolder && activeFolder !== 'all' && activeFolder !== targetFolderId) {
+      setSightings(prev => prev.filter(s => !toMove.includes(s.id)));
+    } else {
+      setSightings(prev => prev.map(s => toMove.includes(s.id) ? { ...s, folder_id: targetFolderId } : s));
+    }
+    setSelectedSightings([]);
+    setIsSelectionMode(false);
+    toast.success(`Moved ${toMove.length} sighting(s)`);
     try {
-      await bulkMoveSightings(projectId, selectedSightings, targetFolderId);
-      setSelectedSightings([]);
-      setIsSelectionMode(false);
-      refreshSightings();
+      await bulkMoveSightings(projectId, toMove, targetFolderId);
+      invalidateQueryCache(`sightings:${projectId}`);
+      refreshFolders();
     } catch (err) {
       console.error(err);
+      toast.error('Failed to move sightings');
+      refreshSightings();
     }
   };
 
-  const handleBulkCopy = async (targetFolderId: string | null) => {
-    if (!projectId || selectedSightings.length === 0) return;
-    try {
-      await Promise.all(selectedSightings.map(id => copySighting(projectId, id, targetFolderId)));
-      setSelectedSightings([]);
-      setIsSelectionMode(false);
-      refreshSightings();
-    } catch (err) {
-      console.error(err);
-    }
-  };
 
   const selectAll = () => {
     if (selectedSightings.length === sightings.length) {
@@ -1387,25 +1587,6 @@ export default function ExplorerPage() {
                 </DropdownMenuContent>
               </DropdownMenu>
 
-              {/* Copy */}
-              <DropdownMenu>
-                <DropdownMenuTrigger title="Copy selected to folder" className="inline-flex items-center gap-1.5 h-7 px-3 text-xs border border-white/20 rounded-md bg-white/10 hover:bg-white/20 text-white transition-colors focus:outline-none">
-                  <Copy className="h-3.5 w-3.5 mr-1" /> Copy
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-56 max-h-64 overflow-y-auto bg-surface border-border-subtle">
-                  <DropdownMenuLabel>Copy to folder</DropdownMenuLabel>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem onClick={() => handleBulkCopy(null)}>
-                    <FolderOpen className="h-4 w-4 mr-2 text-accent-amber" /> Root
-                  </DropdownMenuItem>
-                  {flatFolders.map(f => (
-                    <DropdownMenuItem key={f.id} onClick={() => handleBulkCopy(f.id)}>
-                      <Folder className="h-4 w-4 mr-2 text-accent-amber" /> {f.name}
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuContent>
-              </DropdownMenu>
-
               {/* Delete */}
               <Button 
                 size="sm" 
@@ -1445,7 +1626,10 @@ export default function ExplorerPage() {
         <div className="flex-1 min-h-0 overflow-y-auto scroll-smooth" ref={scrollElementRef} style={{ overflowAnchor: 'none' }}>
           <div className="p-5">
             {loading && sightings.length === 0 ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+              <div 
+                style={{ gridTemplateColumns: `repeat(${gridCols}, minmax(0, 1fr))` }}
+                className="grid gap-4"
+              >
                 {Array.from({length: 8}).map((_, i) => (
                   <div key={i} className="rounded-xl border border-border-subtle overflow-hidden">
                     <div className="aspect-4/3 bg-surface-sunken animate-pulse" />
@@ -1485,8 +1669,9 @@ export default function ExplorerPage() {
                         left: 0,
                         width: '100%',
                         transform: `translateY(${virtualRow.start}px)`,
+                        gridTemplateColumns: `repeat(${gridCols}, minmax(0, 1fr))`,
                       }}
-                      className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 pb-4"
+                      className="grid gap-4 pb-4"
                     >
                       {itemsInRow.map(s => (
                         <SightingCard

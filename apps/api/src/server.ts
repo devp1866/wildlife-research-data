@@ -89,13 +89,14 @@ const authLimiter = rateLimit({
   message: { error: { code: 'RATE_LIMIT', message: 'Too many login attempts. Please try again later.' } },
 });
 
-// Upload rate limit: 30 req per hour per IP
+// Upload rate limit: Enterprise capacity for batch camera trap imports (2000 per 15 min)
 const uploadLimiter = rateLimit({
-  windowMs: 60 * 60 * 1000,
-  max: 30,
+  windowMs: 15 * 60 * 1000,
+  max: 2000,
   standardHeaders: true,
   legacyHeaders: false,
-  message: { error: { code: 'RATE_LIMIT', message: 'Upload rate limit reached. Please wait before uploading more files.' } },
+  skip: () => process.env.NODE_ENV !== 'production',
+  message: { error: { code: 'RATE_LIMIT', message: 'Upload rate limit reached. Please wait a few moments before uploading more files.' } },
 });
 
 app.use(generalLimiter);
@@ -160,10 +161,14 @@ app.use('/api/projects/:projectId', projectRoutes);
 // Centralized error handler MUST be the last middleware
 app.use(errorMiddleware);
 
-app.listen(port, () => {
+const server = app.listen(port, () => {
   console.log(`API Gateway listening at http://localhost:${port}`);
   // startDetectWorker is async (queries ML /health for concurrency)
   startDetectWorker().catch(err => {
     console.error('[Worker] Failed to start detect worker:', err);
   });
 });
+
+// Configure keep-alive timeouts to prevent ECONNRESET when proxied by Next.js
+server.keepAliveTimeout = 65000;
+server.headersTimeout = 66000;

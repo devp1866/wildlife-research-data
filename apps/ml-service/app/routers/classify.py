@@ -17,6 +17,7 @@ import json
 import logging
 from fastapi import APIRouter, UploadFile, File, Form, HTTPException
 from typing import Optional
+from starlette.concurrency import run_in_threadpool
 
 from app.schemas.detection import ClassifyResponse
 from app.services.inference import classify_species
@@ -56,7 +57,7 @@ async def classify(
 
     try:
         image_bytes = await file.read()
-        result = classify_species(image_bytes, box=parsed_box)
+        result = await run_in_threadpool(classify_species, image_bytes, parsed_box)
 
         return ClassifyResponse(
             species=result["species"],

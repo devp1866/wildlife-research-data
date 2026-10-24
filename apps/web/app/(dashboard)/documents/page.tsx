@@ -409,31 +409,36 @@ export default function DocumentsPage() {
             <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4 pb-20">
               {documents.map(doc => (
                 <div key={doc.id} className="group relative bg-surface border border-border-subtle rounded-md overflow-hidden hover:shadow-sm hover:border-accent-forest/50 transition-all flex flex-col h-48">
-                  <div className="flex-1 bg-surface-sunken/50 flex flex-col items-center justify-center p-4 relative cursor-pointer" onClick={() => handleViewDocument(doc)}>
+                  {/* Dedicated Options Dropdown — isolated sibling to prevent any click bubbling into preview */}
+                  <div className="absolute top-2 right-2 z-20">
+                    <DropdownMenu>
+                      <DropdownMenuTrigger 
+                        title="Options" 
+                        aria-label="Document options"
+                        className="inline-flex items-center justify-center whitespace-nowrap rounded-md transition-colors focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50 h-8 w-8 bg-surface/90 hover:bg-surface border border-border-subtle shadow-sm text-foreground opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
+                      >
+                        <MoreHorizontal className="h-4 w-4" />
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" className="w-48 bg-surface border-border-subtle z-30">
+                        <DropdownMenuItem onClick={() => handleViewDocument(doc)} className="cursor-pointer">
+                          <Eye className="h-4 w-4 mr-2" /> View
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => handleDownloadDocument(doc.id)} className="cursor-pointer">
+                          <Download className="h-4 w-4 mr-2" /> Download
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => { setRenameDocDialog({ isOpen: true, id: doc.id, name: doc.filename }); setNewDocName(doc.filename); }} className="cursor-pointer">
+                          <Edit className="h-4 w-4 mr-2" /> Rename
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator className="bg-border-subtle" />
+                        <DropdownMenuItem onClick={() => handleDeleteDocument(doc.id)} className="cursor-pointer text-accent-rust focus:text-accent-rust focus:bg-accent-rust/10">
+                          <Trash className="h-4 w-4 mr-2" /> Delete
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </div>
+
+                  <div className="flex-1 bg-surface-sunken/50 flex flex-col items-center justify-center p-4 cursor-pointer" onClick={() => handleViewDocument(doc)}>
                     {getFileIcon(doc.file_type)}
-                    
-                    <div className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                      <DropdownMenu>
-                        <DropdownMenuTrigger title="Options" className="inline-flex items-center justify-center whitespace-nowrap rounded-md transition-colors focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50 h-8 w-8 bg-surface/90 hover:bg-surface border border-border-subtle shadow-sm text-foreground">
-                          <MoreHorizontal className="h-4 w-4" />
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="w-48 bg-surface border-border-subtle" onClick={(e) => e.stopPropagation()}>
-                          <DropdownMenuItem onClick={() => handleViewDocument(doc)} className="cursor-pointer">
-                            <Eye className="h-4 w-4 mr-2" /> View
-                          </DropdownMenuItem>
-                          <DropdownMenuItem onClick={() => handleDownloadDocument(doc.id)} className="cursor-pointer">
-                            <Download className="h-4 w-4 mr-2" /> Download
-                          </DropdownMenuItem>
-                          <DropdownMenuItem onClick={() => { setRenameDocDialog({ isOpen: true, id: doc.id, name: doc.filename }); setNewDocName(doc.filename); }} className="cursor-pointer">
-                            <Edit className="h-4 w-4 mr-2" /> Rename
-                          </DropdownMenuItem>
-                          <DropdownMenuSeparator className="bg-border-subtle" />
-                          <DropdownMenuItem onClick={() => handleDeleteDocument(doc.id)} className="cursor-pointer text-accent-rust focus:text-accent-rust focus:bg-accent-rust/10">
-                            <Trash className="h-4 w-4 mr-2" /> Delete
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    </div>
                   </div>
                   
                   <div className="p-3 bg-surface border-t border-border-subtle flex flex-col justify-between shrink-0 h-16">

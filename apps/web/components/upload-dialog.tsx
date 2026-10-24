@@ -1,18 +1,21 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { useState, useRef, useEffect, useCallback, useMemo } from "react";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { Badge } from "@/components/ui/badge";
-import { UploadCloud, X, FileImage, FileVideo, CheckCircle2, AlertCircle, MapPin } from "lucide-react";
+import { 
+  UploadCloud, X, FileImage, FileVideo, CheckCircle2, AlertCircle, 
+  MapPin, Trash2, Plus, Sparkles, SlidersHorizontal 
+} from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { getAuthHeaders, fetchCameras, Camera } from "@/lib/api";
-// getApiUrl is kept in sync with the rest of the app — reads NEXT_PUBLIC_API_URL or proxies via Next.js
-const getApiUrl = () => typeof window !== 'undefined' ? '/api' : (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api');
 import { LocationPicker, LatLng } from "@/components/location-picker";
 import { toast } from 'sonner';
+
+// Dynamic API URL resolver — matches project convention
+const getApiUrl = () => typeof window !== 'undefined' ? '/api' : (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api');
 
 interface UploadDialogProps {
   isOpen: boolean;
@@ -29,19 +32,18 @@ interface UploadFile {
   file: File;
   status: FileStatus;
   progress: number;
+  previewUrl?: string;
   error?: string;
 }
 
-// Location mode: which source is active for this batch
 type LocationMode = 'none' | 'camera' | 'manual';
-
-// API URL is now resolved dynamically via getApiUrl() — see import section above
 
 export function UploadDialog({ isOpen, onClose, projectId, folderId, onUploadComplete }: UploadDialogProps) {
   const [files, setFiles] = useState<UploadFile[]>([]);
   const [emptyFramePolicy, setEmptyFramePolicy] = useState<'keep' | 'discard'>('keep');
   const [isUploading, setIsUploading] = useState(false);
   const [cameras, setCameras] = useState<Camera[]>([]);
+  const [isDragging, setIsDragging] = useState(false);
 
   // Location source — mutually exclusive per batch (Architecture.md §3.7)
   const [locationMode, setLocationMode] = useState<LocationMode>('none');
@@ -58,20 +60,80 @@ export function UploadDialog({ isOpen, onClose, projectId, folderId, onUploadCom
       .catch(() => setCameras([]));
   }, [isOpen, projectId]);
 
+  // Clean up object URLs on unmount or file removal to prevent memory leaks
+  useEffect(() => {
+    return () => {
+      files.forEach(f => {
+        if (f.previewUrl) URL.revokeObjectURL(f.previewUrl);
+      });
+    };
+  }, [files]);
+
+  const addFilesToQueue = useCallback((incomingFiles: FileList | File[]) => {
+    const validFiles = Array.from(incomingFiles).filter(file => {
+      const isImage = file.type.startsWith('image/');
+      const isVideo = file.type.startsWith('video/');
+      return isImage || isVideo;
+    });
+
+    if (validFiles.length === 0) {
+      toast.error('Please select valid image (JPEG, PNG, WEBP) or MP4 video files.');
+      return;
+    }
+
+    const newEntries: UploadFile[] = validFiles.map(file => ({
+      id: `${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
+      file,
+      status: 'pending',
+      progress: 0,
+      previewUrl: file.type.startsWith('image/') ? URL.createObjectURL(file) : undefined,
+    }));
+
+    setFiles(prev => [...prev, ...newEntries]);
+  }, []);
+
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files) {
-      const newFiles = Array.from(e.target.files).map(file => ({
-        id: Math.random().toString(36).substring(7),
-        file,
-        status: 'pending' as FileStatus,
-        progress: 0
-      }));
-      setFiles(prev => [...prev, ...newFiles]);
+    if (e.target.files && e.target.files.length > 0) {
+      addFilesToQueue(e.target.files);
+      if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 
   const removeFile = (id: string) => {
-    setFiles(prev => prev.filter(f => f.id !== id));
+    setFiles(prev => {
+      const target = prev.find(f => f.id === id);
+      if (target?.previewUrl) URL.revokeObjectURL(target.previewUrl);
+      return prev.filter(f => f.id !== id);
+    });
+  };
+
+  const clearAllFiles = () => {
+    files.forEach(f => {
+      if (f.previewUrl) URL.revokeObjectURL(f.previewUrl);
+    });
+    setFiles([]);
+  };
+
+  // Drag and drop handlers
+  const handleDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(true);
+  };
+
+  const handleDragLeave = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(false);
+  };
+
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(false);
+    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      addFilesToQueue(e.dataTransfer.files);
+    }
   };
 
   const uploadFile = async (uploadFile: UploadFile): Promise<boolean> => {
@@ -88,16 +150,12 @@ export function UploadDialog({ isOpen, onClose, projectId, folderId, onUploadCom
 
       // Location resolution — mutually exclusive per batch (Architecture.md §3.7)
       if (locationMode === 'camera' && selectedCameraId !== 'none') {
-        // Camera-linked: sighting inherits camera's location at write-time (§3.6 Path 1)
         formData.append('camera_id', selectedCameraId);
       } else if (locationMode === 'manual' && manualLocation) {
-        // Manual location: sent as individual query params; backend stores location_source='manual'
         formData.append('manual_lat', String(manualLocation.lat));
         formData.append('manual_lng', String(manualLocation.lng));
       }
-      // 'none': no camera, no manual location → sighting has no location
 
-      // We use XMLHttpRequest here to track upload progress
       return new Promise<boolean>((resolve) => {
         const xhr = new XMLHttpRequest();
         xhr.open('POST', `${getApiUrl()}/projects/${projectId}/sightings/upload`);
@@ -164,10 +222,10 @@ export function UploadDialog({ isOpen, onClose, projectId, folderId, onUploadCom
     setIsUploading(false);
     
     if (anySuccess) {
-      toast.success('Upload complete! Images are being processed in the background.');
+      toast.success('Upload complete! MegaDetector V6 & SpeciesNet analysis queued.');
       onUploadComplete();
     } else if (anyError) {
-      toast.error('Some uploads failed. Please check the list.');
+      toast.error('Some uploads failed. Please check the items marked in red.');
     }
 
     if (!anyError) {
@@ -177,203 +235,381 @@ export function UploadDialog({ isOpen, onClose, projectId, folderId, onUploadCom
 
   const handleClose = (force = false) => {
     if (isUploading && !force) return;
-    setFiles([]);
+    clearAllFiles();
     setSelectedCameraId('none');
     setLocationMode('none');
     setManualLocation(null);
     onClose();
   };
 
-  const getFileIcon = (type: string) => {
-    if (type.startsWith('video/')) return <FileVideo className="h-6 w-6 text-accent-forest" />;
-    return <FileImage className="h-6 w-6 text-accent-amber" />;
-  };
-
   const selectedCamera = cameras.find(c => c.id === selectedCameraId);
+
+  const totalBytes = useMemo(() => files.reduce((acc, f) => acc + f.file.size, 0), [files]);
+  const totalSizeMb = (totalBytes / (1024 * 1024)).toFixed(1);
+  const pendingCount = files.filter(f => f.status === 'pending' || f.status === 'error').length;
+  const successCount = files.filter(f => f.status === 'success').length;
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && handleClose()}>
-      <DialogContent className="sm:max-w-150">
-        <DialogHeader>
-          <DialogTitle>Upload Media</DialogTitle>
-        </DialogHeader>
-        
-        <div className="space-y-4 my-4">
-          {/* ── Location source selector ── */}
-          <div className="space-y-2">
-            <Label className="text-sm font-medium">Location Source</Label>
-            <p className="text-xs text-muted-foreground">
-              Camera and manual location are mutually exclusive per batch — one or the other, matching the
-              location resolution rule.
-            </p>
-            <div className="flex gap-2 flex-wrap">
-              {(["none", "camera", "manual"] as LocationMode[]).map(mode => (
-                <button
-                  key={mode}
-                  type="button"
-                  onClick={() => setLocationMode(mode)}
-                  className={`px-3 py-1.5 rounded-lg text-sm border transition-colors ${
-                    locationMode === mode
-                      ? mode === 'camera'
-                        ? 'bg-accent-forest/10 border-accent-forest text-accent-forest font-medium'
-                        : mode === 'manual'
-                        ? 'bg-accent-sky/10 border-accent-sky text-accent-sky font-medium'
-                        : 'bg-surface-sunken border-border-subtle text-foreground font-medium'
-                      : 'bg-white border-border-subtle text-muted-foreground hover:bg-surface-sunken'
-                  }`}
-                >
-                  {mode === 'none' && 'No location'}
-                  {mode === 'camera' && '📷 Linked to camera'}
-                  {mode === 'manual' && '📍 Set manually'}
-                </button>
-              ))}
+      <DialogContent 
+        className="w-[calc(100%-2rem)] sm:max-w-xl md:max-w-2xl max-h-[88vh] flex flex-col p-0 gap-0 overflow-hidden bg-surface border border-border-subtle shadow-2xl rounded-2xl"
+        showCloseButton={!isUploading}
+      >
+        {/* ── Fixed Header (Never scrolls away) ── */}
+        <div className="p-5 pb-4 border-b border-border-subtle flex items-center justify-between shrink-0 bg-surface">
+          <div className="flex items-center gap-3">
+            <div className="h-10 w-10 rounded-xl bg-accent-forest/15 text-accent-forest flex items-center justify-center shrink-0">
+              <UploadCloud className="h-5 w-5" />
+            </div>
+            <div>
+              <DialogTitle className="text-lg font-heading font-semibold text-foreground">
+                Add Sightings & Upload Media
+              </DialogTitle>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Upload camera trap photos or burst sequences for automated MegaDetector & SpeciesNet analysis.
+              </p>
             </div>
           </div>
+        </div>
 
-          {/* ── Camera selector (only shown when mode=camera) ── */}
-          {locationMode === 'camera' && (
-            <div className="space-y-1.5 pl-3 border-l-2 border-accent-forest/30">
-              <Label>Camera</Label>
-              <Select
-                value={selectedCameraId}
-                onValueChange={(val) => setSelectedCameraId(val ?? 'none')}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="Select a camera…" />
-                </SelectTrigger>
-                <SelectContent>
-                  {cameras.length === 0 && (
-                    <SelectItem value="none" disabled>No cameras registered</SelectItem>
-                  )}
-                  {cameras.map(c => (
-                    <SelectItem key={c.id} value={c.id}>
-                      {c.name}{c.is_demo ? ' (Demo)' : ''}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {selectedCamera?.is_demo && (
-                <div className="flex items-center gap-1.5">
-                  <Badge className="bg-accent-amber/15 text-accent-amber border border-accent-amber/30 text-[10px] px-1.5 py-0">
-                    Demo
-                  </Badge>
-                  <span className="text-xs text-muted-foreground">
-                    Sightings will be tagged as demo data
-                  </span>
-                </div>
-              )}
-              {selectedCamera?.location?.coordinates && (
-                <p className="text-xs text-muted-foreground font-mono">
-                  Sightings will inherit:{" "}
-                  {selectedCamera.location.coordinates[1].toFixed(4)},{" "}
-                  {selectedCamera.location.coordinates[0].toFixed(4)}
-                </p>
-              )}
-              {selectedCamera && !selectedCamera.location && (
-                <p className="text-xs text-warning">
-                  This camera has no location set — sightings will have no coordinates.
-                </p>
-              )}
-            </div>
-          )}
-
-          {/* ── Manual location picker (only shown when mode=manual) ── */}
-          {locationMode === 'manual' && (
-            <div className="space-y-1.5 pl-3 border-l-2 border-accent-sky/30">
-              <div className="flex items-center gap-2">
-                <MapPin className="h-3.5 w-3.5 text-accent-sky" />
-                <Label className="text-accent-sky">Manual location for all images in this batch</Label>
+        {/* ── Scrollable Body Container (Guaranteed never to overflow viewport) ── */}
+        <div className="flex-1 overflow-y-auto p-5 space-y-4 no-scrollbar">
+          {/* Dropzone Area */}
+          {files.length === 0 ? (
+            <div
+              onDragOver={handleDragOver}
+              onDragLeave={handleDragLeave}
+              onDrop={handleDrop}
+              onClick={() => fileInputRef.current?.click()}
+              className={`border-2 border-dashed rounded-xl p-8 flex flex-col items-center justify-center text-center cursor-pointer transition-all ${
+                isDragging 
+                  ? 'border-accent-forest bg-accent-forest/10 scale-[0.99]' 
+                  : 'border-border-subtle bg-surface-sunken hover:bg-surface hover:border-accent-forest/50'
+              }`}
+            >
+              <div className="h-14 w-14 rounded-2xl bg-surface border border-border-subtle flex items-center justify-center text-accent-forest mb-3 shadow-xs">
+                <UploadCloud className="h-7 w-7" />
               </div>
-              <LocationPicker
-                value={manualLocation}
-                onChange={setManualLocation}
-                onClear={() => setManualLocation(null)}
-                height="220px"
-              />
+              <h4 className="text-sm font-semibold text-foreground">
+                {isDragging ? 'Drop images to add' : 'Click or drag images here to upload'}
+              </h4>
+              <p className="text-xs text-muted-foreground mt-1 max-w-xs">
+                Supports camera trap captures in JPEG, PNG, WEBP, and MP4 up to 50MB per file.
+              </p>
+              <div className="flex items-center gap-2 mt-4 text-[11px] text-muted-foreground bg-surface px-2.5 py-1 rounded-full border border-border-subtle">
+                <Sparkles className="w-3 h-3 text-accent-forest" />
+                <span>Dual-resolution WebP thumbnails & AI classification auto-generated</span>
+              </div>
             </div>
-          )}
+          ) : (
+            <div className="space-y-3">
+              {/* Compact Add-More Strip */}
+              <div
+                onDragOver={handleDragOver}
+                onDragLeave={handleDragLeave}
+                onDrop={handleDrop}
+                onClick={() => fileInputRef.current?.click()}
+                className={`border border-dashed rounded-xl p-3 flex items-center justify-between cursor-pointer transition-all ${
+                  isDragging 
+                    ? 'border-accent-forest bg-accent-forest/10' 
+                    : 'border-border-subtle bg-surface-sunken hover:bg-surface hover:border-accent-forest/40'
+                }`}
+              >
+                <div className="flex items-center gap-2.5">
+                  <div className="h-8 w-8 rounded-lg bg-surface border border-border-subtle flex items-center justify-center text-accent-forest">
+                    <Plus className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <p className="text-xs font-medium text-foreground">
+                      {isDragging ? 'Drop to add more files' : 'Click or drop more images to add to batch'}
+                    </p>
+                    <p className="text-[11px] text-muted-foreground">
+                      {files.length} {files.length === 1 ? 'file' : 'files'} selected • {totalSizeMb} MB total
+                    </p>
+                  </div>
+                </div>
+                {!isUploading && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={(e) => { e.stopPropagation(); clearAllFiles(); }}
+                    className="h-7 text-xs text-muted-foreground hover:text-error hover:bg-error/10 px-2"
+                  >
+                    <Trash2 className="h-3 w-3 mr-1" /> Clear
+                  </Button>
+                )}
+              </div>
 
-          {/* Empty frame policy */}
-          <div className="flex gap-4 items-center">
-            <Label className="w-40 shrink-0">Empty Frame Policy</Label>
-            <Select value={emptyFramePolicy} onValueChange={(val) => val && setEmptyFramePolicy(val as 'keep' | 'discard')}>
-              <SelectTrigger>
-                <SelectValue placeholder="Select policy" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="keep">Keep Empty Frames</SelectItem>
-                <SelectItem value="discard">Discard Empty Frames</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div 
-            className="border-2 border-dashed border-border-subtle rounded-lg p-8 flex flex-col items-center justify-center bg-surface-sunken hover:bg-surface cursor-pointer transition-colors"
-            onClick={() => fileInputRef.current?.click()}
-          >
-            <UploadCloud className="h-10 w-10 text-muted-foreground mb-2" />
-            <p className="text-sm font-medium">Click to select files</p>
-            <p className="text-xs text-muted-foreground mt-1">JPEG, PNG, WEBP, MP4 (Max 50MB)</p>
-            <input 
-              type="file" 
-              multiple 
-              className="sr-only" 
-              ref={fileInputRef} 
-              onChange={handleFileSelect} 
-              accept="image/jpeg,image/png,image/webp,video/mp4"
-            />
-          </div>
-
-          {files.length > 0 && (
-            <ScrollArea className="h-62.5 border border-border-subtle rounded-md p-2">
-              <div className="space-y-2">
+              {/* Selected Files Preview List */}
+              <div className="max-h-52 overflow-y-auto space-y-2 pr-1 border border-border-subtle rounded-xl p-2 bg-surface-sunken/40">
                 {files.map(f => (
-                  <div key={f.id} className="flex items-center gap-3 p-2 bg-surface rounded-md border border-border-subtle relative overflow-hidden">
-                    {/* Progress Bar Background */}
+                  <div 
+                    key={f.id} 
+                    className="flex items-center gap-3 p-2 bg-surface rounded-lg border border-border-subtle relative overflow-hidden group shadow-2xs"
+                  >
+                    {/* Live Progress Bar Layer */}
                     {f.status === 'uploading' && (
                       <div 
-                        className="absolute left-0 top-0 bottom-0 bg-accent-forest/10 transition-all duration-300" 
+                        className="absolute left-0 top-0 bottom-0 bg-accent-forest/15 transition-all duration-300" 
                         style={{ width: `${f.progress}%` }} 
                       />
                     )}
-                    
-                    <div className="z-10">{getFileIcon(f.file.type)}</div>
-                    
+
+                    {/* Image Thumbnail / Icon */}
+                    <div className="h-10 w-10 rounded-md overflow-hidden bg-surface-sunken shrink-0 border border-border-subtle flex items-center justify-center z-10">
+                      {f.previewUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img 
+                          src={f.previewUrl} 
+                          alt={f.file.name} 
+                          className="w-full h-full object-cover" 
+                        />
+                      ) : f.file.type.startsWith('video/') ? (
+                        <FileVideo className="h-5 w-5 text-accent-forest" />
+                      ) : (
+                        <FileImage className="h-5 w-5 text-accent-amber" />
+                      )}
+                    </div>
+
+                    {/* File Meta */}
                     <div className="flex-1 min-w-0 z-10">
-                      <p className="text-sm font-medium truncate">{f.file.name}</p>
-                      <div className="flex items-center gap-2">
-                        <p className="text-xs text-muted-foreground">{(f.file.size / 1024 / 1024).toFixed(2)} MB</p>
-                        {f.status === 'error' && <span className="text-xs text-warning truncate">- {f.error}</span>}
+                      <p className="text-xs font-medium text-foreground truncate" title={f.file.name}>
+                        {f.file.name}
+                      </p>
+                      <div className="flex items-center gap-2 mt-0.5">
+                        <span className="text-[10px] text-muted-foreground font-mono">
+                          {(f.file.size / 1024 / 1024).toFixed(2)} MB
+                        </span>
+                        {f.status === 'error' && (
+                          <span className="text-[10px] text-error font-medium truncate">
+                            • {f.error}
+                          </span>
+                        )}
+                        {f.status === 'success' && (
+                          <span className="text-[10px] text-success font-medium">
+                            • Sighting created
+                          </span>
+                        )}
                       </div>
                     </div>
-                    
-                    <div className="flex items-center justify-end w-12 z-10">
+
+                    {/* Status / Action */}
+                    <div className="flex items-center justify-end shrink-0 z-10 pr-1">
                       {f.status === 'pending' && !isUploading && (
-                        <button onClick={() => removeFile(f.id)} className="text-muted-foreground hover:text-warning"><X className="h-4 w-4" /></button>
+                        <button 
+                          type="button"
+                          onClick={() => removeFile(f.id)} 
+                          className="text-muted-foreground/60 hover:text-error transition-colors p-1"
+                          title="Remove file"
+                        >
+                          <X className="h-4 w-4" />
+                        </button>
                       )}
-                      {f.status === 'uploading' && <span className="text-xs font-medium text-accent-forest">{f.progress}%</span>}
-                      {f.status === 'success' && <CheckCircle2 className="h-5 w-5 text-success" />}
-                      {f.status === 'error' && <AlertCircle className="h-5 w-5 text-warning" />}
+                      {f.status === 'uploading' && (
+                        <span className="text-xs font-mono font-semibold text-accent-forest">
+                          {f.progress}%
+                        </span>
+                      )}
+                      {f.status === 'success' && (
+                        <CheckCircle2 className="h-4 w-4 text-success" />
+                      )}
+                      {f.status === 'error' && (
+                        <AlertCircle className="h-4 w-4 text-error" />
+                      )}
                     </div>
                   </div>
                 ))}
               </div>
-            </ScrollArea>
+            </div>
           )}
+
+          {/* Hidden File Input */}
+          <input 
+            type="file" 
+            multiple 
+            className="sr-only" 
+            ref={fileInputRef} 
+            onChange={handleFileSelect} 
+            accept="image/jpeg,image/png,image/webp,video/mp4"
+          />
+
+          {/* ── Batch Sighting Configuration ── */}
+          <div className="pt-2 border-t border-border-subtle space-y-4">
+            {/* Location Source Section */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <Label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                  <MapPin className="h-3.5 w-3.5 text-accent-forest" />
+                  Location Source
+                </Label>
+                <span className="text-[11px] text-muted-foreground">
+                  Applied to all images in this upload
+                </span>
+              </div>
+
+              {/* Segmented Mode Picker */}
+              <div className="grid grid-cols-3 gap-2">
+                {(["none", "camera", "manual"] as LocationMode[]).map(mode => (
+                  <button
+                    key={mode}
+                    type="button"
+                    onClick={() => setLocationMode(mode)}
+                    className={`px-3 py-2 rounded-xl text-xs border text-left transition-all ${
+                      locationMode === mode
+                        ? mode === 'camera'
+                          ? 'bg-accent-forest/10 border-accent-forest text-accent-forest font-semibold shadow-2xs'
+                          : mode === 'manual'
+                          ? 'bg-accent-sky/10 border-accent-sky text-accent-sky font-semibold shadow-2xs'
+                          : 'bg-surface-sunken border-border-strong text-foreground font-semibold shadow-2xs'
+                        : 'bg-surface border-border-subtle text-muted-foreground hover:bg-surface-sunken hover:text-foreground'
+                    }`}
+                  >
+                    <div className="font-medium">
+                      {mode === 'none' && 'No Location'}
+                      {mode === 'camera' && 'Linked Camera'}
+                      {mode === 'manual' && 'Manual GPS'}
+                    </div>
+                    <div className="text-[10px] opacity-75 mt-0.5 truncate">
+                      {mode === 'none' && 'Extract from EXIF'}
+                      {mode === 'camera' && 'Inherit station coords'}
+                      {mode === 'manual' && 'Pick on interactive map'}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Camera Selector (When Linked Camera active) */}
+            {locationMode === 'camera' && (
+              <div className="space-y-2 p-3 bg-surface-sunken/60 border border-accent-forest/20 rounded-xl">
+                <Label className="text-xs font-medium">Select Camera Deployment</Label>
+                <Select
+                  value={selectedCameraId}
+                  onValueChange={(val) => setSelectedCameraId(val ?? 'none')}
+                >
+                  <SelectTrigger className="h-9 text-xs bg-surface border-border-subtle">
+                    <SelectValue placeholder="Select a camera station…" />
+                  </SelectTrigger>
+                  <SelectContent className="max-h-56">
+                    {cameras.length === 0 && (
+                      <SelectItem value="none" disabled>No cameras registered in project</SelectItem>
+                    )}
+                    {cameras.map(c => (
+                      <SelectItem key={c.id} value={c.id} className="text-xs">
+                        {c.name}{c.is_demo ? ' (Demo)' : ''}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+
+                {selectedCamera?.location?.coordinates && (
+                  <p className="text-[11px] text-muted-foreground font-mono flex items-center gap-1">
+                    <MapPin className="h-3 w-3 text-accent-forest" />
+                    Coordinates: {selectedCamera.location.coordinates[1].toFixed(5)}, {selectedCamera.location.coordinates[0].toFixed(5)}
+                  </p>
+                )}
+                {selectedCamera?.is_demo && (
+                  <Badge className="bg-accent-amber/15 text-accent-amber border border-accent-amber/30 text-[10px] px-1.5 py-0">
+                    Demo Camera — Uploaded sightings will inherit demo flag
+                  </Badge>
+                )}
+              </div>
+            )}
+
+            {/* Manual Location Picker (When Manual GPS active) */}
+            {locationMode === 'manual' && (
+              <div className="space-y-2 p-3 bg-surface-sunken/60 border border-accent-sky/20 rounded-xl">
+                <div className="flex items-center justify-between">
+                  <Label className="text-xs font-medium text-accent-sky flex items-center gap-1.5">
+                    <MapPin className="h-3.5 w-3.5 text-accent-sky" />
+                    Click map to place coordinates
+                  </Label>
+                  {manualLocation && (
+                    <span className="text-[10px] font-mono text-muted-foreground">
+                      {manualLocation.lat.toFixed(4)}, {manualLocation.lng.toFixed(4)}
+                    </span>
+                  )}
+                </div>
+                <LocationPicker
+                  value={manualLocation}
+                  onChange={setManualLocation}
+                  onClear={() => setManualLocation(null)}
+                  height="180px"
+                />
+              </div>
+            )}
+
+            {/* Empty Frame Policy Control */}
+            <div className="flex items-center justify-between p-3 bg-surface-sunken/40 border border-border-subtle rounded-xl">
+              <div>
+                <Label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                  <SlidersHorizontal className="h-3.5 w-3.5 text-muted-foreground" />
+                  Empty Frame AI Policy
+                </Label>
+                <p className="text-[11px] text-muted-foreground mt-0.5">
+                  Action when MegaDetector detects no animal, human, or vehicle
+                </p>
+              </div>
+              <Select 
+                value={emptyFramePolicy} 
+                onValueChange={(val) => val && setEmptyFramePolicy(val as 'keep' | 'discard')}
+              >
+                <SelectTrigger className="h-8 text-xs w-44 bg-surface border-border-subtle">
+                  <SelectValue placeholder="Select policy" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="keep" className="text-xs">Keep & Tag Empty</SelectItem>
+                  <SelectItem value="discard" className="text-xs">Discard Automatically</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
         </div>
 
-        <DialogFooter>
-          <Button variant="outline" onClick={() => handleClose()} disabled={isUploading}>
-            Cancel
-          </Button>
-          <Button 
-            onClick={handleUpload} 
-            disabled={files.length === 0 || isUploading || files.every(f => f.status === 'success')}
-            className="bg-accent-forest text-white"
-          >
-            {isUploading ? 'Uploading...' : 'Upload'}
-          </Button>
-        </DialogFooter>
+        {/* ── Fixed Footer (100% Permanently Visible at Bottom) ── */}
+        <div className="p-4 px-5 border-t border-border-subtle bg-surface-sunken/60 backdrop-blur-sm flex items-center justify-between shrink-0 z-10">
+          <div className="text-xs text-muted-foreground">
+            {files.length > 0 ? (
+              <span className="font-medium text-foreground">
+                {pendingCount > 0 ? `${pendingCount} to upload` : 'All uploaded'} • {successCount} completed
+              </span>
+            ) : (
+              <span>No files queued</span>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <Button 
+              type="button"
+              variant="outline" 
+              size="sm"
+              onClick={() => handleClose()} 
+              disabled={isUploading}
+              className="h-8.5 px-4 text-xs border-border-subtle hover:bg-surface"
+            >
+              Cancel
+            </Button>
+            <Button 
+              type="button"
+              size="sm"
+              onClick={handleUpload} 
+              disabled={files.length === 0 || isUploading || files.every(f => f.status === 'success')}
+              className="h-8.5 px-5 text-xs bg-accent-forest hover:bg-accent-forest/90 text-white font-medium shadow-xs"
+            >
+              {isUploading ? (
+                <span className="flex items-center gap-1.5">
+                  <div className="h-3.5 w-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                  Uploading...
+                </span>
+              ) : (
+                <span className="flex items-center gap-1.5">
+                  <UploadCloud className="h-3.5 w-3.5" />
+                  Upload {files.length > 0 ? `(${files.length})` : ''}
+                </span>
+              )}
+            </Button>
+          </div>
+        </div>
       </DialogContent>
     </Dialog>
   );
