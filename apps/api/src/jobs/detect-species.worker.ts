@@ -67,6 +67,7 @@ async function processJob(job: Job<DetectSpeciesJobData>): Promise<void> {
     const analysis = await analyzeImage(imageBuffer, mimeType, originalFilename);
     console.log(`[Worker] Analysis result for ${sightingId}: animal_detected=${analysis.animal_detected}, max_conf=${analysis.max_confidence}, time=${analysis.inference_time_ms}ms`);
 
+    const existingMeta = (updatedSighting.metadata as Record<string, unknown>) || {};
     const captureDate = updatedSighting.timestamp ? new Date(updatedSighting.timestamp) : new Date();
     const captureHour = captureDate.getHours();
     const isDaylightHours = captureHour >= 7 && captureHour < 19;
@@ -77,6 +78,7 @@ async function processJob(job: Job<DetectSpeciesJobData>): Promise<void> {
       if (analysis.human_activity?.detected) {
         console.log(`[Worker] Human/vehicle activity detected for ${sightingId}: type=${analysis.human_activity.type}, triage=${triageStatus}`);
         const metadata = {
+          ...existingMeta,
           detection: {
             animal_detected: false,
             max_confidence: analysis.max_confidence,
@@ -112,6 +114,7 @@ async function processJob(job: Job<DetectSpeciesJobData>): Promise<void> {
       } else {
         // Keep — mark as 'empty', leave sighting fully intact
         const metadata = {
+          ...existingMeta,
           detection: {
             animal_detected: false,
             max_confidence: 0,
@@ -155,6 +158,7 @@ async function processJob(job: Job<DetectSpeciesJobData>): Promise<void> {
       classification.confidence >= CONFIDENCE_THRESHOLD ? 'auto_tagged' : 'needs_review';
 
     const metadata = {
+      ...existingMeta,
       detection: {
         animal_detected: true,
         max_confidence: analysis.max_confidence,
@@ -194,11 +198,13 @@ async function processJob(job: Job<DetectSpeciesJobData>): Promise<void> {
   } catch (err) {
     // ── ML failure: mark as ml_failed — NEVER lose the sighting ──────────────
     console.error(`[Worker] ML pipeline failed for sighting ${sightingId}:`, err);
+    const existingMeta = (updatedSighting?.metadata as Record<string, unknown>) || {};
     await supabase
       .from('sightings')
       .update({
         status: 'ml_failed',
         metadata: {
+          ...existingMeta,
           ml_error: err instanceof Error ? err.message : String(err),
           original_filename: originalFilename,
         },

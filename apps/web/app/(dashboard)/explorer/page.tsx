@@ -676,8 +676,8 @@ export default function ExplorerPage() {
                 ...fresh,
                 species: fresh.species || old.species,
                 metadata: fresh.metadata || old.metadata,
-                mediaUrl: old.mediaUrl || fresh.mediaUrl,
-                thumbnailUrl: old.thumbnailUrl || fresh.thumbnailUrl,
+                mediaUrl: fresh.mediaUrl || old.mediaUrl,
+                thumbnailUrl: fresh.thumbnailUrl || old.thumbnailUrl,
               };
             });
           });

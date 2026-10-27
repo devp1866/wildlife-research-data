@@ -35,27 +35,16 @@ export function LazyImage({
 }) {
   // Track which sighting ID the loaded/error state belongs to.
   const [loadedId, setLoadedId] = useState<string | null>(null);
-  const [errorId, setErrorId]   = useState<string | null>(null);
-  
-  // Prioritize compact thumbnail over full-resolution original for grid cards
-  const [url, setUrl] = useState<string | null>(() => {
-    if (sighting.thumbnailUrl) return sighting.thumbnailUrl;
-    if (sighting.mediaUrl) return sighting.mediaUrl;
-    if (globalUrlCache.has(sighting.id)) return globalUrlCache.get(sighting.id)!;
-    return null;
-  });
+  const [errorId, setErrorId] = useState<string | null>(null);
+  const [fetchedUrl, setFetchedUrl] = useState<string | null>(null);
   const ref = useRef<HTMLDivElement>(null);
 
-  const loaded = loadedId === sighting.id;
-  const error  = errorId  === sighting.id;
+  // Directly derive the active URL without cascading-render useEffects
+  const directUrl = sighting.thumbnailUrl || sighting.mediaUrl || globalUrlCache.get(sighting.id) || null;
+  const url = directUrl || fetchedUrl;
 
-  // Reactively sync url when sighting props change
-  useEffect(() => {
-    const directUrl = sighting.thumbnailUrl || sighting.mediaUrl || globalUrlCache.get(sighting.id) || null;
-    if (directUrl && directUrl !== url) {
-      setUrl(directUrl);
-    }
-  }, [sighting.id, sighting.thumbnailUrl, sighting.mediaUrl, url]);
+  const loaded = loadedId === sighting.id;
+  const error = errorId === sighting.id;
 
   useEffect(() => {
     if (!sighting.s3_object_key || url) return;
@@ -66,8 +55,10 @@ export function LazyImage({
           observer.disconnect();
           getMediaUrl(projectId, sighting.id, true)
             .then((newUrl) => {
-              if (newUrl) globalUrlCache.set(sighting.id, newUrl);
-              setUrl(newUrl);
+              if (newUrl) {
+                globalUrlCache.set(sighting.id, newUrl);
+                setFetchedUrl(newUrl);
+              }
             })
             .catch(() => setErrorId(sighting.id));
         }
@@ -109,11 +100,9 @@ export function LazyImage({
           onError={() => setErrorId(sighting.id)}
           className={`absolute inset-0 w-full h-full ${imgClassName}`}
           style={{
-            transition: "opacity 0.4s ease, filter 0.6s ease",
+            transition: "opacity 0.25s ease-out",
             opacity: loaded ? 1 : 0,
-            filter: loaded ? "blur(0px)" : "blur(8px)",
-            transform: loaded ? "scale(1)" : "scale(1.04)", // subtle scale-in
-            transitionProperty: "opacity, filter, transform",
+            willChange: loaded ? "auto" : "opacity",
           }}
         />
       ) : null}
