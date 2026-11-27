@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState } from "react";
 import { useProject } from "@/contexts/ProjectContext";
 import { api } from "@/lib/api";
 import { supabase } from "@/lib/supabase-client";
@@ -49,20 +49,22 @@ type MyPendingInvite = {
 export default function MembersPage() {
   const [user, setUser] = useState<User | null>(null);
   const { activeProject, hasPermission, refreshProjects, refreshPendingInvites } = useProject();
-  
+
   const [members, setMembers] = useState<Member[]>([]);
   const [invites, setInvites] = useState<Invite[]>([]);
   const [myPendingInvites, setMyPendingInvites] = useState<MyPendingInvite[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loadedProjectId, setLoadedProjectId] = useState<string | null>(null);
   const [expandedPermissionsId, setExpandedPermissionsId] = useState<string | null>(null);
   const [actingOnInvite, setActingOnInvite] = useState<Record<string, 'accept' | 'reject'>>({});
+  const activeProjectId = activeProject?.id;
+  const loading = Boolean(activeProjectId && loadedProjectId !== activeProjectId);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
       setUser(session?.user || null);
     });
   }, []);
-  
+
   // Invite form
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState("viewer");
@@ -74,32 +76,46 @@ export default function MembersPage() {
   const canRemoveMembers = hasPermission('members.remove');
   const myRole = activeProject?.role || 'viewer';
 
-  const fetchData = useCallback(async () => {
-    if (!activeProject) {
-      setLoading(false);
-      return;
-    }
-    try {
-      setLoading(true);
-      const [membersRes, invitesRes, myInvitesRes] = await Promise.all([
-        api.get(`/projects/${activeProject.id}/members`),
-        api.get(`/projects/${activeProject.id}/invites`),
-        api.get('/invitations/pending'),
-      ]);
-      setMembers(membersRes.data as Member[]);
-      setInvites(invitesRes.data as Invite[]);
-      setMyPendingInvites(myInvitesRes.data as MyPendingInvite[]);
-    } catch (err: unknown) {
-      const error = err as { response?: { data?: { error?: { message?: string } } } };
-      toast.error(error.response?.data?.error?.message || "Failed to load members");
-    } finally {
-      setLoading(false);
-    }
-  }, [activeProject]);
+  // Fine-grained fetchers for targeted reloads from event handlers (no useCallback needed —
+  // they are only called from click/submit handlers, never used as effect dependencies)
+  const fetchMembers = async () => {
+    if (!activeProject) return;
+    const res = await api.get(`/projects/${activeProject.id}/members`);
+    setMembers(res.data as Member[]);
+  };
 
+  const fetchInvites = async () => {
+    if (!activeProject) return;
+    const res = await api.get(`/projects/${activeProject.id}/invites`);
+    setInvites(res.data as Invite[]);
+  };
+
+  // Initial full load — setState runs only inside async promise callbacks,
+  // while `loading` is derived from `loadedProjectId !== activeProjectId`.
   useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+    if (!activeProjectId) return;
+    let cancelled = false;
+    Promise.all([
+      api.get(`/projects/${activeProjectId}/members`),
+      api.get(`/projects/${activeProjectId}/invites`),
+      api.get('/invitations/pending'),
+    ])
+      .then(([membersRes, invitesRes, myInvitesRes]) => {
+        if (cancelled) return;
+        setMembers(membersRes.data as Member[]);
+        setInvites(invitesRes.data as Invite[]);
+        setMyPendingInvites(myInvitesRes.data as MyPendingInvite[]);
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        const error = err as { response?: { data?: { error?: { message?: string } } } };
+        toast.error(error.response?.data?.error?.message || "Failed to load members");
+      })
+      .finally(() => {
+        if (!cancelled) setLoadedProjectId(activeProjectId);
+      });
+    return () => { cancelled = true; };
+  }, [activeProjectId]);
 
   const handleInvite = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -113,7 +129,8 @@ export default function MembersPage() {
       });
       toast.success(`Invite sent to ${inviteEmail}`);
       setInviteEmail("");
-      fetchData();
+      // Only reload the invites list — members didn't change
+      fetchInvites();
     } catch (err: unknown) {
       const error = err as { response?: { data?: { error?: { message?: string } } } };
       toast.error(error.response?.data?.error?.message || "Failed to send invite");
@@ -127,7 +144,8 @@ export default function MembersPage() {
     try {
       await api.post(`/projects/${activeProject.id}/invites/${inviteId}/revoke`);
       toast.success("Invite revoked");
-      fetchData();
+      // Optimistic removal — no refetch needed
+      setInvites(prev => prev.filter(i => i.id !== inviteId));
     } catch {
       toast.error("Failed to revoke invite");
     }
@@ -136,11 +154,13 @@ export default function MembersPage() {
   const handleRemoveMember = async (userId: string) => {
     if (!activeProject) return;
     if (!confirm("Are you sure you want to remove this member?")) return;
-    
+
     try {
       await api.delete(`/projects/${activeProject.id}/members/${userId}`);
       toast.success("Member removed");
-      fetchData();
+      // Optimistic removal — no refetch needed
+      setMembers(prev => prev.filter(m => m.user.id !== userId));
+      if (expandedPermissionsId === userId) setExpandedPermissionsId(null);
     } catch (err: unknown) {
       const error = err as { response?: { data?: { error?: { message?: string } } } };
       toast.error(error.response?.data?.error?.message || "Failed to remove member");
@@ -149,14 +169,16 @@ export default function MembersPage() {
 
   const handleRoleChange = async (userId: string, newRole: string) => {
     if (!activeProject) return;
+    // Optimistic update
+    setMembers(prev => prev.map(m => m.user.id === userId ? { ...m, role: newRole } : m));
     try {
       await api.put(`/projects/${activeProject.id}/members/${userId}`, { role: newRole });
       toast.success("Role updated");
-      fetchData();
     } catch (err: unknown) {
       const error = err as { response?: { data?: { error?: { message?: string } } } };
       toast.error(error.response?.data?.error?.message || "Failed to update role");
-      fetchData(); // Reset the select
+      // Revert to server state on failure
+      fetchMembers();
     }
   };
 
@@ -165,8 +187,9 @@ export default function MembersPage() {
     try {
       await api.post(`/invitations/${invite.id}/accept`);
       toast.success(`Joined "${invite.projects?.name || 'project'}" as ${invite.role.replace('_', ' ')}`);
+      // Remove accepted invite optimistically; refresh projects + pending badge
+      setMyPendingInvites(prev => prev.filter(i => i.id !== invite.id));
       await Promise.all([refreshProjects(), refreshPendingInvites()]);
-      fetchData();
     } catch (err: unknown) {
       const e = err as { response?: { data?: { error?: { message?: string } } } };
       toast.error(e.response?.data?.error?.message || 'Failed to accept invitation');
@@ -179,8 +202,9 @@ export default function MembersPage() {
     try {
       await api.post(`/invitations/${invite.id}/reject`);
       toast.success('Invitation declined');
+      // Remove rejected invite optimistically
+      setMyPendingInvites(prev => prev.filter(i => i.id !== invite.id));
       await refreshPendingInvites();
-      fetchData();
     } catch (err: unknown) {
       const e = err as { response?: { data?: { error?: { message?: string } } } };
       toast.error(e.response?.data?.error?.message || 'Failed to decline invitation');
@@ -193,7 +217,7 @@ export default function MembersPage() {
   return (
     <div className="space-y-6 max-w-4xl">
       <div>
-        <h2 className="text-xl font-bold tracking-tight">Members & Invites</h2>
+        <h2 className="text-xl font-bold tracking-tight">Members &amp; Invites</h2>
         <p className="text-muted-foreground text-sm mt-1">
           Manage who has access to {activeProject?.name}
         </p>
@@ -263,11 +287,11 @@ export default function MembersPage() {
           <form onSubmit={handleInvite} className="flex gap-4 items-end">
             <div className="flex-1 space-y-2">
               <Label htmlFor="email" className="text-xs">Email Address</Label>
-              <Input 
+              <Input
                 id="email"
-                type="email" 
-                value={inviteEmail} 
-                onChange={e => setInviteEmail(e.target.value)} 
+                type="email"
+                value={inviteEmail}
+                onChange={e => setInviteEmail(e.target.value)}
                 placeholder="colleague@example.com"
                 className="bg-surface-sunken"
                 required
@@ -315,9 +339,9 @@ export default function MembersPage() {
                       {new Date(invite.created_at).toLocaleDateString()}
                     </span>
                     {canInviteMembers && (
-                      <Button 
-                        variant="ghost" 
-                        size="icon" 
+                      <Button
+                        variant="ghost"
+                        size="icon"
                         className="h-8 w-8 text-muted-foreground hover:text-error hover:bg-error/10"
                         onClick={() => handleRevokeInvite(invite.id)}
                         title="Revoke Invite"
@@ -348,11 +372,11 @@ export default function MembersPage() {
             )}
             {members.map(member => {
               const isMe = member.user.id === user?.id;
-              const canEditThisMember = canChangeRoles && 
+              const canEditThisMember = canChangeRoles &&
                 (myRole === 'admin' || (myRole === 'project_lead' && member.role !== 'admin')) &&
                 !isMe;
-                
-              const canRemoveThisMember = canRemoveMembers && 
+
+              const canRemoveThisMember = canRemoveMembers &&
                 (myRole === 'admin' || (myRole === 'project_lead' && member.role !== 'admin')) &&
                 !isMe;
 
@@ -383,11 +407,11 @@ export default function MembersPage() {
                         <option value="project_lead">Project Lead</option>
                         {myRole === 'admin' && <option value="admin">Admin</option>}
                       </select>
-                      
+
                       {canRemoveThisMember ? (
-                        <Button 
-                          variant="ghost" 
-                          size="icon" 
+                        <Button
+                          variant="ghost"
+                          size="icon"
                           className="h-8 w-8 text-error hover:text-error hover:bg-error/10"
                           onClick={() => handleRemoveMember(member.user.id)}
                           title="Remove member"
@@ -412,14 +436,14 @@ export default function MembersPage() {
                       </Button>
                     </div>
                   </div>
-                  
-                  {/* Permissions Panel */}
+
+                  {/* Permissions Panel — only mounts when expanded */}
                   {expandedPermissionsId === member.user.id && (
-                    <MemberPermissionsPanel 
-                      projectId={activeProject!.id} 
-                      userId={member.user.id} 
+                    <MemberPermissionsPanel
+                      projectId={activeProject!.id}
+                      userId={member.user.id}
                       memberRole={member.role}
-                      onUpdate={() => fetchData()}
+                      onUpdate={fetchMembers}
                     />
                   )}
                 </div>

@@ -47,41 +47,60 @@ export const ROLE_DEFAULTS: Record<string, PermissionKey[]> = {
   admin: [...PERMISSION_CATALOG]
 };
 
-export const resolvePermission = async (userId: string, projectId: string, key: string): Promise<boolean> => {
-  // 1. Get role from project_members
-  const { data: member, error: memberError } = await supabase
-    .from('project_members')
-    .select('role')
-    .eq('project_id', projectId)
-    .eq('user_id', userId)
-    .single();
-
-  if (memberError || !member || !member.role) {
-    return false; // Not a member
-  }
-
-  const role = member.role;
-
-  // 2. Exception: permissions.manage_overrides is strictly admin-only.
-  // Overrides are ignored for this key.
+/**
+ * Resolve a single permission key for a user.
+ * Uses pre-fetched role + overrides map to avoid extra DB roundtrips.
+ */
+export const resolvePermissionFast = (
+  role: string,
+  overridesMap: Record<string, string>,
+  key: string
+): boolean => {
   if (key === 'permissions.manage_overrides') {
     return role === 'admin';
   }
-
-  // 3. Check for permission overrides
-  const { data: override, error: overrideError } = await supabase
-    .from('permission_overrides')
-    .select('effect')
-    .eq('project_id', projectId)
-    .eq('user_id', userId)
-    .eq('permission_key', key)
-    .maybeSingle();
-
-  if (override && !overrideError) {
-    return override.effect === 'grant';
+  if (key in overridesMap) {
+    return overridesMap[key] === 'grant';
   }
-
-  // 4. Fallback to role defaults
   const defaults = ROLE_DEFAULTS[role] || [];
   return defaults.includes(key as PermissionKey);
+};
+
+/**
+ * Resolve all permissions for a user in 2 DB queries total (role + all overrides).
+ * Replaces the old per-key resolvePermission which made 2 × N queries.
+ */
+export const resolveAllPermissions = async (
+  userId: string,
+  projectId: string
+): Promise<{ role: string; resolved: Record<string, boolean>; overridesMap: Record<string, string> } | null> => {
+  const [memberRes, overridesRes] = await Promise.all([
+    supabase.from('project_members').select('role').eq('project_id', projectId).eq('user_id', userId).single(),
+    supabase.from('permission_overrides').select('permission_key, effect').eq('project_id', projectId).eq('user_id', userId),
+  ]);
+
+  if (memberRes.error || !memberRes.data?.role) return null;
+
+  const role = memberRes.data.role;
+  const overridesMap: Record<string, string> = {};
+  for (const o of overridesRes.data || []) {
+    overridesMap[o.permission_key] = o.effect;
+  }
+
+  const resolved: Record<string, boolean> = {};
+  for (const key of PERMISSION_CATALOG) {
+    resolved[key] = resolvePermissionFast(role, overridesMap, key);
+  }
+
+  return { role, resolved, overridesMap };
+};
+
+/**
+ * Legacy single-key resolver kept for compatibility with any direct callers.
+ * Uses the batched path internally to stay efficient.
+ */
+export const resolvePermission = async (userId: string, projectId: string, key: string): Promise<boolean> => {
+  const result = await resolveAllPermissions(userId, projectId);
+  if (!result) return false;
+  return resolvePermissionFast(result.role, result.overridesMap, key);
 };

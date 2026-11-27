@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import { fetchMemberPermissions, fetchPermissionCatalog, setPermissionOverride, clearPermissionOverride } from '@/lib/api';
 import { toast } from 'sonner';
 import { Shield, ShieldAlert, ShieldCheck } from 'lucide-react';
@@ -18,38 +18,40 @@ export function MemberPermissionsPanel({ projectId, userId, memberRole, onUpdate
   const { hasPermission, refreshPermissions } = useProject();
   const canManageOverrides = hasPermission('permissions.manage_overrides');
 
-  const [loading, setLoading] = useState(canManageOverrides);
+  const requestKey = `${projectId}:${userId}:${memberRole}`;
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
+  const loading = canManageOverrides && loadedKey !== requestKey;
   const [role, setRole] = useState<string>('');
   const [resolved, setResolved] = useState<Record<string, boolean>>({});
   const [overrides, setOverrides] = useState<{ permission_key: string, effect: string }[]>([]);
   const [catalog, setCatalog] = useState<string[]>([]);
   const [defaults, setDefaults] = useState<Record<string, string[]>>({});
 
-  const loadData = useCallback(async () => {
-    if (!canManageOverrides) return;
-    try {
-      const [perms, cat] = await Promise.all([
-        fetchMemberPermissions(projectId, userId),
-        fetchPermissionCatalog(projectId)
-      ]);
-      setRole(perms.role);
-      setResolved(perms.resolved);
-      setOverrides(perms.overrides);
-      setCatalog(cat.catalog);
-      setDefaults(cat.defaults);
-    } catch (err) {
-      console.error(err);
-      toast.error('Failed to load permissions');
-    } finally {
-      setLoading(false);
-    }
-  }, [projectId, userId, canManageOverrides]);
-
   useEffect(() => {
-    let isMounted = true;
-    loadData().then(() => { if (!isMounted) return; });
-    return () => { isMounted = false; };
-  }, [loadData, memberRole]);
+    if (!canManageOverrides) return;
+    let cancelled = false;
+    Promise.all([
+      fetchMemberPermissions(projectId, userId),
+      fetchPermissionCatalog(projectId)
+    ])
+      .then(([perms, cat]) => {
+        if (cancelled) return;
+        setRole(perms.role);
+        setResolved(perms.resolved);
+        setOverrides(perms.overrides);
+        setCatalog(cat.catalog);
+        setDefaults(cat.defaults);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        console.error(err);
+        toast.error('Failed to load permissions');
+      })
+      .finally(() => {
+        if (!cancelled) setLoadedKey(requestKey);
+      });
+    return () => { cancelled = true; };
+  }, [projectId, userId, canManageOverrides, requestKey]);
 
   const handleOverride = async (key: string, newEffect: 'grant' | 'revoke' | 'default') => {
     // ── Optimistic update: apply change to local state immediately ──

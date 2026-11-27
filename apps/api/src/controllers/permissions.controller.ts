@@ -2,30 +2,27 @@ import { Response, NextFunction } from 'express';
 import { AuthenticatedRequest } from '../middleware/auth.middleware';
 import { supabase } from '../db/supabase';
 import { APIError } from '../middleware/error.middleware';
-import { PERMISSION_CATALOG, ROLE_DEFAULTS, resolvePermission, PermissionKey } from '../services/permission.service';
+import { PERMISSION_CATALOG, ROLE_DEFAULTS, resolveAllPermissions, resolvePermissionFast, PermissionKey } from '../services/permission.service';
 
 export const getMemberPermissions = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
     const { projectId } = req.params;
     let { userId } = req.params;
-    
+
     if (userId === 'me') {
       userId = req.user!.id;
     }
 
-    const resolved: Record<string, boolean> = {};
-    for (const key of PERMISSION_CATALOG) {
-      resolved[key] = await resolvePermission(userId, projectId, key);
+    // Single batched call: 2 DB queries total instead of 2 × N (N = 17 permission keys)
+    const result = await resolveAllPermissions(userId, projectId);
+    if (!result) {
+      return res.status(404).json({ error: { message: 'Member not found in project' } });
     }
 
-    // Also get the raw role and overrides for the UI
-    const { data: member } = await supabase.from('project_members').select('role').eq('project_id', projectId).eq('user_id', userId).single();
-    const { data: overrides } = await supabase.from('permission_overrides').select('permission_key, effect').eq('project_id', projectId).eq('user_id', userId);
-
     res.json({
-      role: member?.role,
-      resolved,
-      overrides: overrides || []
+      role: result.role,
+      resolved: result.resolved,
+      overrides: Object.entries(result.overridesMap).map(([permission_key, effect]) => ({ permission_key, effect })),
     });
   } catch (err) {
     next(err);
@@ -44,15 +41,29 @@ export const getPermissionCatalog = async (req: AuthenticatedRequest, res: Respo
 };
 
 export const checkLockoutGuardrail = async (projectId: string, simulatedChanges?: { removedUserId?: string, roleChanges?: Record<string, string> }) => {
-  const { data: members, error } = await supabase.from('project_members').select('user_id, role').eq('project_id', projectId);
-  if (error || !members) throw new APIError('Failed to fetch members for guardrail check', 'INTERNAL_ERROR', 500);
+  // Fetch all members AND all their overrides for this project in 2 queries (not N+1)
+  const [membersRes, overridesRes] = await Promise.all([
+    supabase.from('project_members').select('user_id, role').eq('project_id', projectId),
+    supabase.from('permission_overrides')
+      .select('user_id, permission_key, effect')
+      .eq('project_id', projectId)
+      .eq('permission_key', 'members.change_role'),
+  ]);
+
+  if (membersRes.error || !membersRes.data) throw new APIError('Failed to fetch members for guardrail check', 'INTERNAL_ERROR', 500);
+
+  // Build override lookup: userId → effect
+  const overrideByUser: Record<string, string> = {};
+  for (const o of overridesRes.data || []) {
+    overrideByUser[o.user_id] = o.effect;
+  }
 
   let hasAdmin = false;
   let hasRoleChanger = false;
 
-  for (const m of members) {
+  for (const m of membersRes.data) {
     if (simulatedChanges?.removedUserId === m.user_id) continue;
-    
+
     let simulatedRole = m.role;
     if (simulatedChanges?.roleChanges?.[m.user_id]) {
       simulatedRole = simulatedChanges.roleChanges[m.user_id];
@@ -60,15 +71,11 @@ export const checkLockoutGuardrail = async (projectId: string, simulatedChanges?
 
     if (simulatedRole === 'admin') hasAdmin = true;
 
-    // To properly resolve simulated permission, we would need to pass the simulated role to resolvePermission
-    // Since resolvePermission queries the DB for role, we must bypass that query or just evaluate manually.
-    // For the guardrail, we can evaluate manually:
-    const { data: override } = await supabase.from('permission_overrides')
-      .select('effect').eq('project_id', projectId).eq('user_id', m.user_id).eq('permission_key', 'members.change_role').maybeSingle();
-
-    let canChangeRole = false;
-    if (override) {
-      canChangeRole = override.effect === 'grant';
+    // Resolve members.change_role using in-memory data only — no extra DB queries
+    const override = overrideByUser[m.user_id];
+    let canChangeRole: boolean;
+    if (override !== undefined) {
+      canChangeRole = override === 'grant';
     } else {
       const defaults = ROLE_DEFAULTS[simulatedRole] || [];
       canChangeRole = defaults.includes('members.change_role' as PermissionKey);
