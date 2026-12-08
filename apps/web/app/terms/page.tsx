@@ -1,19 +1,17 @@
 'use client';
 
 import Link from 'next/link';
-import { FileText, ArrowLeft } from 'lucide-react';
+import { FileText } from 'lucide-react';
+import { ConditionalDashboardWrapper } from '@/components/conditional-dashboard-wrapper';
 
 export default function TermsPage() {
   const lastUpdated = '2026-12-02';
 
   return (
-    <div className="min-h-screen bg-base">
-      <div className="max-w-3xl mx-auto px-6 py-16">
-        <Link href="/" className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground mb-8 transition-colors">
-          <ArrowLeft className="h-4 w-4" /> Back to home
-        </Link>
-
-        <div className="flex items-center gap-4 mb-2">
+    <ConditionalDashboardWrapper>
+      <div className="min-h-screen bg-base">
+        <div className="max-w-3xl mx-auto px-6 py-12">
+          <div className="flex items-center gap-4 mb-2">
           <div className="h-10 w-10 rounded-lg bg-accent-forest/10 flex items-center justify-center">
             <FileText className="h-5 w-5 text-accent-forest" />
           </div>
@@ -98,12 +96,13 @@ export default function TermsPage() {
           </section>
         </div>
 
-        <div className="mt-12 pt-8 border-t border-border-subtle">
-          <Link href="/privacy" className="text-sm text-accent-forest hover:underline">
-            View Privacy Policy →
-          </Link>
+          <div className="mt-12 pt-8 border-t border-border-subtle">
+            <Link href="/privacy" className="text-sm text-accent-forest hover:underline">
+              View Privacy Policy →
+            </Link>
+          </div>
         </div>
       </div>
-    </div>
+    </ConditionalDashboardWrapper>
   );
 }

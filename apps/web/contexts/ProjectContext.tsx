@@ -1,8 +1,15 @@
 'use client';
 
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { fetchProjects, syncUser, fetchMemberPermissions, fetchMyPendingInvites } from '@/lib/api';
-import { supabase } from '@/lib/supabase-client';
+import {
+  fetchProjects,
+  fetchProjectAnalytics,
+  syncUser,
+  fetchMemberPermissions,
+  fetchMyPendingInvites,
+} from '@/lib/api';
+import { getCachedSession, getSyncSession } from '@/lib/supabase-client';
+import { getQueryCache, setQueryCache } from '@/lib/query-cache';
 
 export interface Project {
   id: string;
@@ -39,15 +46,34 @@ export interface PendingInvite {
   projects?: { id: string; name: string };
 }
 
+function getProjectsCacheKey(): string | null {
+  const userId = getSyncSession()?.user?.id;
+  return userId ? `wildlife_projects_v1_${userId}` : null;
+}
+
+function readCachedProjects(): Project[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const cacheKey = getProjectsCacheKey();
+    if (!cacheKey) return [];
+    const raw = localStorage.getItem(cacheKey);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
 export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [projects, setProjects] = useState<Project[]>([]);
+  const [projects, setProjects] = useState<Project[]>(() => readCachedProjects());
   const [activeProjectId, setActiveProjectId] = useState<string | null>(() => {
     if (typeof window !== 'undefined') {
       return localStorage.getItem('wildlife_active_project_id');
     }
     return null;
   });
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState<boolean>(() => readCachedProjects().length === 0);
   const [permissions, setPermissions] = useState<Record<string, boolean>>(() => {
     if (typeof window !== 'undefined') {
       const storedId = localStorage.getItem('wildlife_active_project_id');
@@ -81,31 +107,52 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const loadProjects = useCallback(async () => {
     try {
-      try {
-        await syncUser();
-      } catch (e) {
-        console.error('Failed to sync user invitations', e);
-      }
-      
-      const res = await fetchProjects();
-      const projectList = Array.isArray(res) ? res : [];
-      setProjects(projectList);
-      
-      // Auto-select: keep current if it's still valid, else use localStorage, else first
-      setActiveProjectId(current => {
-        if (current && projectList.some(p => p.id === current)) return current;
-        const stored = typeof window !== 'undefined' ? localStorage.getItem('wildlife_active_project_id') : null;
-        if (stored && projectList.some(p => p.id === stored)) return stored;
-        if (projectList.length > 0) return projectList[0].id;
-        return null;
-      });
+      const session = await getCachedSession();
+      const userId = session?.user?.id;
 
-      // Check for pending invitations on every login
-      try {
-        const invites = await fetchMyPendingInvites();
-        setPendingInvites(invites);
-      } catch {
-        // Non-fatal — don't block project loading if invite check fails
+      // Sync user profile at most once per browser session in the background (non-blocking)
+      if (userId && typeof window !== 'undefined') {
+        const syncKey = `wildlife_synced_${userId}`;
+        if (!sessionStorage.getItem(syncKey)) {
+          syncUser()
+            .then(() => {
+              try { sessionStorage.setItem(syncKey, '1'); } catch { /* ignore */ }
+            })
+            .catch((e) => console.error('Failed to sync user profile', e));
+        }
+      }
+
+      // Fetch projects & pending invites in parallel (eliminates sequential waterfall)
+      const [projectsRes, invitesRes] = await Promise.allSettled([
+        fetchProjects(),
+        fetchMyPendingInvites(),
+      ]);
+
+      if (projectsRes.status === 'fulfilled') {
+        const projectList = Array.isArray(projectsRes.value) ? projectsRes.value : [];
+        setProjects(projectList);
+
+        if (userId && typeof window !== 'undefined') {
+          try {
+            localStorage.setItem(`wildlife_projects_v1_${userId}`, JSON.stringify(projectList));
+          } catch {
+            // Non-fatal quota error
+          }
+        }
+
+        // Auto-select: keep current if valid, else localStorage, else first
+        setActiveProjectId(current => {
+          if (current && projectList.some(p => p.id === current)) return current;
+          const stored = typeof window !== 'undefined' ? localStorage.getItem('wildlife_active_project_id') : null;
+          if (stored && projectList.some(p => p.id === stored)) return stored;
+          if (projectList.length > 0) return projectList[0].id;
+          return null;
+        });
+      }
+
+      if (invitesRes.status === 'fulfilled') {
+        setPendingInvites(Array.isArray(invitesRes.value) ? invitesRes.value : []);
+      } else {
         setPendingInvites([]);
       }
     } catch (err) {
@@ -128,59 +175,76 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   useEffect(() => {
     let mounted = true;
-    const init = async () => {
+    queueMicrotask(() => {
       if (mounted) {
-        await loadProjects();
+        void loadProjects();
       }
-    };
-    init();
+    });
     return () => {
       mounted = false;
     };
   }, [loadProjects]);
 
-  // ── Live processing count via Supabase realtime ────────────────────────────
+  // ── Warm-prefetch Dashboard / Analytics cache & derive processingCount via API ──
   useEffect(() => {
     if (!activeProjectId) return;
+    let active = true;
+    const cacheKey = `analytics:${activeProjectId}:all:all`;
 
-    // Initial fetch
-    supabase
-      .from('sightings')
-      .select('id', { count: 'exact', head: true })
-      .eq('project_id', activeProjectId)
-      .in('status', ['processing', 'unprocessed'])
-      .then(({ count }) => setProcessingCount(count ?? 0));
+    const applyProcessingFromAnalytics = (data: { statusCounts?: { processing?: number; unprocessed?: number } } | undefined) => {
+      if (!active || !data?.statusCounts) return;
+      const count = (data.statusCounts.processing || 0) + (data.statusCounts.unprocessed || 0);
+      setProcessingCount(count);
+    };
 
-    // Realtime subscription
-    const channel = supabase
-      .channel(`processing-${activeProjectId}`)
-      .on('postgres_changes', {
-        event: '*',
-        schema: 'public',
-        table: 'sightings',
-        filter: `project_id=eq.${activeProjectId}`,
-      }, async () => {
-        // Re-fetch count on any sightings change
-        const { count } = await supabase
-          .from('sightings')
-          .select('id', { count: 'exact', head: true })
-          .eq('project_id', activeProjectId)
-          .in('status', ['processing', 'unprocessed']);
-        setProcessingCount(count ?? 0);
+    const cached = getQueryCache<{ statusCounts?: { processing?: number; unprocessed?: number } }>(cacheKey);
+    if (cached) {
+      queueMicrotask(() => applyProcessingFromAnalytics(cached));
+    }
+
+    fetchProjectAnalytics(activeProjectId)
+      .then((data) => {
+        if (!active) return;
+        setQueryCache(cacheKey, data);
+        applyProcessingFromAnalytics(data);
       })
-      .subscribe();
+      .catch(() => {
+        // Non-fatal
+      });
 
-    return () => { supabase.removeChannel(channel); };
+    return () => {
+      active = false;
+    };
   }, [activeProjectId]);
+
+  // Light background refresh ONLY when active ML jobs are in flight
+  useEffect(() => {
+    if (!activeProjectId || processingCount <= 0) return;
+    let active = true;
+    const timer = setInterval(() => {
+      fetchProjectAnalytics(activeProjectId)
+        .then((data) => {
+          if (!active) return;
+          setQueryCache(`analytics:${activeProjectId}:all:all`, data);
+          const count = (data?.statusCounts?.processing || 0) + (data?.statusCounts?.unprocessed || 0);
+          setProcessingCount(count);
+        })
+        .catch(() => {
+          // Non-fatal
+        });
+    }, 10_000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [activeProjectId, processingCount]);
 
   const activeProject = projects.find(p => p.id === activeProjectId) ?? null;
 
   const hasPermission = useCallback((key: string) => {
-    // If we have an explicit resolution, use it
     if (key in permissions) {
       return permissions[key];
     }
-    // Fallback or deny if not loaded
     return false;
   }, [permissions]);
 
@@ -198,12 +262,12 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
   }, []);
 
   return (
-    <ProjectContext.Provider value={{ 
-      projects, 
-      activeProjectId, 
-      activeProject, 
-      setActiveProjectId, 
-      loading, 
+    <ProjectContext.Provider value={{
+      projects,
+      activeProjectId,
+      activeProject,
+      setActiveProjectId,
+      loading,
       refreshProjects: loadProjects,
       permissions,
       hasPermission,

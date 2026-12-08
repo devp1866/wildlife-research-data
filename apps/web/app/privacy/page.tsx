@@ -1,19 +1,17 @@
 'use client';
 
 import Link from 'next/link';
-import { Shield, Lock, Server, Mail, ArrowLeft, BellRing, UserCheck } from 'lucide-react';
+import { Shield, Lock, Server, Mail, BellRing, UserCheck } from 'lucide-react';
+import { ConditionalDashboardWrapper } from '@/components/conditional-dashboard-wrapper';
 
 export default function PrivacyPage() {
   const lastUpdated = '2026-12-02';
 
   return (
-    <div className="min-h-screen bg-base">
-      <div className="max-w-3xl mx-auto px-6 py-16">
-        <Link href="/" className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground mb-8 transition-colors">
-          <ArrowLeft className="h-4 w-4" /> Back to home
-        </Link>
-
-        <h1 className="font-heading font-semibold text-3xl text-primary mb-2">Privacy Policy</h1>
+    <ConditionalDashboardWrapper>
+      <div className="min-h-screen bg-base">
+        <div className="max-w-3xl mx-auto px-6 py-12">
+          <h1 className="font-heading font-semibold text-3xl text-primary mb-2">Privacy Policy</h1>
         <p className="text-muted-foreground text-sm mb-10">
           Last updated: {lastUpdated} · Compliant with EU GDPR &amp; India DPDP Act 2023 Principles
         </p>
@@ -131,5 +129,6 @@ export default function PrivacyPage() {
         </div>
       </div>
     </div>
+    </ConditionalDashboardWrapper>
   );
 }

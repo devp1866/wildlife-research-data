@@ -1,26 +1,31 @@
-'use client';
-
 import Link from "next/link";
-import { 
-  ArrowRight, Brain, 
-  ShieldCheck, ShieldAlert, Layers, Battery, FileText
-} from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { AuthNavigation } from "@/components/auth-navigation";
+import {
+  Brain, ShieldCheck, ShieldAlert, Layers, Battery, FileText
+} from "@/components/home-icons";
+import { AuthNavigation, HomeHeroActions } from "@/components/auth-navigation";
 
 export default function Home() {
   return (
     <div className="flex flex-col min-h-screen bg-base selection:bg-accent-forest/20">
       {/* Header */}
-      <header className="fixed top-0 w-full z-50 bg-(--canopy-deep)/90 backdrop-blur-md border-b border-border/10">
-        <div className="container mx-auto px-6 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <div className="h-8 w-8 bg-accent-forest rounded-md flex items-center justify-center text-white font-heading font-bold text-sm shadow-sm">
-              W
-            </div>
-            <span className="font-heading font-semibold text-white tracking-wide">WildlifeData</span>
+      <header className="fixed top-0 w-full z-50 bg-(--canopy-deep)/95 backdrop-blur-md border-b border-white/10">
+        <div className="container mx-auto px-6 h-16 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-8">
+            <Link href="/" className="flex items-center gap-2 shrink-0">
+              <div className="h-8 w-8 bg-accent-forest rounded-md flex items-center justify-center text-white font-heading font-bold text-sm shadow-sm">
+                W
+              </div>
+              <span className="font-heading font-semibold text-white tracking-wide">WildlifeData</span>
+            </Link>
+
+            <nav className="hidden md:flex items-center gap-6 text-sm text-white/75">
+              <Link href="#features" className="hover:text-white transition-colors">Features</Link>
+              <Link href="/about-us" className="hover:text-white transition-colors">About</Link>
+              <Link href="/support" className="hover:text-white transition-colors">Support</Link>
+              <Link href="/contact" className="hover:text-white transition-colors">Contact</Link>
+            </nav>
           </div>
-          <AuthNavigation />
+          <AuthNavigation variant="dark" />
         </div>
       </header>
 
@@ -55,36 +60,24 @@ export default function Home() {
           }}
         />
         {/* Hero Section */}
-        <section className="relative overflow-hidden min-h-[90vh] flex items-center pt-24 pb-16 bg-canopy-deep text-white">
+        <section className="relative overflow-hidden min-h-[86vh] flex items-center pt-24 pb-16 bg-canopy-deep text-white">
           <div className="absolute inset-0 bg-linear-to-b from-black/30 via-black/50 to-black/80 z-0" />
-          
+
           <div className="container mx-auto px-6 text-center max-w-4xl relative z-10">
             <div className="inline-flex items-center rounded-full border border-white/20 bg-white/10 px-4 py-1.5 text-xs sm:text-sm font-medium text-white mb-8 backdrop-blur-sm shadow-sm">
               <span className="flex h-2 w-2 rounded-full bg-accent-amber mr-2 shadow-[0_0_8px_rgba(181,114,11,0.8)]"></span>
               MegaDetector V6 + Google SpeciesNet + TDWG Camtrap DP
             </div>
-            
+
             <h1 className="text-4xl sm:text-6xl md:text-7xl font-bold font-heading tracking-tight mb-6 text-balance leading-tight drop-shadow-md text-white">
               Institutional AI Platform for <span className="text-accent-amber">Global Camera Trap</span> Research
             </h1>
-            
+
             <p className="text-lg sm:text-xl text-white/90 mb-10 max-w-2xl mx-auto text-balance drop-shadow-sm font-normal leading-relaxed">
               Automate species classification, detect human &amp; vehicle activity, cluster burst sequences, and generate audit-sealed ESG biodiversity certificates at scale.
             </p>
-            
-            <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
-              <Link href="/register">
-                <Button size="lg" className="h-14 px-8 bg-accent-amber hover:bg-accent-amber/90 text-white rounded-full font-medium text-lg border-0 shadow-lg transition-transform hover:scale-105">
-                  Start Free Project
-                  <ArrowRight className="ml-2 h-5 w-5" />
-                </Button>
-              </Link>
-              <Link href="/login">
-                <Button size="lg" variant="outline" className="h-14 px-8 rounded-full border-white/30 text-white hover:bg-white/10 hover:text-white transition-colors bg-transparent">
-                  Log In
-                </Button>
-              </Link>
-            </div>
+
+            <HomeHeroActions location="hero" />
 
             {/* Quick Metrics Bar */}
             <div className="mt-16 pt-8 border-t border-white/15 grid grid-cols-2 md:grid-cols-4 gap-6 text-center">
@@ -122,35 +115,35 @@ export default function Home() {
 
             <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
               {[
-                { 
-                  icon: Brain, 
-                  title: "MegaDetector V6 & SpeciesNet", 
-                  desc: "Dual-stage vision pipeline: detects animal, human, and vehicle classes with pixel-level bounding boxes and identifies over 10,000 global species." 
+                {
+                  icon: Brain,
+                  title: "MegaDetector V6 & SpeciesNet",
+                  desc: "Dual-stage vision pipeline: detects animal, human, and vehicle classes with pixel-level bounding boxes and identifies over 10,000 global species."
                 },
-                { 
-                  icon: ShieldAlert, 
-                  title: "Smart Human Activity Triage", 
-                  desc: "Automatic day/night classification distinguishes daytime ranger patrols from off-hour perimeter threats with 1-click triage actions." 
+                {
+                  icon: ShieldAlert,
+                  title: "Smart Human Activity Triage",
+                  desc: "Automatic day/night classification distinguishes daytime ranger patrols from off-hour perimeter threats with 1-click triage actions."
                 },
-                { 
-                  icon: Layers, 
-                  title: "Burst Sequence Clustering", 
-                  desc: "Groups multi-shot camera trap bursts within 60s into unified biological events (30-min encounter windows) to eliminate double-counting." 
+                {
+                  icon: Layers,
+                  title: "Burst Sequence Clustering",
+                  desc: "Groups multi-shot camera trap bursts within 60s into unified biological events (30-min encounter windows) to eliminate double-counting."
                 },
-                { 
-                  icon: ShieldCheck, 
-                  title: "IUCN Red List & Anti-Poaching GPS", 
-                  desc: "Automatic conservation red-listing (CR, EN, VU) with role-based coordinate fuzzing protecting vulnerable rhino, tiger, and leopard habitats." 
+                {
+                  icon: ShieldCheck,
+                  title: "IUCN Red List & Anti-Poaching GPS",
+                  desc: "Automatic conservation red-listing (CR, EN, VU) with role-based coordinate fuzzing protecting vulnerable rhino, tiger, and leopard habitats."
                 },
-                { 
-                  icon: Battery, 
-                  title: "Station Fleet Health & Telemetry", 
-                  desc: "Zero-IoT passive telemetry: extracts hardware EXIF, ambient temperatures, and models lithium/alkaline depletion curves to schedule field maintenance." 
+                {
+                  icon: Battery,
+                  title: "Station Fleet Health & Telemetry",
+                  desc: "Zero-IoT passive telemetry: extracts hardware EXIF, ambient temperatures, and models lithium/alkaline depletion curves to schedule field maintenance."
                 },
-                { 
-                  icon: FileText, 
-                  title: "ESG Provenance Certification", 
-                  desc: "Generates SHA-256 sealed compliance reports and TDWG Camtrap DP 1.0 ZIP packages aligned with CSRD, TNFD, and nature credit standards." 
+                {
+                  icon: FileText,
+                  title: "ESG Provenance Certification",
+                  desc: "Generates SHA-256 sealed compliance reports and TDWG Camtrap DP 1.0 ZIP packages aligned with CSRD, TNFD, and nature credit standards."
                 }
               ].map((feature, i) => (
                 <div key={i} className="bg-surface p-7 rounded-2xl border border-border-subtle shadow-xs hover:border-accent-forest/50 hover:shadow-md transition-all duration-200 group">
@@ -164,7 +157,7 @@ export default function Home() {
             </div>
           </div>
         </section>
-        
+
         {/* Bottom CTA */}
         <section className="py-24 bg-accent-forest text-white">
           <div className="container mx-auto px-6 text-center max-w-3xl">
@@ -174,11 +167,7 @@ export default function Home() {
             <p className="text-lg text-white/90 mb-8 font-normal leading-relaxed">
               Join leading research institutes, national parks, and ecological researchers processing camera trap surveys with institutional-grade AI.
             </p>
-            <Link href="/register">
-              <Button size="lg" className="h-14 px-10 bg-white text-accent-forest hover:bg-white/90 rounded-full shadow-lg hover:shadow-xl transition-all font-semibold text-[16px]">
-                Create Free Account
-              </Button>
-            </Link>
+            <HomeHeroActions location="cta" />
           </div>
         </section>
       </main>
@@ -197,7 +186,7 @@ export default function Home() {
                 Institutional camera trap data management platform powered by modern computer vision, standardized on TDWG Camtrap DP and Darwin Core.
               </p>
             </div>
-            
+
             <div>
               <h4 className="font-semibold mb-4 text-xs tracking-wider uppercase text-foreground">Platform</h4>
               <ul className="space-y-3 text-sm text-muted-foreground">
@@ -206,7 +195,7 @@ export default function Home() {
                 <li><Link href="/support" className="hover:text-accent-forest transition-colors">Support &amp; FAQ</Link></li>
               </ul>
             </div>
-            
+
             <div>
               <h4 className="font-semibold mb-4 text-xs tracking-wider uppercase text-foreground">Legal &amp; Privacy</h4>
               <ul className="space-y-3 text-sm text-muted-foreground">
@@ -216,11 +205,12 @@ export default function Home() {
               </ul>
             </div>
           </div>
-          
+
           <div className="pt-8 border-t border-border-subtle flex flex-col md:flex-row items-center justify-between gap-4 text-xs text-muted-foreground">
             <p>© {new Date().getFullYear()} WildlifeData. Built for Wildlife Research &amp; Conservation.</p>
             <div className="flex gap-6">
               <Link href="/about-us" className="hover:text-foreground transition-colors">About</Link>
+              <Link href="/support" className="hover:text-foreground transition-colors">Support</Link>
               <Link href="/privacy" className="hover:text-foreground transition-colors">Privacy Policy</Link>
               <Link href="/terms" className="hover:text-foreground transition-colors">Terms of Service</Link>
               <Link href="/contact" className="hover:text-foreground transition-colors">Contact</Link>

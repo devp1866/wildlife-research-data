@@ -40,7 +40,7 @@ export default function RegisterPage() {
     } else {
       if (data.session) {
         // Email confirmation is disabled on the Supabase project
-        router.push("/explorer");
+        router.push("/dashboard");
       } else {
         // Email confirmation is enabled
         setSuccess("Registration successful! Please check your email to verify your account.");

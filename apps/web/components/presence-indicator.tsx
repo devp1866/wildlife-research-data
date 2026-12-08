@@ -1,9 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { useProject } from "@/contexts/ProjectContext";
-import { supabase } from "@/lib/supabase-client";
-import { type User as SupabaseUser } from "@supabase/supabase-js";
+import {
+  supabase,
+  getAuthSnapshot,
+  getServerAuthSnapshot,
+  subscribeAuth,
+} from "@/lib/supabase-client";
 import { User } from "lucide-react";
 import {
   Tooltip,
@@ -20,15 +24,14 @@ type PresenceState = {
 };
 
 export function PresenceIndicator() {
-  const [user, setUser] = useState<SupabaseUser | null>(null);
+  const { session } = useSyncExternalStore(
+    subscribeAuth,
+    getAuthSnapshot,
+    getServerAuthSnapshot
+  );
+  const user = session?.user ?? null;
   const { activeProject } = useProject();
   const [onlineUsers, setOnlineUsers] = useState<PresenceState[]>([]);
-
-  useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setUser(session?.user || null);
-    });
-  }, []);
 
   useEffect(() => {
     if (!user || !activeProject) {

@@ -35,6 +35,10 @@ Phase 8 (Production Hardening & UI/UX Polish) is now complete. The web platform 
 - Added migration `015_security_rls_hardening.sql` enabling RLS on `camera_maintenance_logs` and `sighting_audit_logs` and setting `ON DELETE SET NULL` on `sightings.verified_by`.
 - Added `Content-Security-Policy` in `apps/web/next.config.ts`, Open Redirect guard (`safeRedirectPath`) in login & MFA flows, localStorage cleanup on logout, and ML service hardening (50 MB cap, optional `X-Internal-API-Key`, restricted Pillow formats + pixel limit).
 - Upgraded vulnerable npm dependencies (`cross-spawn` in `apps/web` -> 0 vulnerabilities; `zod@^4.6.7` in `apps/api` -> 0 critical/high vulnerabilities) and added `.github/workflows/security.yml` (Gitleaks, Semgrep, npm audit, Trivy).
+- **Home/Dashboard Shell Unification & Boot Latency Optimization:**
+  - Converted `/` (`apps/web/app/page.tsx`) to a React Server Component with `HomeIcons` client boundary (`components/home-icons.tsx`) and adaptive signed-in workspace navigation (`components/auth-navigation.tsx`).
+  - Replaced duplicate `ProjectProvider`+`Sidebar` wrapping on info/legal/support pages with a unified adaptive header (`components/conditional-dashboard-wrapper.tsx`), relocated `/support` out of `(dashboard)` to `app/support/page.tsx`, and synced `robots.ts`, `public/robots.txt`, and `sitemap.ts`.
+  - Consolidated Supabase auth session lookups (`lib/supabase-client.ts` `getSyncSession` / `getCachedSession`), removed redundant boot waterfalls & RLS-blocked client queries in `ProjectContext.tsx`, added synchronous session fast-path in `AuthGuard`, upgraded `/dashboard` to cache-first via `query-cache.ts`, and ensured `LogoutButton` clears query cache & `wildlife_*` storage keys.
 
 ## Known Issues
 - Migrations `001` through `015` (notably `015_security_rls_hardening.sql`) must be run in the Supabase SQL Editor.

@@ -1,30 +1,31 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { Mail, MessageSquare, MapPin, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { AuthNavigation } from "@/components/auth-navigation";
 import { ConditionalDashboardWrapper } from "@/components/conditional-dashboard-wrapper";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { toast } from "sonner";
 
 export default function ContactPage() {
-  const publicHeader = (
-    <header className="w-full z-50 bg-base border-b border-border-subtle">
-      <div className="container mx-auto px-6 h-16 flex items-center justify-between">
-        <Link href="/" className="flex items-center gap-2">
-          <div className="h-8 w-8 bg-accent-forest rounded-md flex items-center justify-center text-white font-heading font-bold text-sm">
-            W
-          </div>
-          <span className="font-heading font-semibold text-lg tracking-tight">WildlifeData</span>
-        </Link>
-        <AuthNavigation />
-      </div>
-    </header>
-  );
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [subject, setSubject] = useState("");
+  const [message, setMessage] = useState("");
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    toast.success("Thank you for your message. Our team will review it shortly.");
+    setName("");
+    setEmail("");
+    setSubject("");
+    setMessage("");
+  };
 
   return (
-    <ConditionalDashboardWrapper publicHeader={publicHeader}>
+    <ConditionalDashboardWrapper>
       <div className="min-h-screen bg-base">
         <main className="max-w-4xl mx-auto py-16 px-6">
           <div className="mb-12 text-center">
@@ -43,16 +44,18 @@ export default function ContactPage() {
             <div className="space-y-8">
               <div className="bg-surface border border-border-subtle p-8 rounded-2xl">
                 <h3 className="text-2xl font-heading font-bold text-foreground mb-6">Contact Information</h3>
-                
+
                 <div className="space-y-6">
                   <div className="flex items-start gap-4">
                     <div className="h-10 w-10 bg-accent-forest/10 rounded-lg flex items-center justify-center shrink-0">
                       <Mail className="h-5 w-5 text-accent-forest" />
                     </div>
                     <div>
-                      <h4 className="font-semibold text-foreground">Email Support</h4>
-                      <p className="text-muted-foreground text-sm mt-1">For general inquiries and technical support.</p>
-                      <a href="mailto:support@wildlifedata.example.com" className="text-accent-amber hover:underline text-sm font-medium mt-1 inline-block">support@wildlifedata.example.com</a>
+                      <h4 className="font-semibold text-foreground">Research Support &amp; Help Desk</h4>
+                      <p className="text-muted-foreground text-sm mt-1">For technical help, security issues, and GDPR/DPDP requests.</p>
+                      <Link href="/support" className="text-accent-amber hover:underline text-sm font-medium mt-1 inline-block">
+                        Open Support Portal →
+                      </Link>
                     </div>
                   </div>
 
@@ -72,8 +75,8 @@ export default function ContactPage() {
                       <MapPin className="h-5 w-5 text-purple-500" />
                     </div>
                     <div>
-                      <h4 className="font-semibold text-foreground">Office Location</h4>
-                      <p className="text-muted-foreground text-sm mt-1">Global Headquarters<br/>San Francisco, CA</p>
+                      <h4 className="font-semibold text-foreground">Research Operations</h4>
+                      <p className="text-muted-foreground text-sm mt-1">Conservation Technology &amp; Ecological Data Systems</p>
                     </div>
                   </div>
                 </div>
@@ -83,25 +86,25 @@ export default function ContactPage() {
             {/* Contact Form */}
             <div className="bg-surface border border-border-subtle p-8 rounded-2xl shadow-sm">
               <h3 className="text-2xl font-heading font-bold text-foreground mb-6">Send a Message</h3>
-              <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); alert('Thank you for your message. We will get back to you soon.'); }}>
+              <form className="space-y-4" onSubmit={handleSubmit}>
                 <div className="space-y-2">
                   <label htmlFor="name" className="text-sm font-medium text-foreground">Full Name</label>
-                  <Input id="name" placeholder="Dr. Jane Doe" className="bg-surface-sunken border-border-subtle focus:border-accent-forest" required />
+                  <Input id="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Dr. Jane Doe" className="bg-surface-sunken border-border-subtle focus:border-accent-forest" required />
                 </div>
-                
+
                 <div className="space-y-2">
                   <label htmlFor="email" className="text-sm font-medium text-foreground">Email Address</label>
-                  <Input id="email" type="email" placeholder="jane@university.edu" className="bg-surface-sunken border-border-subtle focus:border-accent-forest" required />
+                  <Input id="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="jane@university.edu" className="bg-surface-sunken border-border-subtle focus:border-accent-forest" required />
                 </div>
 
                 <div className="space-y-2">
                   <label htmlFor="subject" className="text-sm font-medium text-foreground">Subject</label>
-                  <Input id="subject" placeholder="Project Setup Assistance" className="bg-surface-sunken border-border-subtle focus:border-accent-forest" required />
+                  <Input id="subject" value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Project Setup Assistance" className="bg-surface-sunken border-border-subtle focus:border-accent-forest" required />
                 </div>
 
                 <div className="space-y-2">
                   <label htmlFor="message" className="text-sm font-medium text-foreground">Message</label>
-                  <Textarea id="message" placeholder="How can we help you today?" className="min-h-30 bg-surface-sunken border-border-subtle focus:border-accent-forest" required />
+                  <Textarea id="message" value={message} onChange={(e) => setMessage(e.target.value)} placeholder="How can we help you today?" className="min-h-30 bg-surface-sunken border-border-subtle focus:border-accent-forest" required />
                 </div>
 
                 <Button type="submit" className="w-full bg-accent-forest hover:bg-accent-forest/90 text-white mt-4">
@@ -112,9 +115,15 @@ export default function ContactPage() {
           </div>
         </main>
 
-        <footer className="border-t border-border-subtle bg-surface py-12 mt-12">
-          <div className="container mx-auto px-6 text-center text-muted-foreground text-sm">
-            <p>© {new Date().getFullYear()} Wildlife Research Platform. Open Source Research Tools.</p>
+        <footer className="border-t border-border-subtle bg-surface py-10 mt-12">
+          <div className="container mx-auto px-6 text-center text-muted-foreground text-sm flex flex-col md:flex-row items-center justify-between gap-4">
+            <p>© {new Date().getFullYear()} WildlifeData. Open Source Research Tools.</p>
+            <div className="flex gap-6 justify-center">
+              <Link href="/about-us" className="hover:text-foreground transition-colors">About</Link>
+              <Link href="/support" className="hover:text-foreground transition-colors">Support</Link>
+              <Link href="/privacy" className="hover:text-foreground transition-colors">Privacy Policy</Link>
+              <Link href="/terms" className="hover:text-foreground transition-colors">Terms of Service</Link>
+            </div>
           </div>
         </footer>
       </div>
