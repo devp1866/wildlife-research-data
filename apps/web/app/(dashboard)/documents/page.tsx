@@ -410,7 +410,10 @@ export default function DocumentsPage() {
               {documents.map(doc => (
                 <div key={doc.id} className="group relative bg-surface border border-border-subtle rounded-md overflow-hidden hover:shadow-sm hover:border-accent-forest/50 transition-all flex flex-col h-48">
                   {/* Dedicated Options Dropdown — isolated sibling to prevent any click bubbling into preview */}
-                  <div className="absolute top-2 right-2 z-20">
+                  <div
+                    className="absolute top-2 right-2 z-20"
+                    onClick={(e) => e.stopPropagation()}
+                  >
                     <DropdownMenu>
                       <DropdownMenuTrigger 
                         title="Options" 

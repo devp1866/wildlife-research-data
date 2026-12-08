@@ -24,6 +24,7 @@ from app.services.inference import classify_species
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
+MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 
 
 @router.post("/classify", response_model=ClassifyResponse)
@@ -41,7 +42,7 @@ async def classify(
     if file.content_type not in allowed_types:
         raise HTTPException(
             status_code=422,
-            detail=f"Unsupported content type: {file.content_type}. Use JPEG, PNG, or WEBP."
+            detail="Unsupported content type. Use JPEG, PNG, or WEBP."
         )
 
     # Parse optional bounding box
@@ -57,6 +58,8 @@ async def classify(
 
     try:
         image_bytes = await file.read()
+        if not image_bytes or len(image_bytes) > MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail="Image size invalid or exceeds 50 MB limit.")
         result = await run_in_threadpool(classify_species, image_bytes, parsed_box)
 
         return ClassifyResponse(
@@ -64,6 +67,10 @@ async def classify(
             confidence=result["confidence"],
             top5=result["top5"],
         )
+    except HTTPException:
+        raise
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=f"Invalid image data: {str(e)}")
     except Exception as e:
         logger.exception(f"Classification failed: {e}")
-        raise HTTPException(status_code=500, detail=f"Classification failed: {str(e)}")
+        raise HTTPException(status_code=500, detail="Classification failed due to an internal error")

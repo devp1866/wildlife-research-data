@@ -8,8 +8,8 @@ export const createProject = async (req: AuthenticatedRequest, res: Response, ne
     const { name, description } = req.body;
     const userId = req.user.id;
 
-    if (!name) {
-      res.status(400).json({ error: { message: 'Project name is required' } });
+    if (typeof name !== 'string' || !name.trim() || name.trim().length > 120) {
+      res.status(400).json({ error: { message: 'Project name is required (max 120 characters)' } });
       return;
     }
 
@@ -24,8 +24,22 @@ export const createProject = async (req: AuthenticatedRequest, res: Response, ne
       
     if (userUpsertError) throw userUpsertError;
 
-    // Find or create an organization for the user
-    let orgId = req.body.org_id;
+    // Resolve organization securely: ignore arbitrary client org_id unless the user
+    // already holds an admin role on a project belonging to that org; otherwise use/create Default Org.
+    let orgId: string | undefined;
+    if (typeof req.body.org_id === 'string' && req.body.org_id.trim()) {
+      const { data: userAdminProjects } = await supabase
+        .from('project_members')
+        .select('projects!inner(org_id)')
+        .eq('user_id', userId)
+        .eq('role', 'admin')
+        .eq('projects.org_id', req.body.org_id.trim())
+        .limit(1);
+      if (userAdminProjects && userAdminProjects.length > 0) {
+        orgId = req.body.org_id.trim();
+      }
+    }
+
     if (!orgId) {
       const { data: existingOrgs, error: findOrgError } = await supabase.from('organizations').select('id').limit(1);
       if (findOrgError) throw findOrgError;
@@ -45,7 +59,11 @@ export const createProject = async (req: AuthenticatedRequest, res: Response, ne
     // Insert into projects table
     const { data: project, error: projectError } = await supabase
       .from('projects')
-      .insert({ org_id: orgId, name, description })
+      .insert({
+        org_id: orgId,
+        name: name.trim(),
+        description: typeof description === 'string' ? description.trim().slice(0, 1000) : null,
+      })
       .select()
       .single();
 

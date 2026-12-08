@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { FileText, ArrowLeft } from 'lucide-react';
 
 export default function TermsPage() {
-  const lastUpdated = '2026-08-01';
+  const lastUpdated = '2026-12-02';
 
   return (
     <div className="min-h-screen bg-base">
@@ -88,12 +88,12 @@ export default function TermsPage() {
           </section>
 
           <section>
-            <h2 className="font-heading font-semibold text-lg mb-3">8. Contact</h2>
+            <h2 className="font-heading font-semibold text-lg mb-3">8. Governance, Compliance &amp; Contact</h2>
             <p className="text-muted-foreground text-sm">
-              Questions?{' '}
-              <a href="mailto:legal@wildlifedata.example" className="text-accent-forest hover:underline">
-                legal@wildlifedata.example
-              </a>
+              Institutional organizations deploying WildlifeData as a Data Controller/Fiduciary remain responsible for obtaining field capture permissions and ethical wildlife research clearances. Questions? Reach out via our{' '}
+              <Link href="/contact" className="text-accent-forest hover:underline">
+                Contact &amp; Grievance Support page
+              </Link>.
             </p>
           </section>
         </div>

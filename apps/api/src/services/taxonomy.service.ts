@@ -1,4 +1,5 @@
 import { supabase } from '../db/supabase';
+import { sanitizePostgrestValue } from '../utils/security';
 
 export interface ResolvedTaxonomy {
   scientificName: string;
@@ -213,11 +214,16 @@ export async function getOrCreateSpecies(commonName: string): Promise<{
     throw new Error('Invalid species name');
   }
 
+  const safeQuery = sanitizePostgrestValue(trimmed);
+  if (!safeQuery) {
+    throw new Error('Invalid species name');
+  }
+
   // 1. Search existing record by common name or scientific name
   const { data: existing } = await supabase
     .from('species')
     .select('id, common_name, scientific_name, conservation_status')
-    .or(`common_name.ilike.${trimmed},scientific_name.ilike.${trimmed}`)
+    .or(`common_name.ilike.${safeQuery},scientific_name.ilike.${safeQuery}`)
     .maybeSingle();
 
   if (existing) {

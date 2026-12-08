@@ -10,6 +10,15 @@ export function LogoutButton({ collapsed = false }: { collapsed?: boolean }) {
 
   const handleLogout = async () => {
     await supabase.auth.signOut();
+    if (typeof window !== 'undefined') {
+      try {
+        Object.keys(localStorage)
+          .filter(k => k.startsWith('wildlife_'))
+          .forEach(k => localStorage.removeItem(k));
+      } catch {
+        // Non-fatal
+      }
+    }
     router.push("/login");
   };
 

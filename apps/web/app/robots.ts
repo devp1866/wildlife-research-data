@@ -1,12 +1,25 @@
-import { MetadataRoute } from 'next'
+import { MetadataRoute } from 'next';
 
 export default function robots(): MetadataRoute.Robots {
   return {
     rules: {
       userAgent: '*',
-      allow: '/',
-      disallow: ['/dashboard/', '/explorer/', '/api/'], // Protect authenticated/data routes
+      allow: ['/', '/about-us', '/contact', '/privacy', '/terms'],
+      disallow: [
+        '/dashboard/',
+        '/explorer/',
+        '/review/',
+        '/map/',
+        '/cameras/',
+        '/tags/',
+        '/analytics/',
+        '/documents/',
+        '/settings/',
+        '/invitations/',
+        '/verify-mfa/',
+        '/api/',
+      ],
     },
     sitemap: 'https://wildlife-research.org/sitemap.xml',
-  }
+  };
 }

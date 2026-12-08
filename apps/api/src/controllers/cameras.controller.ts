@@ -1,17 +1,12 @@
 import { Response, NextFunction } from 'express';
 import { supabase } from '../db/supabase';
 import { AuthenticatedRequest } from '../middleware/auth.middleware';
+import { assertResourceInProject, assertValidUuid, validateLatLng } from '../utils/security';
 
-// ---------------------------------------------------------------------------
-// Coordinate validation — server-side, not just client-side
-// ---------------------------------------------------------------------------
+// Coordinate validation helper (server-side, finite bounds)
 function validateCoordinates(lat: unknown, lng: unknown): string | null {
-  const latNum = Number(lat);
-  const lngNum = Number(lng);
-  if (isNaN(latNum) || isNaN(lngNum)) return 'lat and lng must be numbers';
-  if (latNum < -90 || latNum > 90) return 'lat must be between -90 and 90';
-  if (lngNum < -180 || lngNum > 180) return 'lng must be between -180 and 180';
-  return null;
+  const res = validateLatLng(lat, lng);
+  return 'error' in res ? res.error : null;
 }
 
 import { parseWkbPoint } from '../utils/geo';
@@ -95,6 +90,7 @@ export const createCamera = async (req: AuthenticatedRequest, res: Response, nex
 export const updateCamera = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
     const { projectId, cameraId } = req.params;
+    assertValidUuid(cameraId, 'cameraId');
     const { name, location, install_date, is_demo } = req.body;
 
     // Verify the camera belongs to this project (prevents cross-project tampering)
@@ -139,8 +135,6 @@ export const updateCamera = async (req: AuthenticatedRequest, res: Response, nex
     if (req.body.maintenance_interval_days !== undefined) updatePayload.maintenance_interval_days = Number(req.body.maintenance_interval_days);
     if (req.body.hardware_notes !== undefined) updatePayload.hardware_notes = req.body.hardware_notes;
 
-    console.log('UPDATING CAMERA', cameraId, 'WITH PAYLOAD:', updatePayload);
-
     const { data, error } = await supabase
       .from('cameras')
       .update(updatePayload)
@@ -148,8 +142,6 @@ export const updateCamera = async (req: AuthenticatedRequest, res: Response, nex
       .eq('project_id', projectId)
       .select()
       .single();
-
-    console.log('UPDATED CAMERA RESULT:', data, 'ERROR:', error);
 
     if (error) throw error;
     res.json({ data });
@@ -271,6 +263,7 @@ export const getCameraHealth = async (req: AuthenticatedRequest, res: Response, 
 export const logMaintenance = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
     const { projectId, cameraId } = req.params;
+    await assertResourceInProject('cameras', cameraId, projectId, 'Camera');
     const { action_type, battery_type, battery_level_before, sd_card_status, notes } = req.body;
 
     if (!action_type) {
@@ -304,6 +297,7 @@ export const logMaintenance = async (req: AuthenticatedRequest, res: Response, n
 export const getMaintenanceLogs = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
     const { projectId, cameraId } = req.params;
+    await assertResourceInProject('cameras', cameraId, projectId, 'Camera');
     const logs = await getCameraMaintenanceLogs(projectId, cameraId);
     res.json({ data: logs });
   } catch (error) {

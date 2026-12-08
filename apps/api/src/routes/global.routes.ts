@@ -1,21 +1,23 @@
-import { Router } from 'express';
+import { Router, NextFunction } from 'express';
 import { getSpecies } from '../controllers/species.controller';
 import { createProject } from '../controllers/projects.controller';
-import { syncUser } from '../controllers/users.controller';
+import { syncUser, exportMyData, deleteMyAccount } from '../controllers/users.controller';
 import { authMiddleware, AuthenticatedRequest } from '../middleware/auth.middleware';
 import { getMyPendingInvites, acceptInvite, rejectInvite } from '../controllers/invites.controller';
 import { supabase } from '../db/supabase';
 
 const router = Router();
 
-// Users
+// Users & GDPR Data Subject Rights (DSR)
 router.post('/users/sync', authMiddleware, syncUser);
+router.get('/users/me/export', authMiddleware, exportMyData);
+router.delete('/users/me', authMiddleware, deleteMyAccount);
 
 // Projects
 router.post('/projects', authMiddleware, createProject);
 
 // Get all projects the user is a member of
-router.get('/projects', authMiddleware, async (req: AuthenticatedRequest, res) => {
+router.get('/projects', authMiddleware, async (req: AuthenticatedRequest, res, next: NextFunction) => {
   try {
     const { data, error } = await supabase
       .from('project_members')
@@ -30,9 +32,8 @@ router.get('/projects', authMiddleware, async (req: AuthenticatedRequest, res) =
     }));
     
     res.json(projects);
-  } catch (err: any) {
-    console.error("Error fetching projects:", err);
-    res.status(500).json({ error: err.message });
+  } catch (err) {
+    next(err);
   }
 });
 

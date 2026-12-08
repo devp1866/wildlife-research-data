@@ -1,0 +1,71 @@
+name: Security & Compliance Audit
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+  schedule:
+    # Weekly Sunday 03:00 UTC automated CVE & SAST check
+    - cron: '0 3 * * 0'
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  secret-scan:
+    name: Secret Detection (Gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  sast-scan:
+    name: Static Security Analysis (Semgrep)
+    runs-on: ubuntu-latest
+    container:
+      image: semgrep/semgrep
+    steps:
+      - uses: actions/checkout@v4
+      - run: semgrep ci
+        env:
+          SEMGREP_RULES: >-
+            p/owasp-top-ten
+            p/typescript
+            p/python
+            p/nextjs
+            p/express
+
+  dependency-audit:
+    name: Dependency & Filesystem Vulnerability Scan (Trivy + npm audit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Audit apps/web npm dependencies (fail on critical)
+        working-directory: apps/web
+        run: npm audit --audit-level=critical
+      - name: Audit apps/api npm dependencies
+        working-directory: apps/api
+        run: npm audit --audit-level=critical
+      - name: Run Trivy filesystem vulnerability & misconfig scan (blocking on CRITICAL)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: 'fs'
+          scan-ref: '.'
+          severity: 'CRITICAL'
+          exit-code: '1'
+      - name: Run Trivy advisory scan (HIGH & MEDIUM visibility)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: 'fs'
+          scan-ref: '.'
+          severity: 'HIGH,MEDIUM'
+          exit-code: '0'

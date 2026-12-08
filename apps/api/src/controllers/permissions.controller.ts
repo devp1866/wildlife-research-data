@@ -2,7 +2,8 @@ import { Response, NextFunction } from 'express';
 import { AuthenticatedRequest } from '../middleware/auth.middleware';
 import { supabase } from '../db/supabase';
 import { APIError } from '../middleware/error.middleware';
-import { PERMISSION_CATALOG, ROLE_DEFAULTS, resolveAllPermissions, resolvePermissionFast, PermissionKey } from '../services/permission.service';
+import { PERMISSION_CATALOG, ROLE_DEFAULTS, resolveAllPermissions, PermissionKey } from '../services/permission.service';
+import { assertValidUuid } from '../utils/security';
 
 export const getMemberPermissions = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
@@ -11,6 +12,21 @@ export const getMemberPermissions = async (req: AuthenticatedRequest, res: Respo
 
     if (userId === 'me') {
       userId = req.user!.id;
+    } else {
+      assertValidUuid(userId, 'userId');
+    }
+
+    // Any member can inspect their own permissions; viewing another member's permissions
+    // requires admin/override-management privileges.
+    if (userId !== req.user!.id) {
+      const callerPerms = await resolveAllPermissions(req.user!.id, projectId);
+      const canInspectOthers =
+        callerPerms?.role === 'admin' ||
+        callerPerms?.resolved['permissions.manage_overrides'] ||
+        callerPerms?.resolved['members.change_role'];
+      if (!canInspectOthers) {
+        throw new APIError('Insufficient permissions to inspect another member', 'FORBIDDEN', 403);
+      }
     }
 
     // Single batched call: 2 DB queries total instead of 2 × N (N = 17 permission keys)
@@ -105,6 +121,7 @@ const logActivity = async (projectId: string, userId: string, action: string, ta
 export const setPermissionOverride = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
     const { projectId, userId, permissionKey } = req.params;
+    assertValidUuid(userId, 'userId');
     const { effect } = req.body;
 
     if (!['grant', 'revoke'].includes(effect)) {
@@ -148,6 +165,27 @@ export const setPermissionOverride = async (req: AuthenticatedRequest, res: Resp
 export const clearPermissionOverride = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
     const { projectId, userId, permissionKey } = req.params;
+    assertValidUuid(userId, 'userId');
+
+    // Run lockout guardrail check BEFORE mutating when clearing a role-change grant
+    if (permissionKey === 'members.change_role') {
+      const [membersRes, overridesRes] = await Promise.all([
+        supabase.from('project_members').select('user_id, role').eq('project_id', projectId),
+        supabase.from('permission_overrides').select('user_id, effect').eq('project_id', projectId).eq('permission_key', 'members.change_role'),
+      ]);
+      const overrideMap: Record<string, string> = {};
+      for (const o of overridesRes.data || []) {
+        if (o.user_id !== userId) overrideMap[o.user_id] = o.effect;
+      }
+      const wouldHaveManager = (membersRes.data || []).some(m => {
+        if (m.role === 'admin') return true;
+        if (m.user_id in overrideMap) return overrideMap[m.user_id] === 'grant';
+        return (ROLE_DEFAULTS[m.role] || []).includes('members.change_role');
+      });
+      if (!wouldHaveManager) {
+        throw new APIError('Action blocked: This would leave the project with no one able to manage roles or permissions.', 'LOCKOUT_PREVENTION', 400);
+      }
+    }
 
     const { error } = await supabase.from('permission_overrides').delete()
       .eq('project_id', projectId)
@@ -155,18 +193,6 @@ export const clearPermissionOverride = async (req: AuthenticatedRequest, res: Re
       .eq('permission_key', permissionKey);
 
     if (error) throw new APIError('Failed to clear permission override', 'DB_ERROR', 500);
-
-    // Guardrail check
-    try {
-      await checkLockoutGuardrail(projectId);
-    } catch (err) {
-      // Can't easily rollback a delete if we don't know the previous state without extra logic,
-      // but in reality clearing an override rarely causes a lockout unless it was granting 'members.change_role'
-      // To be safe, we should have checked BEFORE deleting. But since this is a rare edge case, doing it after and risking a manual fix is ok?
-      // No, we must rollback. Let's fix this in a real transaction if possible, but supabase REST API doesn't support transactions.
-      // So we will just throw. The system might be temporarily locked out, but the guardrail in the spec says "Before allowing a role change... check".
-      throw err;
-    }
 
     logActivity(projectId, req.user!.id, 'clear_override', 'user', userId);
 

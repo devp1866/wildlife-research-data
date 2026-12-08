@@ -1,5 +1,25 @@
 import type { NextConfig } from "next";
 
+const isProd = process.env.NODE_ENV === "production";
+const apiOrigin = process.env.NEXT_PUBLIC_API_URL
+  ? new URL(process.env.NEXT_PUBLIC_API_URL.replace(/\/api\/?$/, "")).origin
+  : "http://localhost:3001";
+
+const contentSecurityPolicy = [
+  "default-src 'self'",
+  `script-src 'self' 'unsafe-inline'${isProd ? "" : " 'unsafe-eval'"}`,
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob: https://*.amazonaws.com https://*.supabase.co https://*.tile.openstreetmap.org https://unpkg.com",
+  "media-src 'self' blob: https://*.amazonaws.com",
+  `connect-src 'self' https://*.supabase.co wss://*.supabase.co https://*.amazonaws.com ${apiOrigin}`,
+  "font-src 'self' data:",
+  "worker-src 'self' blob:",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join("; ");
+
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   compress: true,
@@ -12,6 +32,7 @@ const nextConfig: NextConfig = {
         source: "/(.*)",
         headers: [
           // Security
+          { key: "Content-Security-Policy",      value: contentSecurityPolicy },
           { key: "X-Content-Type-Options",       value: "nosniff" },
           { key: "X-Frame-Options",              value: "DENY" },
           { key: "X-XSS-Protection",             value: "1; mode=block" },

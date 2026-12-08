@@ -12,7 +12,7 @@ import permissionsRoutes from './permissions.routes';
 
 const upload = multer({ 
   storage: multer.memoryStorage(),
-  limits: { fileSize: 50 * 1024 * 1024 } // 50MB max
+  limits: { fileSize: 50 * 1024 * 1024, files: 1 } // 50MB max, single file per request
 });
 
 const router = Router({ mergeParams: true });

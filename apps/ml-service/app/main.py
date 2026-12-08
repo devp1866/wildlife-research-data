@@ -2,10 +2,11 @@
 main.py — FastAPI application entry point for the Wildlife Research ML Service.
 """
 
+import hmac
 import logging
 import os
 import torch
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, Header, HTTPException
 from app.routers import detect, classify
 
 logging.basicConfig(
@@ -15,15 +16,24 @@ logging.basicConfig(
 
 logger = logging.getLogger(__name__)
 
+
+def verify_internal_api_key(x_internal_api_key: str | None = Header(default=None)):
+    """
+    Optional shared-secret defense-in-depth between the Node API Gateway and ML Service.
+    Active whenever API_KEY is configured in the environment.
+    """
+    expected = os.environ.get("API_KEY", "").strip()
+    if expected:
+        if not x_internal_api_key or not hmac.compare_digest(x_internal_api_key, expected):
+            raise HTTPException(status_code=401, detail="Unauthorized internal client")
+
+
 # ── CPU Performance Optimization ──────────────────────────────────────────────
-# Set PyTorch to use all available CPU cores for inference.
-# This is the most impactful single change for CPU-only machines.
 cpu_count = os.cpu_count() or 4
 torch.set_num_threads(cpu_count)
 torch.set_grad_enabled(False)  # Inference only — disable gradient tracking globally
 logger.info(f"PyTorch configured: {cpu_count} CPU threads, gradients disabled")
 
-# Detect CUDA availability once at startup
 _HAS_CUDA = torch.cuda.is_available()
 _DEVICE = "gpu" if _HAS_CUDA else "cpu"
 _RECOMMENDED_CONCURRENCY = int(os.environ.get("ML_CONCURRENCY_OVERRIDE", "3" if _HAS_CUDA else "1"))
@@ -33,6 +43,8 @@ if _HAS_CUDA:
     logger.info(f"GPU: {torch.cuda.get_device_name(0)}")
 # ──────────────────────────────────────────────────────────────────────────────
 
+_IS_PROD = os.environ.get("ENV", os.environ.get("NODE_ENV", "")).lower() == "production"
+
 app = FastAPI(
     title="Wildlife Research ML Service",
     description=(
@@ -41,11 +53,14 @@ app = FastAPI(
         "Node.js API worker only."
     ),
     version="0.5.0",
+    docs_url=None if _IS_PROD else "/docs",
+    redoc_url=None if _IS_PROD else "/redoc",
+    openapi_url=None if _IS_PROD else "/openapi.json",
 )
 
-# Register routers
-app.include_router(detect.router)
-app.include_router(classify.router)
+# Register routers protected by internal API key check (when configured)
+app.include_router(detect.router, dependencies=[Depends(verify_internal_api_key)])
+app.include_router(classify.router, dependencies=[Depends(verify_internal_api_key)])
 
 
 @app.get("/health")

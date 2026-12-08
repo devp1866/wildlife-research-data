@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardFooter } from "@/components/ui/card";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
+import { safeRedirectPath } from "@/lib/utils";
 
 function LoginForm() {
   const [email, setEmail] = useState("");
@@ -36,9 +37,8 @@ function LoginForm() {
       } catch {
         // MFA check failed non-fatally — proceed to dashboard
       }
-      // Honour redirect param (e.g. bounced from auth-guarded page), fallback to /dashboard
-      const redirect = searchParams.get('redirect');
-      const destination = redirect && redirect.startsWith('/') ? redirect : '/dashboard';
+      // Honour redirect param safely (prevent open redirect), fallback to /dashboard
+      const destination = safeRedirectPath(searchParams.get('redirect'), '/dashboard');
       router.push(destination);
     }
   };

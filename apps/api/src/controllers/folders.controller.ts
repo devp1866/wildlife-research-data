@@ -2,6 +2,7 @@ import { Response, NextFunction } from 'express';
 import { supabase } from '../db/supabase';
 import { AuthenticatedRequest } from '../middleware/auth.middleware';
 import { deleteFile } from '../services/storage.service';
+import { assertResourceInProject, assertValidUuid } from '../utils/security';
 
 // Recursively builds the folder tree from a flat list
 const buildTree = (folders: any[], parentId: string | null = null): any[] => {
@@ -69,6 +70,9 @@ export const createFolder = async (req: AuthenticatedRequest, res: Response, nex
 
     const rawParent = parent_folder_id || parent_id;
     const parentFolderId = (typeof rawParent === 'string' && rawParent.trim() !== '' && rawParent !== 'null' && rawParent !== 'undefined') ? rawParent.trim() : null;
+    if (parentFolderId) {
+      await assertResourceInProject('folders', parentFolderId, projectId, 'Parent folder');
+    }
     
     const { data, error } = await supabase
       .from('folders')
@@ -96,7 +100,15 @@ export const createFolder = async (req: AuthenticatedRequest, res: Response, nex
 export const updateFolder = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
     const { projectId, folderId } = req.params;
+    assertValidUuid(folderId, 'folderId');
     const { name, parent_folder_id, version } = req.body;
+
+    if (parent_folder_id) {
+      if (parent_folder_id === folderId) {
+        return res.status(400).json({ error: 'VALIDATION_ERROR', message: 'A folder cannot be its own parent.' });
+      }
+      await assertResourceInProject('folders', parent_folder_id, projectId, 'Parent folder');
+    }
     
     const updatePayload: Record<string, unknown> = {
       name,

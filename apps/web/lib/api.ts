@@ -1170,4 +1170,30 @@ export async function fetchProvenanceCertificate(projectId: string): Promise<Pro
   return body.data;
 }
 
+// ---------------------------------------------------------------------------
+// GDPR / DPDP Data Subject Rights (Personal Export & Account Deletion)
+// ---------------------------------------------------------------------------
+
+export async function exportPersonalData(): Promise<Blob> {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`${getApiUrl()}/users/me/export`, { headers });
+  if (!res.ok) throw new Error('Failed to export personal data');
+  return res.blob();
+}
+
+export async function deleteMyAccount(confirm: string): Promise<{ success: boolean; message: string }> {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`${getApiUrl()}/users/me`, {
+    method: 'DELETE',
+    headers,
+    body: JSON.stringify({ confirm }),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body?.error?.message ?? 'Failed to delete account');
+  }
+  return res.json();
+}
+
+
 

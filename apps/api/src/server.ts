@@ -46,6 +46,15 @@ if (missingEnv.length > 0) {
 const app = express();
 const port = process.env.PORT || 3001;
 
+// Respect reverse proxy X-Forwarded-For in production (e.g., Nginx -> Express)
+// so express-rate-limit identifies individual clients instead of one shared proxy IP.
+const trustProxyHops = process.env.TRUST_PROXY_HOPS !== undefined
+  ? Number(process.env.TRUST_PROXY_HOPS)
+  : (process.env.NODE_ENV === 'production' ? 1 : 0);
+if (Number.isFinite(trustProxyHops) && trustProxyHops > 0) {
+  app.set('trust proxy', trustProxyHops);
+}
+
 // ─── Security Middleware ───────────────────────────────────────────────────────
 // helmet: sets secure HTTP headers (disables X-Powered-By, sets sane CSP/HSTS defaults)
 app.use(helmet({
@@ -68,7 +77,7 @@ app.use(cors({
   credentials: true,
 }));
 
-app.use(express.json());
+app.use(express.json({ limit: '1mb' }));
 app.use(compression()); // gzip all responses — reduces payload size 60–80%
 
 // General rate limit: 1000 req per 15 min per IP
@@ -137,8 +146,9 @@ if (process.env.NODE_ENV !== 'production') {
   });
 }
 
-// Apply tighter auth rate limit to auth-related endpoints
+// Apply tighter rate limit to auth & account-deletion endpoints
 app.use('/api/users/sync', authLimiter);
+app.use('/api/users/me', authLimiter);
 // Upload endpoints
 app.use('/api/projects/:projectId/sightings/upload', uploadLimiter);
 app.use('/api/projects/:projectId/documents/upload', uploadLimiter);

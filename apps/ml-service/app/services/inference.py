@@ -22,13 +22,19 @@ SpeciesNet API contract (v5.x):
 import io
 import logging
 import time
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
 import numpy as np
 import torch
 from PIL import Image, ImageFile
 
+if TYPE_CHECKING:
+    from speciesnet import SpeciesNetClassifier
+
 ImageFile.LOAD_TRUNCATED_IMAGES = True
+# Prevent decompression bomb attacks while permitting high-resolution camera traps (up to 100 MP)
+Image.MAX_IMAGE_PIXELS = 100_000_000
+ALLOWED_PIL_FORMATS = ("JPEG", "PNG", "WEBP")
 
 logger = logging.getLogger(__name__)
 
@@ -81,7 +87,7 @@ def _preprocess_for_inference(image_bytes: bytes) -> bytes:
         with no meaningful accuracy gain
     NOTE: The ORIGINAL file in S3 is NEVER modified. This resize is in-memory only.
     """
-    img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+    img = Image.open(io.BytesIO(image_bytes), formats=ALLOWED_PIL_FORMATS).convert("RGB")
     max_dim = max(img.size)
 
     if max_dim <= 1280:
@@ -113,7 +119,7 @@ def detect_animals(image_bytes: bytes) -> dict:
         # Resize in-memory before inference (3–4× speedup on large camera trap images)
         inference_bytes = _preprocess_for_inference(image_bytes)
 
-        img = Image.open(io.BytesIO(inference_bytes)).convert("RGB")
+        img = Image.open(io.BytesIO(inference_bytes), formats=ALLOWED_PIL_FORMATS).convert("RGB")
         img_w, img_h = img.size
 
         img_arr = np.array(img)
@@ -255,7 +261,7 @@ def classify_species(image_bytes: Optional[bytes] = None, box: Optional[dict] = 
         if pil_img is not None:
             img = pil_img.copy()
         elif image_bytes is not None:
-            img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+            img = Image.open(io.BytesIO(image_bytes), formats=ALLOWED_PIL_FORMATS).convert("RGB")
         else:
             raise ValueError("Either image_bytes or pil_img must be provided.")
 

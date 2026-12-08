@@ -1,6 +1,7 @@
 import { Response, NextFunction } from 'express';
 import { supabase } from '../db/supabase';
 import { AuthenticatedRequest } from '../middleware/auth.middleware';
+import { assertResourceInProject, assertValidUuid } from '../utils/security';
 
 export const getTags = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
@@ -22,6 +23,7 @@ export const getTags = async (req: AuthenticatedRequest, res: Response, next: Ne
 export const getSightingCountForTag = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
     const { projectId, tagId } = req.params;
+    await assertResourceInProject('tags', tagId, projectId, 'Tag');
     const { count, error } = await supabase
       .from('sighting_tags')
       .select('sighting_id', { count: 'exact', head: true })
@@ -38,10 +40,14 @@ export const createTag = async (req: AuthenticatedRequest, res: Response, next: 
   try {
     const { projectId } = req.params;
     const { name, color } = req.body;
+
+    if (typeof name !== 'string' || !name.trim() || name.trim().length > 80) {
+      return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Tag name is required (max 80 characters).' } });
+    }
     
     const { data, error } = await supabase
       .from('tags')
-      .insert({ project_id: projectId, name, color: color || '#B5720B' })
+      .insert({ project_id: projectId, name: name.trim(), color: color || '#B5720B' })
       .select()
       .single();
       
@@ -60,6 +66,7 @@ export const createTag = async (req: AuthenticatedRequest, res: Response, next: 
 export const updateTag = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
     const { projectId, tagId } = req.params;
+    assertValidUuid(tagId, 'tagId');
     const { name, color, version } = req.body;
     
     const updatePayload: Record<string, unknown> = {

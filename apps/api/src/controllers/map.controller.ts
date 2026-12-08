@@ -4,17 +4,15 @@ import { AuthenticatedRequest } from '../middleware/auth.middleware';
 import { getPresignedDownloadUrl } from '../services/storage.service';
 import { parseWkbPoint } from '../utils/geo';
 import { obfuscateCoords } from './sightings.controller';
+import { assertValidUuid } from '../utils/security';
 
 // --- Helpers ---
 
-/**
- * Parse bbox query param: "lng_min,lat_min,lng_max,lat_max"
- * Returns a PostGIS ST_MakeEnvelope(..., 4326) string for use in RPC calls.
- */
 function parseBbox(bbox: string): { lngMin: number; latMin: number; lngMax: number; latMax: number } | null {
   const parts = bbox.split(',').map(Number);
-  if (parts.length !== 4 || parts.some(isNaN)) return null;
+  if (parts.length !== 4 || parts.some(n => !Number.isFinite(n))) return null;
   const [lngMin, latMin, lngMax, latMax] = parts;
+  if (latMin < -90 || latMax > 90 || lngMin < -180 || lngMax > 180) return null;
   return { lngMin, latMin, lngMax, latMax };
 }
 
@@ -174,12 +172,13 @@ export const getMapSightings = async (req: AuthenticatedRequest, res: Response, 
 export const getMapSightingDetail = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
     const { projectId, sightingId } = req.params;
+    assertValidUuid(sightingId, 'sightingId');
 
     const { data: sighting, error } = await supabase
       .from('sightings')
       .select(`
         *,
-        species ( common_name, scientific_name ),
+        species ( common_name, scientific_name, conservation_status ),
         cameras ( name, location, is_demo ),
         sighting_tags ( tag_id )
       `)
@@ -197,15 +196,36 @@ export const getMapSightingDetail = async (req: AuthenticatedRequest, res: Respo
       mediaUrl = await getPresignedDownloadUrl(sighting.s3_object_key);
     }
 
+    let loc = typeof sighting.location === 'string' ? parseWkbPoint(sighting.location) : sighting.location;
+    let camLoc = sighting.cameras && typeof sighting.cameras.location === 'string'
+      ? parseWkbPoint(sighting.cameras.location)
+      : sighting.cameras?.location;
+
+    // Anti-poaching IUCN CR/EN coordinate protection for viewer role
+    const isRestrictedRole = req.userRole === 'viewer';
+    const statusCat = (sighting.species as { conservation_status?: string | null } | null)?.conservation_status;
+    let isObfuscated = false;
+
+    if (isRestrictedRole && (statusCat === 'CR' || statusCat === 'EN')) {
+      if (loc?.coordinates) {
+        const [fuzzedLat, fuzzedLng] = obfuscateCoords(loc.coordinates[1], loc.coordinates[0], sighting.id);
+        loc = { type: 'Point', coordinates: [fuzzedLng, fuzzedLat] };
+        isObfuscated = true;
+      }
+      if (camLoc?.coordinates) {
+        const [fuzzedLat, fuzzedLng] = obfuscateCoords(camLoc.coordinates[1], camLoc.coordinates[0], sighting.id);
+        camLoc = { type: 'Point', coordinates: [fuzzedLng, fuzzedLat] };
+        isObfuscated = true;
+      }
+    }
+
     const parsedSighting = {
       ...sighting,
-      location: typeof sighting.location === 'string' ? parseWkbPoint(sighting.location) : sighting.location,
+      location: loc,
+      is_obfuscated: isObfuscated,
+      cameras: sighting.cameras ? { ...sighting.cameras, location: camLoc } : sighting.cameras,
       mediaUrl
     };
-
-    if (parsedSighting.cameras && typeof parsedSighting.cameras.location === 'string') {
-      parsedSighting.cameras.location = parseWkbPoint(parsedSighting.cameras.location);
-    }
 
     res.json({ data: parsedSighting });
   } catch (error) {
@@ -232,7 +252,7 @@ export const exportMapGeoJSON = async (req: AuthenticatedRequest, res: Response,
         location_source,
         metadata,
         notes,
-        species ( common_name, scientific_name ),
+        species ( common_name, scientific_name, conservation_status ),
         sighting_tags ( tag_id ),
         cameras ( name )
       `)
@@ -288,15 +308,26 @@ export const exportMapGeoJSON = async (req: AuthenticatedRequest, res: Response,
     const { data: sightings, error } = await query;
     if (error) throw error;
 
+    const isRestrictedRole = req.userRole === 'viewer';
+
     const features = (sightings || []).map((s: Record<string, unknown>) => {
       let loc = s.location as { coordinates?: [number, number] } | null;
       if (typeof s.location === 'string') {
         loc = parseWkbPoint(s.location);
       }
-      const coords = loc?.coordinates;
+      let coords = loc?.coordinates;
       const meta = s.metadata as Record<string, unknown> | null;
-      const speciesInfo = s.species as { common_name?: string; scientific_name?: string } | null;
+      const speciesInfo = s.species as { common_name?: string; scientific_name?: string; conservation_status?: string | null } | null;
       const cameraInfo = s.cameras as { name?: string; is_demo?: boolean } | null;
+
+      let isObfuscated = false;
+      const statusCat = speciesInfo?.conservation_status;
+      if (isRestrictedRole && (statusCat === 'CR' || statusCat === 'EN') && coords) {
+        const [fuzzedLat, fuzzedLng] = obfuscateCoords(coords[1], coords[0], s.id as string);
+        coords = [fuzzedLng, fuzzedLat];
+        isObfuscated = true;
+      }
+
       return {
         type: 'Feature',
         geometry: coords ? {
@@ -308,6 +339,7 @@ export const exportMapGeoJSON = async (req: AuthenticatedRequest, res: Response,
           status: s.status,
           species: speciesInfo?.common_name ?? null,
           scientific_name: speciesInfo?.scientific_name ?? null,
+          is_obfuscated: isObfuscated,
           confidence: (meta?.confidence as number) ?? null,
           timestamp: s.timestamp,
           location_source: s.location_source,

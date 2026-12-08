@@ -20,6 +20,7 @@ from app.services.inference import detect_animals, analyze_image
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
+MAX_UPLOAD_BYTES = 50 * 1024 * 1024  # 50 MB
 
 
 @router.post("/detect", response_model=DetectResponse)
@@ -32,11 +33,13 @@ async def detect(file: UploadFile = File(...)) -> DetectResponse:
     if file.content_type not in allowed_types:
         raise HTTPException(
             status_code=422,
-            detail=f"Unsupported content type: {file.content_type}. Use JPEG, PNG, or WEBP."
+            detail="Unsupported content type. Use JPEG, PNG, or WEBP."
         )
 
     try:
         image_bytes = await file.read()
+        if not image_bytes or len(image_bytes) > MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail="Image size invalid or exceeds 50 MB limit.")
         result = await run_in_threadpool(detect_animals, image_bytes)
 
         boxes = [BoundingBox(**b) for b in result["boxes"]]
@@ -59,12 +62,16 @@ async def detect(file: UploadFile = File(...)) -> DetectResponse:
             boxes=boxes,
             human_activity=ha_info,
         )
+    except HTTPException:
+        raise
     except FileNotFoundError as e:
         logger.error(f"Model not found: {e}")
-        raise HTTPException(status_code=503, detail=str(e))
+        raise HTTPException(status_code=503, detail="ML model temporarily unavailable")
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=f"Invalid image data: {str(e)}")
     except Exception as e:
         logger.exception(f"Detection failed: {e}")
-        raise HTTPException(status_code=500, detail=f"Detection failed: {str(e)}")
+        raise HTTPException(status_code=500, detail="Detection failed due to an internal error")
 
 
 @router.post("/analyze", response_model=AnalyzeResponse)
@@ -77,11 +84,13 @@ async def analyze(file: UploadFile = File(...)) -> AnalyzeResponse:
     if file.content_type not in allowed_types:
         raise HTTPException(
             status_code=422,
-            detail=f"Unsupported content type: {file.content_type}. Use JPEG, PNG, or WEBP."
+            detail="Unsupported content type. Use JPEG, PNG, or WEBP."
         )
 
     try:
         image_bytes = await file.read()
+        if not image_bytes or len(image_bytes) > MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail="Image size invalid or exceeds 50 MB limit.")
         result = await run_in_threadpool(analyze_image, image_bytes)
 
         boxes = [BoundingBox(**b) for b in result["boxes"]]
@@ -115,9 +124,13 @@ async def analyze(file: UploadFile = File(...)) -> AnalyzeResponse:
             classification=cls_info,
             inference_time_ms=result.get("inference_time_ms", 0.0),
         )
+    except HTTPException:
+        raise
     except FileNotFoundError as e:
         logger.error(f"Model not found: {e}")
-        raise HTTPException(status_code=503, detail=str(e))
+        raise HTTPException(status_code=503, detail="ML model temporarily unavailable")
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=f"Invalid image data: {str(e)}")
     except Exception as e:
         logger.exception(f"Analysis failed: {e}")
-        raise HTTPException(status_code=500, detail=f"Analysis failed: {str(e)}")
+        raise HTTPException(status_code=500, detail="Analysis failed due to an internal error")

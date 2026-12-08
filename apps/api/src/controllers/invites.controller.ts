@@ -1,6 +1,7 @@
 import { Response, NextFunction } from 'express';
 import { supabase } from '../db/supabase';
 import { AuthenticatedRequest } from '../middleware/auth.middleware';
+import { assertValidUuid, canManageTargetRole, normalizeAndValidateEmail } from '../utils/security';
 
 /**
  * GET /api/projects/:projectId/invites
@@ -36,11 +37,12 @@ export const getInvites = async (req: AuthenticatedRequest, res: Response, next:
 export const createInvite = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
     const { projectId } = req.params;
-    const { email, role } = req.body;
+    const { email: rawEmail, role } = req.body;
     const userId = req.user.id;
 
+    const email = normalizeAndValidateEmail(rawEmail);
     if (!email || !role) {
-      res.status(400).json({ error: { message: 'Email and role are required' } });
+      res.status(400).json({ error: { message: 'A valid email and role are required' } });
       return;
     }
 
@@ -49,11 +51,16 @@ export const createInvite = async (req: AuthenticatedRequest, res: Response, nex
       return;
     }
 
-    // Check if user is already a member
+    if (!canManageTargetRole(req.userRole, role)) {
+      res.status(403).json({ error: { code: 'FORBIDDEN', message: 'You cannot invite a member with a role higher than or equal to admin unless you are an admin' } });
+      return;
+    }
+
+    // Check if user is already a member (case-insensitive email)
     const { data: existingUsers } = await supabase
       .from('users')
       .select('id')
-      .eq('email', email);
+      .ilike('email', email);
 
     if (existingUsers && existingUsers.length > 0) {
       const existingUserId = existingUsers[0].id;
@@ -75,7 +82,7 @@ export const createInvite = async (req: AuthenticatedRequest, res: Response, nex
       .from('invitations')
       .select('id')
       .eq('project_id', projectId)
-      .eq('email', email)
+      .ilike('email', email)
       .eq('status', 'pending');
 
     if (existingInvites && existingInvites.length > 0) {
@@ -153,6 +160,7 @@ export const createInvite = async (req: AuthenticatedRequest, res: Response, nex
 export const revokeInvite = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
     const { projectId, inviteId } = req.params;
+    assertValidUuid(inviteId, 'inviteId');
 
     const { data, error } = await supabase
       .from('invitations')
@@ -178,7 +186,7 @@ export const revokeInvite = async (req: AuthenticatedRequest, res: Response, nex
  */
 export const getMyPendingInvites = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
-    const userEmail = req.user.email;
+    const userEmail = (req.user.email || '').trim().toLowerCase();
 
     const { data, error } = await supabase
       .from('invitations')
@@ -186,7 +194,7 @@ export const getMyPendingInvites = async (req: AuthenticatedRequest, res: Respon
         *,
         projects ( id, name )
       `)
-      .eq('email', userEmail)
+      .ilike('email', userEmail)
       .eq('status', 'pending')
       .order('created_at', { ascending: false });
 
@@ -206,13 +214,14 @@ export const getMyPendingInvites = async (req: AuthenticatedRequest, res: Respon
 export const acceptInvite = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
     const { inviteId } = req.params;
+    assertValidUuid(inviteId, 'inviteId');
     const userId = req.user.id;
-    const userEmail = req.user.email;
+    const userEmail = (req.user.email || '').trim().toLowerCase();
 
     // Ensure the accepting user exists in public.users (required for FK in project_members)
     await supabase.from('users').upsert({
       id: userId,
-      email: userEmail || '',
+      email: userEmail,
       full_name: req.user.user_metadata?.full_name || '',
     });
 
@@ -221,7 +230,7 @@ export const acceptInvite = async (req: AuthenticatedRequest, res: Response, nex
       .from('invitations')
       .select('*')
       .eq('id', inviteId)
-      .eq('email', userEmail)
+      .ilike('email', userEmail)
       .eq('status', 'pending')
       .single();
 
@@ -286,13 +295,14 @@ export const acceptInvite = async (req: AuthenticatedRequest, res: Response, nex
 export const rejectInvite = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
     const { inviteId } = req.params;
-    const userEmail = req.user.email;
+    assertValidUuid(inviteId, 'inviteId');
+    const userEmail = (req.user.email || '').trim().toLowerCase();
 
     const { data, error } = await supabase
       .from('invitations')
       .update({ status: 'rejected' })
       .eq('id', inviteId)
-      .eq('email', userEmail)
+      .ilike('email', userEmail)
       .eq('status', 'pending')
       .select()
       .single();

@@ -1,10 +1,10 @@
 'use client';
 
 import Link from 'next/link';
-import { Shield, Lock, Server, Mail, ArrowLeft } from 'lucide-react';
+import { Shield, Lock, Server, Mail, ArrowLeft, BellRing, UserCheck } from 'lucide-react';
 
 export default function PrivacyPage() {
-  const lastUpdated = '2026-08-01';
+  const lastUpdated = '2026-12-02';
 
   return (
     <div className="min-h-screen bg-base">
@@ -14,7 +14,9 @@ export default function PrivacyPage() {
         </Link>
 
         <h1 className="font-heading font-semibold text-3xl text-primary mb-2">Privacy Policy</h1>
-        <p className="text-muted-foreground text-sm mb-10">Last updated: {lastUpdated}</p>
+        <p className="text-muted-foreground text-sm mb-10">
+          Last updated: {lastUpdated} · Compliant with EU GDPR &amp; India DPDP Act 2023 Principles
+        </p>
 
         <div className="space-y-10 text-foreground">
           <section>
@@ -22,12 +24,13 @@ export default function PrivacyPage() {
               <div className="h-8 w-8 rounded-lg bg-accent-forest/10 flex items-center justify-center">
                 <Shield className="h-4 w-4 text-accent-forest" />
               </div>
-              <h2 className="font-heading font-semibold text-xl">Overview</h2>
+              <h2 className="font-heading font-semibold text-xl">1. Overview &amp; Lawful Basis</h2>
             </div>
-            <p className="text-muted-foreground leading-relaxed">
-              WildlifeData (&quot;the platform&quot;) is a wildlife research data management system built for 
-              researchers and forest departments. This policy describes what data we collect, why we 
-              collect it, and how it is protected. We do not sell your data. We do not use it for advertising.
+            <p className="text-muted-foreground leading-relaxed text-sm">
+              WildlifeData (&quot;the platform&quot;) is an institutional wildlife research data management system built for
+              researchers, conservation trusts, and forest departments. We process digital personal data strictly on the basis
+              of your explicit consent at registration and contractual necessity to deliver collaborative project tools.
+              We never sell your data, never run behavioral ads, and never share research datasets with third parties for marketing.
             </p>
           </section>
 
@@ -36,24 +39,35 @@ export default function PrivacyPage() {
               <div className="h-8 w-8 rounded-lg bg-accent-forest/10 flex items-center justify-center">
                 <Server className="h-4 w-4 text-accent-forest" />
               </div>
-              <h2 className="font-heading font-semibold text-xl">Data We Collect</h2>
+              <h2 className="font-heading font-semibold text-xl">2. Data We Collect &amp; Sub-Processors</h2>
             </div>
             <div className="space-y-4">
               <div className="bg-surface border border-border-subtle rounded-lg p-4">
-                <h3 className="font-semibold text-sm mb-2">Account data</h3>
-                <p className="text-muted-foreground text-sm">Your email address and optional display name, collected at sign-up and stored in Supabase Auth.</p>
+                <h3 className="font-semibold text-sm mb-2">Account Data</h3>
+                <p className="text-muted-foreground text-sm">
+                  Email address, optional display name, and optional TOTP MFA factor state managed securely in Supabase Auth.
+                </p>
               </div>
               <div className="bg-surface border border-border-subtle rounded-lg p-4">
-                <h3 className="font-semibold text-sm mb-2">Research data you upload</h3>
-                <p className="text-muted-foreground text-sm">Camera trap images and videos, GPS coordinates, field notes, species sightings, and uploaded documents (PDFs, spreadsheets, reports). This is your data — it is stored on AWS S3 and in your project database, scoped to your organization.</p>
+                <h3 className="font-semibold text-sm mb-2">Research Data You Upload</h3>
+                <p className="text-muted-foreground text-sm">
+                  Camera trap images/videos, GPS coordinates, field notes, species sightings, and uploaded documents (PDF, XLSX, DOCX, CSV).
+                  Media is stored in private AWS S3 buckets and metadata is isolated to your authorized project workspace in Postgres.
+                </p>
               </div>
               <div className="bg-surface border border-border-subtle rounded-lg p-4">
-                <h3 className="font-semibold text-sm mb-2">Usage metadata</h3>
-                <p className="text-muted-foreground text-sm">An activity log of actions within a project (uploads, verifications, comments). Used for project audit history and collaboration. Never used for advertising or profiling.</p>
+                <h3 className="font-semibold text-sm mb-2">Audit &amp; Accountability Logs</h3>
+                <p className="text-muted-foreground text-sm">
+                  Security and scientific lineage logs (member additions/removals, permission changes, species verification audits)
+                  maintained to satisfy institutional provenance and forensic breach auditing.
+                </p>
               </div>
               <div className="bg-surface border border-border-subtle rounded-lg p-4">
-                <h3 className="font-semibold text-sm mb-2">What we do NOT collect</h3>
-                <p className="text-muted-foreground text-sm">No cookies for tracking. No analytics pixels. No third-party advertising scripts. No browsing history.</p>
+                <h3 className="font-semibold text-sm mb-2">Infrastructure Sub-Processors</h3>
+                <p className="text-muted-foreground text-sm">
+                  Supabase (Postgres + Authentication), Amazon Web Services S3 (encrypted object storage), and GBIF Backbone API
+                  (only species common/scientific names — never personal data — for taxonomy resolution).
+                </p>
               </div>
             </div>
           </section>
@@ -63,15 +77,42 @@ export default function PrivacyPage() {
               <div className="h-8 w-8 rounded-lg bg-accent-forest/10 flex items-center justify-center">
                 <Lock className="h-4 w-4 text-accent-forest" />
               </div>
-              <h2 className="font-heading font-semibold text-xl">How Data Is Protected</h2>
+              <h2 className="font-heading font-semibold text-xl">3. Security Safeguards</h2>
             </div>
             <ul className="space-y-2 text-muted-foreground">
-              <li className="flex items-start gap-2 text-sm"><span className="text-accent-forest mt-0.5">•</span>All data in transit is encrypted via TLS (HTTPS).</li>
-              <li className="flex items-start gap-2 text-sm"><span className="text-accent-forest mt-0.5">•</span>Camera trap files are stored on AWS S3 with private ACLs — access requires a time-limited signed URL generated by our server.</li>
-              <li className="flex items-start gap-2 text-sm"><span className="text-accent-forest mt-0.5">•</span>Database access uses Row Level Security. Your project data is never accessible to users not in your project.</li>
-              <li className="flex items-start gap-2 text-sm"><span className="text-accent-forest mt-0.5">•</span>Passwords are never stored by us — authentication is delegated entirely to Supabase Auth.</li>
-              <li className="flex items-start gap-2 text-sm"><span className="text-accent-forest mt-0.5">•</span>GPS coordinates for sensitive species can be fuzzed on export to reduce poaching risk (configurable per project).</li>
+              <li className="flex items-start gap-2 text-sm"><span className="text-accent-forest mt-0.5">•</span>All data in transit is encrypted via TLS 1.2+/HTTPS with strict HSTS headers; S3 buckets enforce AES-256 encryption at rest and block public ACLs.</li>
+              <li className="flex items-start gap-2 text-sm"><span className="text-accent-forest mt-0.5">•</span>Media access requires time-limited (1-hour) HMAC-SHA256 pre-signed URLs issued only after project-scoped RBAC authorization.</li>
+              <li className="flex items-start gap-2 text-sm"><span className="text-accent-forest mt-0.5">•</span>Database tables enforce Row Level Security (RLS) denying direct public PostgREST access.</li>
+              <li className="flex items-start gap-2 text-sm"><span className="text-accent-forest mt-0.5">•</span>Accounts support TOTP Two-Factor Authentication (2FA) via Settings → Security.</li>
+              <li className="flex items-start gap-2 text-sm"><span className="text-accent-forest mt-0.5">•</span>Anti-Poaching Protection: Precise GPS coordinates for IUCN Critically Endangered (CR) and Endangered (EN) species are cryptographically fuzzed for Viewer-role accounts across UI and exports.</li>
             </ul>
+          </section>
+
+          <section>
+            <div className="flex items-center gap-3 mb-4">
+              <div className="h-8 w-8 rounded-lg bg-accent-forest/10 flex items-center justify-center">
+                <UserCheck className="h-4 w-4 text-accent-forest" />
+              </div>
+              <h2 className="font-heading font-semibold text-xl">4. Your Rights (GDPR &amp; India DPDP Act)</h2>
+            </div>
+            <ul className="space-y-2 text-muted-foreground text-sm">
+              <li><strong className="text-foreground">Right to Access &amp; Portability:</strong> Export all personal profile, membership, and activity records directly in Settings → Profile (&quot;Export JSON&quot;), and export research datasets as CSV, GeoJSON, KML, XLSX, or Camtrap DP.</li>
+              <li><strong className="text-foreground">Right to Correction:</strong> Update your profile name and project observations at any time.</li>
+              <li><strong className="text-foreground">Right to Erasure (&quot;Right to be Forgotten&quot;):</strong> Permanently delete your account in Settings → Profile (&quot;Delete Account&quot;), or delete entire projects in Project Settings.</li>
+              <li><strong className="text-foreground">Grievance Redressal:</strong> Contact us via the <Link href="/contact" className="text-accent-forest hover:underline">Contact page</Link> for data protection inquiries or formal grievance resolution.</li>
+            </ul>
+          </section>
+
+          <section>
+            <div className="flex items-center gap-3 mb-4">
+              <div className="h-8 w-8 rounded-lg bg-accent-forest/10 flex items-center justify-center">
+                <BellRing className="h-4 w-4 text-accent-forest" />
+              </div>
+              <h2 className="font-heading font-semibold text-xl">5. Data Breach Notification Commitment</h2>
+            </div>
+            <p className="text-muted-foreground text-sm leading-relaxed">
+              In the event of a confirmed personal data breach, we follow our incident containment protocol immediately (credential rotation, session revocation, forensic log review) and commit to notifying relevant Data Protection Authorities (EU DPA / Data Protection Board of India) within <strong>72 hours</strong> and alerting affected users without undue delay with clear protective steps.
+            </p>
           </section>
 
           <section>
@@ -79,22 +120,12 @@ export default function PrivacyPage() {
               <div className="h-8 w-8 rounded-lg bg-accent-forest/10 flex items-center justify-center">
                 <Mail className="h-4 w-4 text-accent-forest" />
               </div>
-              <h2 className="font-heading font-semibold text-xl">Data Retention & Deletion</h2>
+              <h2 className="font-heading font-semibold text-xl">6. Contact &amp; Data Protection Lead</h2>
             </div>
-            <p className="text-muted-foreground text-sm leading-relaxed">
-              Your research data is retained for as long as your project exists on the platform. 
-              Project administrators can delete the project and all associated data at any time from Settings. 
-              To request deletion of your account data, contact us at the address below.
-            </p>
-          </section>
-
-          <section>
-            <h2 className="font-heading font-semibold text-xl mb-3">Contact</h2>
             <p className="text-muted-foreground text-sm">
-              Questions about this policy? Contact:{' '}
-              <a href="mailto:privacy@wildlifedata.example" className="text-accent-forest hover:underline">
-                privacy@wildlifedata.example
-              </a>
+              Questions or Data Subject Requests? Reach us via our{' '}
+              <Link href="/contact" className="text-accent-forest hover:underline">Support &amp; Contact portal</Link>{' '}
+              or check our <Link href="/terms" className="text-accent-forest hover:underline">Terms of Service</Link>.
             </p>
           </section>
         </div>

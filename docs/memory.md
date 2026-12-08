@@ -26,18 +26,18 @@ Phase 8 (Production Hardening & UI/UX Polish) is now complete. The web platform 
   - 2FA Integration: Implemented TOTP setup in `app/(dashboard)/settings/security/page.tsx` and `verify-mfa` page during login flow using Supabase MFA APIs.
 
 ## Current Phase & Status
-**Phase 8 Complete**
-- **Status:** All Phase 8 tasks finished and verified via TypeScript check.
-- **Completed:** Phase 8. The application is now ready for staging/production deployment.
-
-## Key Decisions Log
-- **Invite Logic:** An explicit "Accept" is required to create a `project_members` record to prevent silent auto-adds and spam.
-- **Tabular Viewer:** Client-side parsing using `papaparse`/`xlsx` was chosen for better UX instead of a third-party iframe (which required public URLs).
-- **Security & 2FA:** Supabase's native AAL (Authenticator Assurance Level) and MFA APIs were used to ensure seamless integration with the existing auth stack.
-- **Env Validation:** Fail-fast strategy on startup for critical environment variables prevents runtime surprises.
+**Security Hardening & Legal Compliance Complete**
+- Added `apps/api/src/utils/security.ts` (UUID validation, email normalization, finite coordinate bounds, magic-byte file verification, CSV/spreadsheet formula neutralization, HTML escaping, Content-Disposition hardening, role hierarchy checks).
+- Fixed cross-project IDOR vulnerabilities in `documents.controller.ts`, `sightings.controller.ts`, `comments.controller.ts`, `cameras.controller.ts`, `tags.controller.ts`, `folders.controller.ts`, and `projects.controller.ts`.
+- Enforced consistent IUCN CR/EN coordinate protection for `viewer` role across `getNeedsReviewSightings`, `getMapSightingDetail`, `exportMapGeoJSON`, and all `exportSightings` formats (`dwc`, `geojson`, `kml`, `xlsx`, `camtrap-dp`).
+- Tightened `auth.middleware.ts` JWT cache TTL against `exp`, `rbac.middleware.ts` UUID validation, `members.controller.ts` & `invites.controller.ts` privilege escalation checks + audit logging, `permissions.controller.ts` pre-mutation lockout guardrail & read scoping, and `taxonomy.service.ts` PostgREST filter sanitization.
+- Added GDPR / India DPDP Data Subject Rights (`GET /api/users/me/export`, `DELETE /api/users/me`) + Profile Settings UI, and updated `/privacy` and `/terms`.
+- Added migration `015_security_rls_hardening.sql` enabling RLS on `camera_maintenance_logs` and `sighting_audit_logs` and setting `ON DELETE SET NULL` on `sightings.verified_by`.
+- Added `Content-Security-Policy` in `apps/web/next.config.ts`, Open Redirect guard (`safeRedirectPath`) in login & MFA flows, localStorage cleanup on logout, and ML service hardening (50 MB cap, optional `X-Internal-API-Key`, restricted Pillow formats + pixel limit).
+- Upgraded vulnerable npm dependencies (`cross-spawn` in `apps/web` -> 0 vulnerabilities; `zod@^4.6.7` in `apps/api` -> 0 critical/high vulnerabilities) and added `.github/workflows/security.yml` (Gitleaks, Semgrep, npm audit, Trivy).
 
 ## Known Issues
-- `001_core_schema.sql` through `009_phase8_invite_rejected.sql` must all be run manually in Supabase SQL Editor for a fresh deploy.
+- Migrations `001` through `015` (notably `015_security_rls_hardening.sql`) must be run in the Supabase SQL Editor.
 - UploadDialog uses sequential XHR uploads for accurate per-file progress tracking.
 
 ## Next Steps

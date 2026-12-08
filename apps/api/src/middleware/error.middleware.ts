@@ -24,30 +24,40 @@ export class APIError extends Error {
 
 const LOG_FILE = path.join(process.cwd(), 'error.log');
 
-export const errorMiddleware = (err: any, req: Request, res: Response, next: NextFunction) => {
-  console.error(`[Error] ${err.message}`, err.stack);
+const IS_PROD = process.env.NODE_ENV === 'production';
 
-  // Write to error.log relative to CWD — works on any OS/environment
+export const errorMiddleware = (err: any, req: Request, res: Response, next: NextFunction) => {
+  // Always log full details server-side (never sent to the client in production)
+  console.error(`[Error] ${req.method} ${req.path} — ${err.message}`, IS_PROD ? '' : err.stack);
+
+  // Write to error.log — full stack always goes to file, never to HTTP response
   try {
-    fs.appendFileSync(LOG_FILE, `[${new Date().toISOString()}] ${err.message}\n${err.stack ?? ''}\n\n`);
+    fs.appendFileSync(
+      LOG_FILE,
+      `[${new Date().toISOString()}] ${req.method} ${req.path}\n${err.message}\n${err.stack ?? ''}\n\n`
+    );
   } catch {
-    // Log write failure is non-fatal; already logged to console above
+    // Log write failure is non-fatal
   }
 
   if (err instanceof APIError) {
     return res.status(err.statusCode).json({
       error: {
         code: err.code,
+        // In production, suppress internal messages from unintended info leaks;
+        // known APIErrors use safe human-readable codes so the message is fine.
         message: err.message,
       },
     });
   }
 
-  // Fallback for unhandled errors
+  // Fallback for unhandled/unexpected errors — never expose stack or raw message in production
   return res.status(500).json({
     error: {
       code: 'INTERNAL_SERVER_ERROR',
-      message: 'An unexpected error occurred.',
+      message: IS_PROD
+        ? 'An unexpected error occurred. Please try again later.'
+        : err.message || 'An unexpected error occurred.',
     },
   });
 };

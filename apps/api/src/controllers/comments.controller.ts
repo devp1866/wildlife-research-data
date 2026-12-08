@@ -1,10 +1,12 @@
 import { Response, NextFunction } from 'express';
 import { supabase } from '../db/supabase';
 import { AuthenticatedRequest } from '../middleware/auth.middleware';
+import { assertResourceInProject, assertValidUuid } from '../utils/security';
 
 export const getComments = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
-    const { sightingId } = req.params;
+    const { projectId, sightingId } = req.params;
+    await assertResourceInProject('sightings', sightingId, projectId, 'Sighting');
 
     const { data, error } = await supabase
       .from('sighting_comments')
@@ -22,14 +24,16 @@ export const getComments = async (req: AuthenticatedRequest, res: Response, next
 
 export const createComment = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
-    const { sightingId } = req.params;
+    const { projectId, sightingId } = req.params;
     const { body } = req.body;
     const userId = req.user.id;
 
-    if (!body || !body.trim()) {
-      res.status(400).json({ error: { message: 'Comment body is required' } });
+    if (typeof body !== 'string' || !body.trim() || body.length > 5000) {
+      res.status(400).json({ error: { message: 'Comment body is required (max 5000 chars)' } });
       return;
     }
+
+    await assertResourceInProject('sightings', sightingId, projectId, 'Sighting');
 
     const { data, error } = await supabase
       .from('sighting_comments')
@@ -51,25 +55,32 @@ export const createComment = async (req: AuthenticatedRequest, res: Response, ne
 
 export const updateComment = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
-    const { commentId } = req.params;
+    const { projectId, sightingId, commentId } = req.params;
     const { body } = req.body;
     const userId = req.user.id;
 
-    if (!body || !body.trim()) {
-      res.status(400).json({ error: { message: 'Comment body is required' } });
+    assertValidUuid(commentId, 'commentId');
+    await assertResourceInProject('sightings', sightingId, projectId, 'Sighting');
+
+    if (typeof body !== 'string' || !body.trim() || body.length > 5000) {
+      res.status(400).json({ error: { message: 'Comment body is required (max 5000 chars)' } });
       return;
     }
 
-    // Only the author can update their comment
+    // Only the author can update their comment within the scoped sighting
     const { data, error } = await supabase
       .from('sighting_comments')
       .update({ body: body.trim(), updated_at: new Date().toISOString() })
       .eq('id', commentId)
+      .eq('sighting_id', sightingId)
       .eq('user_id', userId)
       .select('*, user:users(id, email, full_name)')
       .single();
 
-    if (error) throw error;
+    if (error || !data) {
+      res.status(404).json({ error: { message: 'Comment not found or unauthorized' } });
+      return;
+    }
 
     res.json(data);
   } catch (error) {
@@ -79,16 +90,17 @@ export const updateComment = async (req: AuthenticatedRequest, res: Response, ne
 
 export const deleteComment = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
-    const { commentId } = req.params;
+    const { projectId, sightingId, commentId } = req.params;
     const userId = req.user.id;
 
-    // Only the author can delete their comment
-    // (A full RBAC implementation might also allow project admins to delete any comment,
-    // but for simplicity we restrict it to the author here)
+    assertValidUuid(commentId, 'commentId');
+    await assertResourceInProject('sightings', sightingId, projectId, 'Sighting');
+
     const { error } = await supabase
       .from('sighting_comments')
       .delete()
       .eq('id', commentId)
+      .eq('sighting_id', sightingId)
       .eq('user_id', userId);
 
     if (error) throw error;

@@ -4,22 +4,13 @@ import { Writable } from 'stream';
 import { supabase } from '../db/supabase';
 import { parseWkbPoint } from '../utils/geo';
 import { obfuscateCoords } from '../controllers/sightings.controller';
+import { escapeCsvCell } from '../utils/security';
 
 export interface CamtrapDpExportOptions {
   userRole?: string;
 }
 
-/**
- * Escapes a string value for safe CSV inclusion.
- */
-function escapeCsv(val: unknown): string {
-  if (val === null || val === undefined) return '';
-  const str = String(val);
-  if (str.includes(',') || str.includes('"') || str.includes('\n') || str.includes('\r')) {
-    return `"${str.replace(/"/g, '""')}"`;
-  }
-  return str;
-}
+const escapeCsv = escapeCsvCell;
 
 /**
  * Generates an official TDWG Camtrap DP 1.0 (Camera Trap Data Package) ZIP archive

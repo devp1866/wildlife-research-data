@@ -15,7 +15,16 @@ import dotenv from 'dotenv';
 dotenv.config();
 
 const ML_SERVICE_URL = process.env.ML_SERVICE_URL || 'http://localhost:8000';
+const ML_SERVICE_API_KEY = process.env.ML_SERVICE_API_KEY?.trim() || '';
 const TIMEOUT_MS = 300_000; // 300 s (5 min) — to handle heavy concurrent CPU inference batches
+
+function mlRequestHeaders(form: FormData): Record<string, string> {
+  const headers: Record<string, string> = { ...form.getHeaders() };
+  if (ML_SERVICE_API_KEY) {
+    headers['X-Internal-API-Key'] = ML_SERVICE_API_KEY;
+  }
+  return headers;
+}
 
 export interface DetectionBox {
   x1: number;
@@ -140,7 +149,7 @@ export async function detectAnimal(
     try {
       const response = await fetch(`${ML_SERVICE_URL}/detect`, {
         method: 'POST',
-        headers: form.getHeaders(),
+        headers: mlRequestHeaders(form),
         body: form.getBuffer() as unknown as BodyInit,
         signal: controller.signal,
       });
@@ -183,7 +192,7 @@ export async function classifySpecies(
     try {
       const response = await fetch(`${ML_SERVICE_URL}/classify`, {
         method: 'POST',
-        headers: form.getHeaders(),
+        headers: mlRequestHeaders(form),
         body: form.getBuffer() as unknown as BodyInit,
         signal: controller.signal,
       });
@@ -219,7 +228,7 @@ export async function analyzeImage(
     try {
       const response = await fetch(`${ML_SERVICE_URL}/analyze`, {
         method: 'POST',
-        headers: form.getHeaders(),
+        headers: mlRequestHeaders(form),
         body: form.getBuffer() as unknown as BodyInit,
         signal: controller.signal,
       });
