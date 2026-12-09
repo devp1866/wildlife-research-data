@@ -20,7 +20,11 @@ CREATE TABLE IF NOT EXISTS public.users (
 
 -- 3. Create Projects Table
 -- Includes empty_frame_policy as defined in Architecture.md §3.1
-CREATE TYPE empty_frame_policy_enum AS ENUM ('keep', 'discard');
+DO $$
+BEGIN
+    CREATE TYPE empty_frame_policy_enum AS ENUM ('keep', 'discard');
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
 
 CREATE TABLE IF NOT EXISTS public.projects (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

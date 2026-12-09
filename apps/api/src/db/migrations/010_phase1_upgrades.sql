@@ -76,9 +76,10 @@ UPDATE public.species SET
   updated_at = now() 
 WHERE LOWER(common_name) = 'domestic dog';
 
--- 4. Seed Standard Flagship & Sensitive Species for Research Catalog
+-- 4. Seed Standard Flagship & Sensitive Species for Research Catalog (idempotent)
 INSERT INTO public.species (common_name, scientific_name, conservation_status)
-VALUES 
+SELECT v.common_name, v.scientific_name, v.conservation_status
+FROM (VALUES
   ('tiger', 'Panthera tigris', 'EN'),
   ('snow leopard', 'Panthera uncia', 'VU'),
   ('black rhino', 'Diceros bicornis', 'CR'),
@@ -88,4 +89,7 @@ VALUES
   ('lion', 'Panthera leo', 'VU'),
   ('cheetah', 'Acinonyx jubatus', 'VU'),
   ('eastern gorilla', 'Gorilla beringei', 'CR')
-ON CONFLICT DO NOTHING;
+) AS v(common_name, scientific_name, conservation_status)
+WHERE NOT EXISTS (
+  SELECT 1 FROM public.species s WHERE LOWER(s.common_name) = v.common_name
+);

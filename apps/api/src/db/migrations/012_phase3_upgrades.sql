@@ -51,3 +51,7 @@ CREATE INDEX IF NOT EXISTS idx_sighting_audit_sighting_timestamp
 
 CREATE INDEX IF NOT EXISTS idx_sighting_audit_project_timestamp 
   ON public.sighting_audit_logs (project_id, timestamp DESC);
+
+-- 4. Enable RLS so direct anon/authenticated PostgREST queries are blocked by default
+ALTER TABLE public.camera_maintenance_logs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.sighting_audit_logs ENABLE ROW LEVEL SECURITY;

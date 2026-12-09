@@ -117,9 +117,9 @@ export const deleteFile = async (key: string): Promise<void> => {
 
   await s3Client.send(command);
 
-  // Invalidate any cached presigned URL in Redis
+  // Invalidate any cached presigned URLs in Redis
   try {
-    await redisClient.del(`s3:url:${key}`);
+    await redisClient.del(`s3:url:${key}`, `s3:presigned:${key}:inline`);
   } catch {
     // Non-fatal
   }
@@ -148,7 +148,7 @@ export const deleteFiles = async (keys: string[]): Promise<void> => {
 
     // Invalidate Redis caches for these keys
     try {
-      const redisKeys = chunk.map(k => `s3:url:${k}`);
+      const redisKeys = chunk.flatMap(k => [`s3:url:${k}`, `s3:presigned:${k}:inline`]);
       if (redisKeys.length > 0) {
         await redisClient.del(...redisKeys);
       }

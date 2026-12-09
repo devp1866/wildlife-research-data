@@ -3,7 +3,11 @@
 -- Run this in the Supabase SQL Editor
 
 -- 1. Create location_source enum
-CREATE TYPE location_source AS ENUM ('camera', 'manual');
+DO $$
+BEGIN
+    CREATE TYPE location_source AS ENUM ('camera', 'manual');
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
 
 -- 2. Add location_source column to sightings
 ALTER TABLE public.sightings

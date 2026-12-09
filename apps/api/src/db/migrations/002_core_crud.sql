@@ -1,19 +1,26 @@
 -- 002_core_crud.sql
 -- Run this in the Supabase SQL Editor
 
--- 1. Enable PostGIS extension for Geography types
-CREATE EXTENSION IF NOT EXISTS postgis;
+-- 1. Enable PostGIS extension in dedicated `extensions` schema
+-- Installing outside `public` prevents exposing `public.spatial_ref_sys` to PostgREST
+-- and satisfies Supabase Security Advisor (`0013_rls_disabled_in_public`).
+CREATE SCHEMA IF NOT EXISTS extensions;
+CREATE EXTENSION IF NOT EXISTS postgis WITH SCHEMA extensions;
 
 -- 2. Create Enums
-CREATE TYPE sighting_status AS ENUM (
-    'unprocessed', 
-    'processing', 
-    'empty', 
-    'needs_review', 
-    'auto_tagged', 
-    'ml_failed', 
-    'verified'
-);
+DO $$
+BEGIN
+    CREATE TYPE sighting_status AS ENUM (
+        'unprocessed', 
+        'processing', 
+        'empty', 
+        'needs_review', 
+        'auto_tagged', 
+        'ml_failed', 
+        'verified'
+    );
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
 
 -- 3. Species Reference Table (Global)
 CREATE TABLE IF NOT EXISTS public.species (
@@ -30,7 +37,7 @@ CREATE TABLE IF NOT EXISTS public.cameras (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     project_id UUID NOT NULL REFERENCES public.projects(id) ON DELETE CASCADE,
     name TEXT NOT NULL,
-    location GEOGRAPHY(POINT, 4326),
+    location extensions.geography(POINT, 4326),
     install_date TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -65,7 +72,7 @@ CREATE TABLE IF NOT EXISTS public.sightings (
     species_id UUID REFERENCES public.species(id) ON DELETE SET NULL,
     camera_id UUID REFERENCES public.cameras(id) ON DELETE SET NULL,
     s3_object_key TEXT,
-    location GEOGRAPHY(POINT, 4326),
+    location extensions.geography(POINT, 4326),
     timestamp TIMESTAMPTZ,
     metadata JSONB DEFAULT '{}'::jsonb,
     status sighting_status NOT NULL DEFAULT 'unprocessed',

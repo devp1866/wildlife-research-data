@@ -21,10 +21,13 @@ CREATE UNIQUE INDEX folders_unique_child_name ON public.folders (project_id, par
 
 -- 3. RPC for Transactional Folder Cascade Delete
 -- Wraps DB deletion of a folder (and its sightings/sub-folders) in a real transaction.
-CREATE OR REPLACE FUNCTION delete_folder_cascade_rpc(p_folder_id UUID, p_project_id UUID)
+-- Pinned search_path prevents search_path hijacking (`0011_function_search_path_mutable`),
+-- and EXECUTE is restricted strictly to `service_role` (called via Express API after RBAC check).
+CREATE OR REPLACE FUNCTION public.delete_folder_cascade_rpc(p_folder_id UUID, p_project_id UUID)
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
+SET search_path = public, pg_temp
 AS $$
 DECLARE
     v_sighting_ids UUID[];
@@ -35,25 +38,28 @@ BEGIN
     
     -- Recursive CTE to find all sub-folders
     WITH RECURSIVE folder_tree AS (
-        SELECT id FROM folders WHERE id = p_folder_id AND project_id = p_project_id
+        SELECT id FROM public.folders WHERE id = p_folder_id AND project_id = p_project_id
         UNION ALL
-        SELECT f.id FROM folders f
+        SELECT f.id FROM public.folders f
         INNER JOIN folder_tree ft ON f.parent_folder_id = ft.id
         WHERE f.project_id = p_project_id
     )
     SELECT array_agg(id) INTO v_sighting_ids
-    FROM sightings
+    FROM public.sightings
     WHERE folder_id IN (SELECT id FROM folder_tree) AND project_id = p_project_id;
     
     -- Delete sightings (the folder ON DELETE CASCADE won't delete sightings since it's SET NULL)
     IF v_sighting_ids IS NOT NULL THEN
-        DELETE FROM sightings WHERE id = ANY(v_sighting_ids);
+        DELETE FROM public.sightings WHERE id = ANY(v_sighting_ids);
         v_deleted_count := array_length(v_sighting_ids, 1);
     END IF;
     
     -- Delete the root folder (sub-folders will cascade since parent_folder_id is ON DELETE CASCADE)
-    DELETE FROM folders WHERE id = p_folder_id AND project_id = p_project_id;
+    DELETE FROM public.folders WHERE id = p_folder_id AND project_id = p_project_id;
     
     RETURN jsonb_build_object('success', true, 'deleted_count', v_deleted_count);
 END;
 $$;
+
+REVOKE ALL ON FUNCTION public.delete_folder_cascade_rpc(UUID, UUID) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.delete_folder_cascade_rpc(UUID, UUID) TO service_role;

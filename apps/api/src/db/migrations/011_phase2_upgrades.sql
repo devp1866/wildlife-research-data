@@ -12,7 +12,7 @@ CREATE INDEX IF NOT EXISTS idx_sightings_camera_timestamp
   ON public.sightings (camera_id, timestamp);
 
 CREATE INDEX IF NOT EXISTS idx_sightings_project_timestamp 
-  ON public.sightings (project_id, timestamp);
+  ON public.sightings (project_id, timestamp DESC);
 
 CREATE INDEX IF NOT EXISTS idx_sightings_species_timestamp 
   ON public.sightings (species_id, timestamp);

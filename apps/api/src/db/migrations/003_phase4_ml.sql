@@ -36,9 +36,9 @@ BEGIN
 END $$;
 
 -- Add verified_by (UUID ref to the user who verified the sighting)
-ALTER TABLE sightings
-    ADD COLUMN IF NOT EXISTS verified_by UUID REFERENCES auth.users(id);
+ALTER TABLE public.sightings
+    ADD COLUMN IF NOT EXISTS verified_by UUID REFERENCES auth.users(id) ON DELETE SET NULL;
 
 -- Add verified_at (timestamp when the sighting was verified)
-ALTER TABLE sightings
+ALTER TABLE public.sightings
     ADD COLUMN IF NOT EXISTS verified_at TIMESTAMPTZ;

@@ -1,7 +1,7 @@
 import { Response, NextFunction } from 'express';
 import { supabase } from '../db/supabase';
 import { AuthenticatedRequest } from '../middleware/auth.middleware';
-import { deleteFile } from '../services/storage.service';
+import { deleteFiles } from '../services/storage.service';
 import { assertResourceInProject, assertValidUuid } from '../utils/security';
 
 // Recursively builds the folder tree from a flat list
@@ -174,10 +174,10 @@ export const deleteFolder = async (req: AuthenticatedRequest, res: Response, nex
     // Step 1: Get all folder IDs in subtree (the folder + all sub-folders)
     const allFolderIds = await getAllSubFolderIds(projectId, folderId);
     
-    // Step 2: Find all sightings in those folders
+    // Step 2: Find all sightings (and thumbnails) in those folders
     const { data: sightings, error: sightingsError } = await supabase
       .from('sightings')
-      .select('id, s3_object_key')
+      .select('id, s3_object_key, metadata')
       .eq('project_id', projectId)
       .in('folder_id', allFolderIds);
     
@@ -191,15 +191,40 @@ export const deleteFolder = async (req: AuthenticatedRequest, res: Response, nex
 
     if (rpcError) throw rpcError;
 
-    // Step 4: Delete S3 objects for each sighting (fire-and-forget or await allSettled)
-    // Doing this AFTER the DB transaction succeeds ensures we don't accidentally
-    // delete images from S3 if the DB delete fails partway.
+    // Step 4: Batch-delete original S3 objects + generated thumbnails AFTER DB commit
     if (sightings && sightings.length > 0) {
-      await Promise.allSettled(
-        sightings
-          .filter(s => s.s3_object_key)
-          .map(s => deleteFile(s.s3_object_key))
+      const candidateOriginalKeys = Array.from(
+        new Set(
+          sightings
+            .map((s: any) => s.s3_object_key as string | null)
+            .filter((k): k is string => Boolean(k))
+        )
       );
+
+      let sharedKeySet = new Set<string>();
+      if (candidateOriginalKeys.length > 0) {
+        const { data: sharedRows } = await supabase
+          .from('sightings')
+          .select('s3_object_key')
+          .in('s3_object_key', candidateOriginalKeys);
+        sharedKeySet = new Set((sharedRows || []).map((r: any) => r.s3_object_key).filter(Boolean));
+      }
+
+      const keysToDelete: string[] = [];
+      for (const s of sightings as any[]) {
+        if (!s.s3_object_key || sharedKeySet.has(s.s3_object_key)) continue;
+        keysToDelete.push(s.s3_object_key);
+        const thumbKey = s.metadata?.thumbnail_key || s.s3_object_key.replace(/\.[^/.]+$/, '_thumb.webp');
+        if (thumbKey) keysToDelete.push(thumbKey);
+      }
+
+      if (keysToDelete.length > 0) {
+        try {
+          await deleteFiles(Array.from(new Set(keysToDelete)));
+        } catch (s3Err) {
+          console.error(`[deleteFolder] S3 cleanup warning for folder ${folderId}:`, s3Err);
+        }
+      }
     }
       
     res.json({ success: true, deleted_sightings: rpcData?.deleted_count || 0 });

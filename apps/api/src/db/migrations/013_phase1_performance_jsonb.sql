@@ -28,3 +28,24 @@ CREATE INDEX IF NOT EXISTS idx_sightings_human_activity
 -- 6. GIN Index for arbitrary JSONB property querying (sequence, tags, EXIF)
 CREATE INDEX IF NOT EXISTS idx_sightings_metadata_gin 
   ON public.sightings USING gin (metadata jsonb_path_ops);
+
+-- 7. Core Relational & Auth Foreign-Key Indexes (consolidated from phase1_performance_indexes.sql)
+CREATE INDEX IF NOT EXISTS idx_sightings_project_id        ON public.sightings (project_id);
+CREATE INDEX IF NOT EXISTS idx_sightings_status            ON public.sightings (status);
+CREATE INDEX IF NOT EXISTS idx_sightings_camera_id         ON public.sightings (camera_id);
+CREATE INDEX IF NOT EXISTS idx_sightings_folder_id         ON public.sightings (folder_id);
+CREATE INDEX IF NOT EXISTS idx_sightings_created_at        ON public.sightings (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_sighting_tags_sighting_id   ON public.sighting_tags (sighting_id);
+CREATE INDEX IF NOT EXISTS idx_sighting_tags_tag_id        ON public.sighting_tags (tag_id);
+CREATE INDEX IF NOT EXISTS idx_folders_project_id          ON public.folders (project_id);
+CREATE INDEX IF NOT EXISTS idx_folders_parent_folder_id    ON public.folders (parent_folder_id);
+CREATE INDEX IF NOT EXISTS idx_tags_project_id             ON public.tags (project_id);
+CREATE INDEX IF NOT EXISTS idx_cameras_project_id          ON public.cameras (project_id);
+CREATE INDEX IF NOT EXISTS idx_documents_project_id        ON public.documents (project_id);
+CREATE INDEX IF NOT EXISTS idx_project_members_user_id     ON public.project_members (user_id);
+CREATE INDEX IF NOT EXISTS idx_project_members_project_id  ON public.project_members (project_id);
+CREATE INDEX IF NOT EXISTS idx_project_members_compound    ON public.project_members (user_id, project_id);
+CREATE INDEX IF NOT EXISTS idx_invitations_email           ON public.invitations (email);
+CREATE INDEX IF NOT EXISTS idx_invitations_project_id      ON public.invitations (project_id);
+CREATE INDEX IF NOT EXISTS idx_invitations_status          ON public.invitations (status);
+CREATE INDEX IF NOT EXISTS idx_activity_log_project_id     ON public.activity_log (project_id);
