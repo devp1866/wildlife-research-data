@@ -33,7 +33,28 @@ import { handleProjectEventsSse } from '../services/events.service';
 
 router.get('/events', requireMembership(), handleProjectEventsSse);
 
-router.put('/', requirePermission('project.edit_settings'), projectsController.updateProject);
+import { validate } from '../middleware/validate.middleware';
+import {
+  autoVerifySchema,
+  bulkMoveSchema,
+  bulkTagSchema,
+  confirmUploadSchema,
+  createCameraSchema,
+  createCommentSchema,
+  createManualSightingSchema,
+  exportSightingsQuerySchema,
+  getMapSightingsQuerySchema,
+  getSightingsQuerySchema,
+  logMaintenanceSchema,
+  triageHumanSchema,
+  updateCameraSchema,
+  updateProjectSchema,
+  updateSightingSchema,
+  uploadUrlSchema,
+  verifySightingSchema,
+} from '../schemas/api.schemas';
+
+router.put('/', requirePermission('project.edit_settings'), validate({ body: updateProjectSchema }), projectsController.updateProject);
 router.delete('/', requirePermission('project.delete'), projectsController.deleteProject);
 router.get('/analytics', analyticsController.getProjectAnalytics); // Baseline viewer
 router.get('/analytics/diel-activity', analyticsController.getDielActivity); // Baseline viewer
@@ -74,12 +95,12 @@ router.put('/tags/:tagId', requirePermission('tags.manage'), tagsController.upda
 router.delete('/tags/:tagId', requirePermission('tags.manage'), tagsController.deleteTag);
 
 // Sightings
-router.get('/sightings', sightingsController.getSightings); // Baseline viewer
-router.get('/sightings/export', requirePermission('sightings.download'), sightingsController.exportSightings);
+router.get('/sightings', validate({ query: getSightingsQuerySchema }), sightingsController.getSightings); // Baseline viewer
+router.get('/sightings/export', requirePermission('sightings.download'), validate({ query: exportSightingsQuerySchema }), sightingsController.exportSightings);
 router.get('/sightings/needs-review', sightingsController.getNeedsReviewSightings); // Baseline viewer
-router.post('/sightings', requirePermission('sightings.upload'), sightingsController.createManualSighting);
-router.post('/sightings/upload-url', requirePermission('sightings.upload'), sightingsController.requestSightingUploadUrl);
-router.post('/sightings/confirm', requirePermission('sightings.upload'), sightingsController.confirmSightingUpload);
+router.post('/sightings', requirePermission('sightings.upload'), validate({ body: createManualSightingSchema }), sightingsController.createManualSighting);
+router.post('/sightings/upload-url', requirePermission('sightings.upload'), validate({ body: uploadUrlSchema }), sightingsController.requestSightingUploadUrl);
+router.post('/sightings/confirm', requirePermission('sightings.upload'), validate({ body: confirmUploadSchema }), sightingsController.confirmSightingUpload);
 // Legacy multipart upload deprecated — gated behind ENABLE_LEGACY_MULTIPART_UPLOAD=true
 router.post('/sightings/upload', requirePermission('sightings.upload'), (req: Request, res: Response, next: NextFunction) => {
   if (process.env.ENABLE_LEGACY_MULTIPART_UPLOAD !== 'true') {
@@ -97,14 +118,14 @@ router.post('/sightings/upload', requirePermission('sightings.upload'), (req: Re
     return sightingsController.uploadMedia(req as any, res, next);
   });
 });
-router.post('/sightings/bulk-move', requirePermission('folders.manage'), sightingsController.bulkMoveSightings);
-router.post('/sightings/bulk-tag', requireMembership({ minRole: 'researcher' }), sightingsController.bulkTagSightings);
-router.post('/sightings/auto-verify', requirePermission('sightings.verify'), sightingsController.autoVerifySightings);
-router.post('/sightings/triage-human', requireMembership({ minRole: 'researcher' }), sightingsController.triageHumanActivity);
+router.post('/sightings/bulk-move', requirePermission('folders.manage'), validate({ body: bulkMoveSchema }), sightingsController.bulkMoveSightings);
+router.post('/sightings/bulk-tag', requireMembership({ minRole: 'researcher' }), validate({ body: bulkTagSchema }), sightingsController.bulkTagSightings);
+router.post('/sightings/auto-verify', requirePermission('sightings.verify'), validate({ body: autoVerifySchema }), sightingsController.autoVerifySightings);
+router.post('/sightings/triage-human', requireMembership({ minRole: 'researcher' }), validate({ body: triageHumanSchema }), sightingsController.triageHumanActivity);
 router.get('/sightings/:sightingId/media-url', requireMembership(), sightingsController.getMediaUrl); // Baseline viewer
 router.post('/sightings/batch-media-urls', requireMembership(), sightingsController.batchMediaUrls); // Batch presigned URLs
 router.get('/sightings/:sightingId/audit-trail', requireMembership(), sightingsController.getAuditTrail); // Scientific lineage viewer
-router.post('/sightings/:sightingId/verify', requirePermission('sightings.verify'), sightingsController.verifySighting);
+router.post('/sightings/:sightingId/verify', requirePermission('sightings.verify'), validate({ body: verifySightingSchema }), sightingsController.verifySighting);
 router.post('/sightings/:sightingId/tags', requireMembership({ minRole: 'researcher' }), sightingsController.assignTag);
 router.delete('/sightings/:sightingId/tags/:tagId', requireMembership({ minRole: 'researcher' }), sightingsController.removeTag);
 router.post('/sightings/:sightingId/copy', requirePermission('sightings.upload'), sightingsController.copySighting);
@@ -120,29 +141,29 @@ const checkSightingUpdatePermissions = (req: Request, res: Response, next: NextF
   return requireMembership({ minRole: 'researcher' })(req as any, res, next);
 };
 
-router.patch('/sightings/:sightingId', checkSightingUpdatePermissions, sightingsController.updateSighting);
+router.patch('/sightings/:sightingId', checkSightingUpdatePermissions, validate({ body: updateSightingSchema }), sightingsController.updateSighting);
 router.delete('/sightings/:sightingId', requirePermission('sightings.delete'), sightingsController.deleteSighting);
 
 // Comments
 router.get('/sightings/:sightingId/comments', requireMembership(), commentsController.getComments);
-router.post('/sightings/:sightingId/comments', requireMembership({ minRole: 'researcher' }), commentsController.createComment);
-router.put('/sightings/:sightingId/comments/:commentId', requireMembership({ minRole: 'researcher' }), commentsController.updateComment);
+router.post('/sightings/:sightingId/comments', requireMembership({ minRole: 'researcher' }), validate({ body: createCommentSchema }), commentsController.createComment);
+router.put('/sightings/:sightingId/comments/:commentId', requireMembership({ minRole: 'researcher' }), validate({ body: createCommentSchema }), commentsController.updateComment);
 router.delete('/sightings/:sightingId/comments/:commentId', requireMembership({ minRole: 'researcher' }), commentsController.deleteComment);
 
 // Cameras & Station Health Telemetry
 router.get('/cameras', camerasController.getCameras); // Baseline viewer
 router.get('/cameras/fleet-health', requireMembership(), camerasController.getFleetHealth);
 router.get('/cameras/:cameraId/health', requireMembership(), camerasController.getCameraHealth);
-router.post('/cameras/:cameraId/maintenance', requirePermission('cameras.manage'), camerasController.logMaintenance);
+router.post('/cameras/:cameraId/maintenance', requirePermission('cameras.manage'), validate({ body: logMaintenanceSchema }), camerasController.logMaintenance);
 router.get('/cameras/:cameraId/maintenance-logs', requireMembership(), camerasController.getMaintenanceLogs);
-router.post('/cameras', requirePermission('cameras.manage'), camerasController.createCamera);
-router.patch('/cameras/:cameraId', requirePermission('cameras.manage'), camerasController.updateCamera);
+router.post('/cameras', requirePermission('cameras.manage'), validate({ body: createCameraSchema }), camerasController.createCamera);
+router.patch('/cameras/:cameraId', requirePermission('cameras.manage'), validate({ body: updateCameraSchema }), camerasController.updateCamera);
 router.delete('/cameras/:cameraId', requirePermission('cameras.manage'), camerasController.deleteCamera);
 
 // Map — Phase 5
 router.get('/map/sightings/geojson-export', requirePermission('sightings.download'), mapController.exportMapGeoJSON);
 router.get('/map/sightings/:sightingId', mapController.getMapSightingDetail);
-router.get('/map/sightings', mapController.getMapSightings);
+router.get('/map/sightings', validate({ query: getMapSightingsQuerySchema }), mapController.getMapSightings);
 
 // Documents
 router.get('/documents', documentsController.getDocuments); // Baseline viewer

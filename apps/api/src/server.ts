@@ -19,6 +19,7 @@ import { closeEventsSubscriber } from './services/events.service';
 import { errorMiddleware } from './middleware/error.middleware';
 import { authMiddleware } from './middleware/auth.middleware';
 import { getPublicSigningKeyBundle } from './services/audit.service';
+import { buildOpenApiSpec } from './openapi';
 import projectRoutes from './routes/project.routes';
 import globalRoutes from './routes/global.routes';
 import { startDetectWorker, type RunningWorkers } from './jobs/detect-species.worker';
@@ -116,6 +117,18 @@ app.use(generalLimiter);
 app.get('/health', (req, res) => {
   res.json({ status: 'ok' });
 });
+
+// OpenAPI 3.1 spec & docs — non-production only
+if (!config.isProduction) {
+  const openApiDoc = buildOpenApiSpec();
+  app.get('/openapi.json', (_req, res) => {
+    res.json(openApiDoc);
+  });
+  app.get('/docs', (_req, res) => {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.send(`<!doctype html><html><head><meta charset="utf-8"><title>Wildlife Research API Docs</title></head><body style="font-family:system-ui;padding:2rem;max-width:960px;margin:auto"><h1>Wildlife Research API — OpenAPI 3.1</h1><p>Development-only specification endpoint. Raw spec: <a href="/openapi.json">/openapi.json</a></p><pre id="spec" style="background:#f5f5f5;padding:1rem;overflow:auto;border-radius:8px"></pre><script>fetch('/openapi.json').then(r=>r.json()).then(d=>{document.getElementById('spec').textContent=JSON.stringify(d,null,2);});</script></body></html>`);
+  });
+}
 
 // Published Ed25519 public key for offline certificate signature verification
 app.get('/.well-known/cert-public-key', (_req, res) => {

@@ -5,6 +5,8 @@ import { syncUser, exportMyData, deleteMyAccount } from '../controllers/users.co
 import { authMiddleware, AuthenticatedRequest } from '../middleware/auth.middleware';
 import { getMyPendingInvites, acceptInvite, rejectInvite } from '../controllers/invites.controller';
 import { verifyProvenanceCertificate } from '../services/audit.service';
+import { validate } from '../middleware/validate.middleware';
+import { createProjectSchema, deleteMeSchema, verifyCertificateSchema } from '../schemas/api.schemas';
 import { supabase } from '../db/supabase';
 
 const router = Router();
@@ -12,10 +14,10 @@ const router = Router();
 // Users & GDPR Data Subject Rights (DSR)
 router.post('/users/sync', authMiddleware, syncUser);
 router.get('/users/me/export', authMiddleware, exportMyData);
-router.delete('/users/me', authMiddleware, deleteMyAccount);
+router.delete('/users/me', authMiddleware, validate({ body: deleteMeSchema }), deleteMyAccount);
 
 // Projects
-router.post('/projects', authMiddleware, createProject);
+router.post('/projects', authMiddleware, validate({ body: createProjectSchema }), createProject);
 
 // Get all projects the user is a member of
 router.get('/projects', authMiddleware, async (req: AuthenticatedRequest, res, next: NextFunction) => {
@@ -47,7 +49,7 @@ router.post('/invitations/:inviteId/accept', authMiddleware, acceptInvite);
 router.post('/invitations/:inviteId/reject', authMiddleware, rejectInvite);
 
 // Verify signed provenance export certificate & project audit chain
-router.post('/certificates/verify', authMiddleware, async (req: AuthenticatedRequest, res, next: NextFunction) => {
+router.post('/certificates/verify', authMiddleware, validate({ body: verifyCertificateSchema }), async (req: AuthenticatedRequest, res, next: NextFunction) => {
   try {
     const result = await verifyProvenanceCertificate(req.body || {});
     res.json({ data: result });
