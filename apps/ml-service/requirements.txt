@@ -19,7 +19,7 @@
 #   speciesnet==5.0.5 currently caps setuptools<82 (3 advisories remain until upstream updates).
 
 fastapi==0.140.0
-uvicorn==0.30.1
+uvicorn==0.58.0
 starlette==1.3.1
 pydantic==2.13.4
 python-multipart==0.0.37
