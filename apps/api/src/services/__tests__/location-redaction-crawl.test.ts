@@ -178,6 +178,9 @@ function makeQuery(table: keyof typeof mockDb) {
       isMaybeSingle = true;
       return q;
     },
+    insert() {
+      return q;
+    },
     then(resolve: any, reject?: any) {
       try {
         if (isSingle) {
@@ -202,6 +205,7 @@ function makeQuery(table: keyof typeof mockDb) {
 vi.mock('../../db/supabase', () => ({
   supabase: {
     from: (table: keyof typeof mockDb) => makeQuery(table),
+    rpc: vi.fn().mockResolvedValue({ data: { valid: true, row_count: 1, head_hash: '0'.repeat(64) }, error: null }),
   },
 }));
 
@@ -217,8 +221,9 @@ vi.mock('../storage.service', () => ({
 }));
 
 vi.mock('../queue.service', () => ({
-  detectQueue: { add: vi.fn().mockResolvedValue({ id: 'job-1' }) },
-  redisClient: { get: vi.fn(), set: vi.fn(), mget: vi.fn().mockResolvedValue([]), del: vi.fn() },
+  enqueueDetectJob: vi.fn().mockResolvedValue(undefined),
+  enqueueIngestJob: vi.fn().mockResolvedValue(undefined),
+  redisClient: { get: vi.fn(), set: vi.fn(), mget: vi.fn().mockResolvedValue([]), del: vi.fn(), publish: vi.fn().mockResolvedValue(1) },
   testQueueConnection: vi.fn().mockResolvedValue(undefined),
 }));
 

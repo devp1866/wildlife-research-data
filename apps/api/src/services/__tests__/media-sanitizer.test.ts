@@ -110,8 +110,9 @@ vi.mock('../storage.service', () => ({
 }));
 
 vi.mock('../queue.service', () => ({
-  detectQueue: { add: vi.fn().mockResolvedValue({ id: 'job-1' }) },
-  redisClient: { get: vi.fn(), set: vi.fn(), mget: vi.fn().mockResolvedValue([]), del: vi.fn() },
+  enqueueDetectJob: vi.fn().mockResolvedValue(undefined),
+  enqueueIngestJob: vi.fn().mockResolvedValue(undefined),
+  redisClient: { get: vi.fn(), set: vi.fn(), mget: vi.fn().mockResolvedValue([]), del: vi.fn(), publish: vi.fn().mockResolvedValue(1) },
   testQueueConnection: vi.fn().mockResolvedValue(undefined),
 }));
 
