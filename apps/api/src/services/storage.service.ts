@@ -1,4 +1,5 @@
 import { S3Client, HeadBucketCommand, PutObjectCommand, GetObjectCommand, DeleteObjectCommand, ListObjectsV2Command, DeleteObjectsCommand, ListObjectsV2CommandOutput } from '@aws-sdk/client-s3';
+import { createPresignedPost, type PresignedPost } from '@aws-sdk/s3-presigned-post';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { Upload } from '@aws-sdk/lib-storage';
 import dotenv from 'dotenv';
@@ -8,17 +9,71 @@ import { redisClient } from './queue.service';
 
 dotenv.config();
 
+/**
+ * Uses the standard AWS SDK default credential provider chain (IAM role / IRSA /
+ * instance profile / shared credentials / env vars). Static keys are used ONLY
+ * when BOTH AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY are explicitly provided
+ * (e.g. local MinIO).
+ */
+const s3Endpoint = process.env.S3_ENDPOINT?.trim() || undefined;
+const forcePathStyle =
+  process.env.S3_FORCE_PATH_STYLE === 'true' || Boolean(s3Endpoint);
+
+const staticCredentials =
+  process.env.AWS_ACCESS_KEY_ID && process.env.AWS_SECRET_ACCESS_KEY
+    ? {
+        accessKeyId: process.env.AWS_ACCESS_KEY_ID,
+        secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY,
+      }
+    : undefined;
+
 export const s3Client = new S3Client({
   region: process.env.AWS_REGION || 'us-east-1',
-  credentials: {
-    accessKeyId: process.env.AWS_ACCESS_KEY_ID || '',
-    secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY || '',
-  },
+  ...(s3Endpoint ? { endpoint: s3Endpoint, forcePathStyle } : {}),
+  ...(staticCredentials ? { credentials: staticCredentials } : {}),
   maxAttempts: 4,
   retryMode: 'adaptive',
 });
 
+export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024; // 50 MB
+
+export const ALLOWED_MEDIA_MIME_TYPES = [
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'video/mp4',
+] as const;
+
 const BUCKET_NAME = process.env.AWS_S3_BUCKET_NAME || '';
+
+/**
+ * Creates a presigned POST policy for direct-to-S3 media uploads.
+ * Strictly enforces content-length-range <= 50 MB and exact allowed MIME type.
+ */
+export async function createMediaPresignedPost(
+  key: string,
+  mimeType: string,
+  expiresIn: number = 300
+): Promise<PresignedPost> {
+  if (!BUCKET_NAME) throw new Error('AWS_S3_BUCKET_NAME is not set');
+  if (!(ALLOWED_MEDIA_MIME_TYPES as readonly string[]).includes(mimeType)) {
+    throw new Error(`Unsupported MIME type for presigned upload: ${mimeType}`);
+  }
+
+  return createPresignedPost(s3Client, {
+    Bucket: BUCKET_NAME,
+    Key: key,
+    Conditions: [
+      ['content-length-range', 1, MAX_UPLOAD_BYTES],
+      ['eq', '$Content-Type', mimeType],
+      ['eq', '$key', key],
+    ],
+    Fields: {
+      'Content-Type': mimeType,
+    },
+    Expires: expiresIn,
+  });
+}
 
 export const testS3Connection = async () => {
   if (!BUCKET_NAME) throw new Error('AWS_S3_BUCKET_NAME is not set');

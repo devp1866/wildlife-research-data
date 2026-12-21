@@ -78,7 +78,25 @@ router.get('/sightings', sightingsController.getSightings); // Baseline viewer
 router.get('/sightings/export', requirePermission('sightings.download'), sightingsController.exportSightings);
 router.get('/sightings/needs-review', sightingsController.getNeedsReviewSightings); // Baseline viewer
 router.post('/sightings', requirePermission('sightings.upload'), sightingsController.createManualSighting);
-router.post('/sightings/upload', requirePermission('sightings.upload'), upload.single('file'), sightingsController.uploadMedia);
+router.post('/sightings/upload-url', requirePermission('sightings.upload'), sightingsController.requestSightingUploadUrl);
+router.post('/sightings/confirm', requirePermission('sightings.upload'), sightingsController.confirmSightingUpload);
+// Legacy multipart upload deprecated — gated behind ENABLE_LEGACY_MULTIPART_UPLOAD=true
+router.post('/sightings/upload', requirePermission('sightings.upload'), (req: Request, res: Response, next: NextFunction) => {
+  if (process.env.ENABLE_LEGACY_MULTIPART_UPLOAD !== 'true') {
+    res.status(410).json({
+      error: {
+        code: 'DEPRECATED_ENDPOINT',
+        message: 'Direct multipart sighting upload is deprecated. Use POST /sightings/upload-url and POST /sightings/confirm.',
+      },
+    });
+    return;
+  }
+  res.setHeader('Deprecation', 'true');
+  return upload.single('file')(req, res, (err: unknown) => {
+    if (err) return next(err);
+    return sightingsController.uploadMedia(req as any, res, next);
+  });
+});
 router.post('/sightings/bulk-move', requirePermission('folders.manage'), sightingsController.bulkMoveSightings);
 router.post('/sightings/bulk-tag', requireMembership({ minRole: 'researcher' }), sightingsController.bulkTagSightings);
 router.post('/sightings/auto-verify', requirePermission('sightings.verify'), sightingsController.autoVerifySightings);

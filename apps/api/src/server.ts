@@ -27,11 +27,10 @@ import { startDetectWorker, type RunningWorkers } from './jobs/detect-species.wo
 dotenv.config();
 
 // ─── Startup env var validation ───────────────────────────────────────────────
+// AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY are optional so production uses IAM default credential chain.
 const REQUIRED_ENV = [
   'SUPABASE_URL',
   'SUPABASE_SERVICE_ROLE_KEY',
-  'AWS_ACCESS_KEY_ID',
-  'AWS_SECRET_ACCESS_KEY',
   'AWS_S3_BUCKET_NAME',
   'AWS_REGION',
   'REDIS_URL',
@@ -183,6 +182,8 @@ app.use('/api/users/sync', authLimiter);
 app.use('/api/users/me', authLimiter);
 // Upload endpoints
 app.use('/api/projects/:projectId/sightings/upload', uploadLimiter);
+app.use('/api/projects/:projectId/sightings/upload-url', uploadLimiter);
+app.use('/api/projects/:projectId/sightings/confirm', uploadLimiter);
 app.use('/api/projects/:projectId/documents/upload', uploadLimiter);
 
 // Protected routes (apply auth middleware to everything below)

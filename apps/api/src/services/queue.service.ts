@@ -43,6 +43,7 @@ redisClient.on('error', (err) => {
 export const bullConnection = buildRedisConnectionOptions(redisUrl);
 
 export const DETECT_QUEUE_NAME = 'detect-species';
+export const INGEST_QUEUE_NAME = 'ingest-media';
 export const SWEEPER_QUEUE_NAME = 'maintenance-sweeper';
 export const MAX_DETECT_ATTEMPTS = 5;
 
@@ -71,6 +72,23 @@ export interface DetectSpeciesJobData {
 }
 
 export const detectQueue = new Queue<DetectSpeciesJobData>(DETECT_QUEUE_NAME, {
+  connection: bullConnection,
+  defaultJobOptions: DEFAULT_DETECT_JOB_OPTIONS,
+});
+
+export interface IngestMediaJobData {
+  sightingId: string;
+  stagingObjectKey: string;
+  projectId: string;
+  mimeType: string;
+  originalFilename: string;
+  emptyFramePolicy: 'keep' | 'discard';
+  cameraId?: string | null;
+  manualLat?: number | null;
+  manualLng?: number | null;
+}
+
+export const ingestQueue = new Queue<IngestMediaJobData>(INGEST_QUEUE_NAME, {
   connection: bullConnection,
   defaultJobOptions: DEFAULT_DETECT_JOB_OPTIONS,
 });
@@ -111,6 +129,13 @@ export async function enqueueDetectJob(
   });
 }
 
+export async function enqueueIngestJob(data: IngestMediaJobData): Promise<void> {
+  await ingestQueue.add('ingest-media', data, {
+    ...DEFAULT_DETECT_JOB_OPTIONS,
+    jobId: `ingest:${data.sightingId}`,
+  });
+}
+
 /**
  * Schedules the repeatable stuck-sightings sweeper job (every 5 minutes).
  */
@@ -129,6 +154,7 @@ export const testQueueConnection = async () => {
 export async function closeQueueConnections(): Promise<void> {
   await Promise.allSettled([
     detectQueue.close(),
+    ingestQueue.close(),
     sweeperQueue.close(),
     redisClient.quit().catch(() => {
       redisClient.disconnect();

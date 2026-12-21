@@ -138,67 +138,101 @@ export function UploadDialog({ isOpen, onClose, projectId, folderId, onUploadCom
 
   const uploadFile = async (uploadFile: UploadFile): Promise<boolean> => {
     setFiles(prev => prev.map(f => f.id === uploadFile.id ? { ...f, status: 'uploading', progress: 0 } : f));
-    
+
     try {
       const headers = await getAuthHeaders();
-      const formData = new FormData();
-      formData.append('file', uploadFile.file);
-      formData.append('empty_frame_policy', emptyFramePolicy);
-      if (folderId) {
-        formData.append('folder_id', folderId);
+      const mimeType = uploadFile.file.type || 'image/jpeg';
+
+      // Step 1: Request presigned direct-to-S3 POST policy from API
+      const presignRes = await fetch(`${getApiUrl()}/projects/${projectId}/sightings/upload-url`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          filename: uploadFile.file.name,
+          mime_type: mimeType,
+          file_size: uploadFile.file.size,
+        }),
+      });
+      if (!presignRes.ok) {
+        const errBody = await presignRes.json().catch(() => ({}));
+        const msg = errBody?.error?.message || 'Failed to prepare upload URL';
+        setFiles(prev => prev.map(f => f.id === uploadFile.id ? { ...f, status: 'error', error: msg } : f));
+        return false;
       }
 
-      // Location resolution — mutually exclusive per batch (Architecture.md §3.7)
-      if (locationMode === 'camera' && selectedCameraId !== 'none') {
-        formData.append('camera_id', selectedCameraId);
-      } else if (locationMode === 'manual' && manualLocation) {
-        formData.append('manual_lat', String(manualLocation.lat));
-        formData.append('manual_lng', String(manualLocation.lng));
-      }
+      const presignJson = await presignRes.json();
+      const { url: uploadUrl, fields, key, original_filename } = presignJson.data as {
+        url: string;
+        fields: Record<string, string>;
+        key: string;
+        original_filename: string;
+      };
 
-      return new Promise<boolean>((resolve) => {
+      // Step 2: Upload directly to S3 / MinIO using presigned POST fields
+      const s3Form = new FormData();
+      Object.entries(fields).forEach(([k, v]) => s3Form.append(k, v));
+      s3Form.append('file', uploadFile.file);
+
+      const s3Ok = await new Promise<boolean>((resolve) => {
         const xhr = new XMLHttpRequest();
-        xhr.open('POST', `${getApiUrl()}/projects/${projectId}/sightings/upload`);
-        
-        Object.entries(headers).forEach(([key, value]) => {
-          if (key.toLowerCase() !== 'content-type') {
-            xhr.setRequestHeader(key, value);
-          }
-        });
+        xhr.open('POST', uploadUrl);
 
         xhr.upload.onprogress = (event) => {
           if (event.lengthComputable) {
-            const progress = Math.round((event.loaded / event.total) * 100);
+            const progress = Math.min(95, Math.round((event.loaded / event.total) * 95));
             setFiles(prev => prev.map(f => f.id === uploadFile.id ? { ...f, progress } : f));
           }
         };
 
         xhr.onload = () => {
           if (xhr.status >= 200 && xhr.status < 300) {
-            setFiles(prev => prev.map(f => f.id === uploadFile.id ? { ...f, status: 'success', progress: 100 } : f));
             resolve(true);
           } else {
-            let errorMsg = 'Upload failed';
-            try {
-              const res = JSON.parse(xhr.responseText);
-              if (res.error) {
-                errorMsg = typeof res.error === 'object' && res.error.message ? res.error.message : String(res.error);
-              }
-            } catch {
-              // Ignore parse error
-            }
-            setFiles(prev => prev.map(f => f.id === uploadFile.id ? { ...f, status: 'error', error: errorMsg } : f));
+            setFiles(prev => prev.map(f => f.id === uploadFile.id ? { ...f, status: 'error', error: `Storage upload failed (${xhr.status})` } : f));
             resolve(false);
           }
         };
 
         xhr.onerror = () => {
-          setFiles(prev => prev.map(f => f.id === uploadFile.id ? { ...f, status: 'error', error: 'Network error' } : f));
+          setFiles(prev => prev.map(f => f.id === uploadFile.id ? { ...f, status: 'error', error: 'Network error uploading to storage' } : f));
           resolve(false);
         };
 
-        xhr.send(formData);
+        xhr.send(s3Form);
       });
+
+      if (!s3Ok) return false;
+
+      // Step 3: Confirm staged object so ingest worker validates, strips EXIF GPS, hashes, and enqueues ML
+      const confirmPayload: Record<string, unknown> = {
+        key,
+        mime_type: mimeType,
+        original_filename,
+        empty_frame_policy: emptyFramePolicy,
+      };
+      if (folderId) confirmPayload.folder_id = folderId;
+      if (locationMode === 'camera' && selectedCameraId !== 'none') {
+        confirmPayload.camera_id = selectedCameraId;
+      } else if (locationMode === 'manual' && manualLocation) {
+        confirmPayload.manual_lat = manualLocation.lat;
+        confirmPayload.manual_lng = manualLocation.lng;
+      }
+
+      const confirmRes = await fetch(`${getApiUrl()}/projects/${projectId}/sightings/confirm`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(confirmPayload),
+      });
+
+      if (!confirmRes.ok) {
+        const errBody = await confirmRes.json().catch(() => ({}));
+        const msg = errBody?.error?.message || 'Failed to finalize upload';
+        setFiles(prev => prev.map(f => f.id === uploadFile.id ? { ...f, status: 'error', error: msg } : f));
+        return false;
+      }
+
+      setFiles(prev => prev.map(f => f.id === uploadFile.id ? { ...f, status: 'success', progress: 100 } : f));
+      return true;
     } catch (err) {
       const errorMsg = err instanceof Error ? err.message : String(err);
       setFiles(prev => prev.map(f => f.id === uploadFile.id ? { ...f, status: 'error', error: errorMsg } : f));

@@ -1,8 +1,18 @@
 import { Response, NextFunction } from 'express';
 import { supabase } from '../db/supabase';
 import { AuthenticatedRequest } from '../middleware/auth.middleware';
-import { uploadObject, getPresignedDownloadUrl, deleteFile, uploadStream, generateThumbnailBuffer, getCachedPresignedDownloadUrl, getBatchPresignedUrls } from '../services/storage.service';
-import { enqueueDetectJob } from '../services/queue.service';
+import {
+  uploadObject,
+  getPresignedDownloadUrl,
+  deleteFile,
+  uploadStream,
+  generateThumbnailBuffer,
+  getCachedPresignedDownloadUrl,
+  getBatchPresignedUrls,
+  createMediaPresignedPost,
+  MAX_UPLOAD_BYTES,
+} from '../services/storage.service';
+import { enqueueDetectJob, enqueueIngestJob } from '../services/queue.service';
 import crypto from 'crypto';
 import { PassThrough } from 'stream';
 import ExcelJS from 'exceljs';
@@ -198,6 +208,179 @@ export const getSightings = async (req: AuthenticatedRequest, res: Response, nex
         hasMore: formattedData.length === limit, // If we got exactly `limit` rows, there may be more
       },
     });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * POST /projects/:projectId/sightings/upload-url
+ * Issues a presigned S3 POST policy scoped strictly to projects/{projectId}/staging/{uuid}{ext},
+ * enforcing content-length-range <= 50 MB and exact allowed MIME types.
+ */
+export const requestSightingUploadUrl = async (
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const { projectId } = req.params;
+    const { filename, mime_type, file_size } = req.body || {};
+
+    if (typeof mime_type !== 'string' || !(mime_type in SAFE_MEDIA_EXT)) {
+      return res.status(400).json({
+        error: {
+          code: 'INVALID_FILE_TYPE',
+          message: 'Invalid file type. Only JPEG, PNG, WEBP, and MP4 are allowed.',
+        },
+      });
+    }
+
+    if (file_size !== undefined) {
+      const sizeNum = Number(file_size);
+      if (!Number.isFinite(sizeNum) || sizeNum <= 0 || sizeNum > MAX_UPLOAD_BYTES) {
+        return res.status(400).json({
+          error: {
+            code: 'INVALID_FILE_SIZE',
+            message: 'File size must be between 1 byte and 50 MB.',
+          },
+        });
+      }
+    }
+
+    const safeFilename = sanitizeFilename(typeof filename === 'string' ? filename : 'upload.jpg');
+    const ext = SAFE_MEDIA_EXT[mime_type];
+    const key = `projects/${projectId}/staging/${crypto.randomUUID()}${ext}`;
+    const post = await createMediaPresignedPost(key, mime_type, 300);
+
+    res.json({
+      data: {
+        url: post.url,
+        fields: post.fields,
+        key,
+        original_filename: safeFilename,
+        mime_type,
+        max_bytes: MAX_UPLOAD_BYTES,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * POST /projects/:projectId/sightings/confirm
+ * Confirms a direct-to-S3 staged upload, creates the pending sighting record,
+ * and enqueues the `ingest-media` worker step (magic-bytes check, EXIF extract,
+ * GPS stripping, sha256, thumbnail, dedupe, ML enqueue).
+ */
+export const confirmSightingUpload = async (
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const { projectId } = req.params;
+    const {
+      key,
+      mime_type,
+      original_filename,
+      folder_id,
+      camera_id,
+      empty_frame_policy,
+      manual_lat,
+      manual_lng,
+    } = req.body || {};
+
+    const expectedPrefix = `projects/${projectId}/staging/`;
+    if (
+      typeof key !== 'string' ||
+      !key.startsWith(expectedPrefix) ||
+      key.includes('..') ||
+      key.includes('\\')
+    ) {
+      return res.status(400).json({
+        error: {
+          code: 'INVALID_UPLOAD_KEY',
+          message: 'Upload key is invalid or does not belong to this project staging prefix.',
+        },
+      });
+    }
+
+    if (typeof mime_type !== 'string' || !(mime_type in SAFE_MEDIA_EXT)) {
+      return res.status(400).json({
+        error: {
+          code: 'INVALID_FILE_TYPE',
+          message: 'Invalid file type. Only JPEG, PNG, WEBP, and MP4 are allowed.',
+        },
+      });
+    }
+
+    if (folder_id) {
+      await assertResourceInProject('folders', folder_id, projectId, 'Folder');
+    }
+    if (camera_id) {
+      await assertResourceInProject('cameras', camera_id, projectId, 'Camera');
+    }
+
+    let parsedManualLat: number | null = null;
+    let parsedManualLng: number | null = null;
+    if (manual_lat !== undefined && manual_lng !== undefined && manual_lat !== null && manual_lng !== null) {
+      const check = validateLatLng(manual_lat, manual_lng);
+      if ('error' in check) {
+        return res.status(400).json({ error: { code: 'INVALID_COORDINATES', message: check.error } });
+      }
+      parsedManualLat = check.lat;
+      parsedManualLng = check.lng;
+    }
+
+    const safeOriginalName = sanitizeFilename(
+      typeof original_filename === 'string' && original_filename.trim()
+        ? original_filename
+        : key.split('/').pop() || 'upload.jpg'
+    );
+    const policy: 'keep' | 'discard' = empty_frame_policy === 'discard' ? 'discard' : 'keep';
+
+    const { data: sighting, error } = await supabase
+      .from('sightings')
+      .insert({
+        project_id: projectId,
+        folder_id: folder_id || null,
+        camera_id: camera_id || null,
+        s3_object_key: null,
+        status: 'unprocessed',
+        timestamp: new Date().toISOString(),
+        metadata: {
+          original_filename: safeOriginalName,
+          mime_type,
+          empty_frame_policy: policy,
+          ingest_pending: true,
+        },
+      })
+      .select()
+      .single();
+
+    if (error) throw error;
+
+    await enqueueIngestJob({
+      sightingId: sighting.id,
+      stagingObjectKey: key,
+      projectId,
+      mimeType: mime_type,
+      originalFilename: safeOriginalName,
+      emptyFramePolicy: policy,
+      cameraId: camera_id || null,
+      manualLat: parsedManualLat,
+      manualLng: parsedManualLng,
+    });
+
+    void publishProjectEvent(projectId, {
+      type: 'sighting.created',
+      sightingId: sighting.id,
+      status: 'unprocessed',
+    });
+
+    res.status(202).json({ data: sighting });
   } catch (error) {
     next(error);
   }

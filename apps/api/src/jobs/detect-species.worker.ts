@@ -19,11 +19,14 @@ import {
   bullConnection,
   DETECT_QUEUE_NAME,
   enqueueDetectJob,
+  INGEST_QUEUE_NAME,
   MAX_DETECT_ATTEMPTS,
   scheduleStuckSightingsSweeper,
   SWEEPER_QUEUE_NAME,
   type DetectSpeciesJobData,
+  type IngestMediaJobData,
 } from '../services/queue.service';
+import { processIngestJob } from './ingest-media.worker';
 import { getOrCreateSpecies } from '../services/taxonomy.service';
 import { publishProjectEvent } from '../services/events.service';
 import { parseLocationPoint } from '../services/location-privacy.service';
@@ -361,6 +364,7 @@ async function getRecommendedConcurrency(): Promise<number> {
 
 export interface RunningWorkers {
   detectWorker: Worker<DetectSpeciesJobData>;
+  ingestWorker: Worker<IngestMediaJobData>;
   sweeperWorker: Worker;
   close: () => Promise<void>;
 }
@@ -381,6 +385,15 @@ export async function startDetectWorker(): Promise<RunningWorkers> {
     console.error(`[Worker] Job ${job?.id} failed (attempt ${job?.attemptsMade}):`, err.message);
   });
 
+  const ingestWorker = new Worker<IngestMediaJobData>(INGEST_QUEUE_NAME, processIngestJob, {
+    connection: bullConnection,
+    concurrency: 2,
+  });
+
+  ingestWorker.on('failed', (job, err) => {
+    console.error(`[IngestWorker] Job ${job?.id} failed (attempt ${job?.attemptsMade}):`, err.message);
+  });
+
   const sweeperWorker = new Worker(
     SWEEPER_QUEUE_NAME,
     async () => {
@@ -395,14 +408,15 @@ export async function startDetectWorker(): Promise<RunningWorkers> {
 
   await scheduleStuckSightingsSweeper();
 
-  console.log(`[Worker] BullMQ detect-species worker started (concurrency=${concurrency}) + 5-min stuck-sighting sweeper.`);
+  console.log(`[Worker] BullMQ detect-species (concurrency=${concurrency}), ingest-media (concurrency=2), and 5-min sweeper started.`);
 
   return {
     detectWorker,
+    ingestWorker,
     sweeperWorker,
     close: async () => {
       // close() stops accepting new jobs and waits for currently running jobs to finish
-      await Promise.allSettled([detectWorker.close(), sweeperWorker.close()]);
+      await Promise.allSettled([detectWorker.close(), ingestWorker.close(), sweeperWorker.close()]);
     },
   };
 }
