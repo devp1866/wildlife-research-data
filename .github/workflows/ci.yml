@@ -26,6 +26,9 @@ jobs:
       - run: npm ci --workspaces=false
       - run: npm run typecheck
       - run: npm run test:coverage
+        env:
+          SUPABASE_URL: https://placeholder.supabase.co
+          SUPABASE_SERVICE_ROLE_KEY: placeholder-service-role-key
       - run: npm run build
 
   web:
@@ -41,7 +44,14 @@ jobs:
           node-version: '22'
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
-      - run: npm ci --workspaces=false
+      - name: Install web dependencies
+        run: |
+          if ! out=$(npm ci --workspaces=false 2>&1); then
+            echo "$out"
+            err_tail=$(printf '%s\n' "$out" | tail -n 30 | tr '\r\n' ' ')
+            echo "::error::npm ci failed: $err_tail"
+            exit 1
+          fi
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run test

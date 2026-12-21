@@ -5,6 +5,10 @@ export default defineConfig({
     environment: 'node',
     globals: true,
     include: ['src/**/*.test.ts'],
+    env: {
+      SUPABASE_URL: 'https://placeholder.supabase.co',
+      SUPABASE_SERVICE_ROLE_KEY: 'placeholder-service-role-key',
+    },
     coverage: {
       provider: 'v8',
       include: [
