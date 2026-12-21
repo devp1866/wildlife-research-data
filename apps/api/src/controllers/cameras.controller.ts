@@ -9,7 +9,11 @@ function validateCoordinates(lat: unknown, lng: unknown): string | null {
   return 'error' in res ? res.error : null;
 }
 
-import { parseWkbPoint } from '../utils/geo';
+import {
+  getSensitiveCameraIds,
+  loadProjectPrivacyContext,
+  redactCameraLocationForContext,
+} from '../services/location-privacy.service';
 import { 
   getFleetHealthOverview, 
   calculateCameraHealth, 
@@ -23,19 +27,29 @@ import {
 export const getCameras = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
     const { projectId } = req.params;
-    const { data, error } = await supabase
-      .from('cameras')
-      .select('*')
-      .eq('project_id', projectId)
-      .order('name');
-    if (error) throw error;
+    const [camsRes, privacyCtx] = await Promise.all([
+      supabase.from('cameras').select('*').eq('project_id', projectId).order('name'),
+      loadProjectPrivacyContext(req.user?.id, projectId, req.userRole),
+    ]);
+    if (camsRes.error) throw camsRes.error;
 
-    // Parse PostGIS WKB strings to GeoJSON objects so frontend logic works
-    const parsedData = (data || []).map(cam => {
-      if (typeof cam.location === 'string') {
-        return { ...cam, location: parseWkbPoint(cam.location) };
-      }
-      return cam;
+    const sensitiveCameraIds = privacyCtx.canViewPreciseLocation
+      ? new Set<string>()
+      : await getSensitiveCameraIds(projectId, privacyCtx.overrides);
+
+    // Parse PostGIS WKB strings and redact coordinates of cameras hosting sensitive species
+    const parsedData = (camsRes.data || []).map((cam) => {
+      const redacted = redactCameraLocationForContext(
+        cam.location,
+        cam.id,
+        sensitiveCameraIds,
+        privacyCtx
+      );
+      return {
+        ...cam,
+        location: redacted.location,
+        is_obfuscated: redacted.isObfuscated,
+      };
     });
 
     res.json({ data: parsedData });

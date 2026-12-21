@@ -2,11 +2,16 @@
 const archiverPkg = require('archiver');
 import { Writable } from 'stream';
 import { supabase } from '../db/supabase';
-import { parseWkbPoint } from '../utils/geo';
-import { obfuscateCoords } from '../controllers/sightings.controller';
 import { escapeCsvCell } from '../utils/security';
+import {
+  isSpeciesSensitive,
+  loadProjectPrivacyContext,
+  redactCameraLocationForContext,
+  redactPointForContext,
+} from './location-privacy.service';
 
 export interface CamtrapDpExportOptions {
+  userId?: string;
   userRole?: string;
 }
 
@@ -21,7 +26,7 @@ export async function streamCamtrapDpPackage(
   destination: Writable,
   options: CamtrapDpExportOptions = {}
 ): Promise<void> {
-  const isViewer = options.userRole === 'viewer';
+  const privacyCtx = await loadProjectPrivacyContext(options.userId, projectId, options.userRole);
 
   // 1. Fetch Project Details
   const { data: project, error: projErr } = await supabase
@@ -56,7 +61,7 @@ export async function streamCamtrapDpPackage(
       status,
       notes,
       created_at,
-      species ( common_name, scientific_name, conservation_status )
+      species ( id, common_name, scientific_name, conservation_status, is_sensitive )
     `)
     .eq('project_id', projectId)
     .order('timestamp', { ascending: true });
@@ -64,19 +69,30 @@ export async function streamCamtrapDpPackage(
   const safeSightings = sightings || [];
   const safeCameras = cameras || [];
 
-  // Build Camera deployments lookup
-  const cameraMap = new Map<string, { lat: number | null; lng: number | null; name: string }>();
-  for (const cam of safeCameras) {
-    let lat: number | null = null;
-    let lng: number | null = null;
-    if (cam.location) {
-      const coords = parseWkbPoint(cam.location);
-      if (coords) {
-        lat = coords.coordinates[1];
-        lng = coords.coordinates[0];
-      }
+  // Identify cameras that have recorded sensitive species sightings
+  const sensitiveCameraIds = new Set<string>();
+  for (const s of safeSightings) {
+    const sp = s.species as { id?: string; conservation_status?: string | null; is_sensitive?: boolean | null } | null;
+    if (s.camera_id && isSpeciesSensitive({ ...sp, id: sp?.id || s.species_id }, privacyCtx.overrides)) {
+      sensitiveCameraIds.add(s.camera_id);
     }
-    cameraMap.set(cam.id, { lat, lng, name: cam.name });
+  }
+
+  // Build Camera deployments lookup (redacting stations hosting sensitive species for restricted roles)
+  const cameraMap = new Map<string, { lat: number | null; lng: number | null; name: string; isObfuscated: boolean }>();
+  for (const cam of safeCameras) {
+    const redactedCam = redactCameraLocationForContext(
+      cam.location,
+      cam.id,
+      sensitiveCameraIds,
+      privacyCtx
+    );
+    cameraMap.set(cam.id, {
+      lat: redactedCam.lat,
+      lng: redactedCam.lng,
+      name: cam.name,
+      isObfuscated: redactedCam.isObfuscated,
+    });
   }
 
   // ── Build Deployments CSV ──
@@ -151,35 +167,28 @@ export async function streamCamtrapDpPackage(
     const cls = (meta.classification as Record<string, unknown>) || {};
     const det = (meta.detection as Record<string, unknown>) || {};
     const ha = (meta.human_activity as Record<string, unknown>) || {};
-    const sp = s.species as { common_name?: string; scientific_name?: string; conservation_status?: string | null } | null;
+    const sp = s.species as { id?: string; common_name?: string; scientific_name?: string; conservation_status?: string | null; is_sensitive?: boolean | null } | null;
 
     const sequenceId = seq.sequence_id ? String(seq.sequence_id) : `seq_${s.id.slice(0, 8)}`;
     const captureTime = s.timestamp ? new Date(s.timestamp).toISOString() : new Date(s.created_at).toISOString();
     const fileName = (meta.original_filename as string) || (s.s3_object_key ? s.s3_object_key.split('/').pop() : `${s.id}.jpg`);
 
-    // Coordinate resolution with role-based anti-poaching obfuscation
+    // Coordinate resolution with centralized HMAC anti-poaching obfuscation
     let lat: number | null = null;
     let lng: number | null = null;
     let isObfuscated = false;
 
+    const spWithId = { ...sp, id: sp?.id || s.species_id };
     if (s.location) {
-      const coords = parseWkbPoint(s.location);
-      if (coords) {
-        lat = coords.coordinates[1];
-        lng = coords.coordinates[0];
-      }
+      const redacted = redactPointForContext(s.location, s.id, spWithId, privacyCtx);
+      lat = redacted.lat;
+      lng = redacted.lng;
+      isObfuscated = redacted.isObfuscated;
     } else if (s.camera_id && cameraMap.has(s.camera_id)) {
       const camLoc = cameraMap.get(s.camera_id)!;
       lat = camLoc.lat;
       lng = camLoc.lng;
-    }
-
-    const isSensitive = sp?.conservation_status === 'CR' || sp?.conservation_status === 'EN';
-    if (isSensitive && isViewer && lat != null && lng != null) {
-      const fuzzed = obfuscateCoords(lat, lng, s.id);
-      lat = fuzzed[0];
-      lng = fuzzed[1];
-      isObfuscated = true;
+      isObfuscated = camLoc.isObfuscated;
     }
 
     // Media row

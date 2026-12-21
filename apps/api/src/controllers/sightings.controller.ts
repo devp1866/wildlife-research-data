@@ -12,6 +12,11 @@ import { getOrCreateSpecies } from '../services/taxonomy.service';
 import { streamCamtrapDpPackage } from '../services/camtrap-dp.service';
 import { assignRealtimeSequence } from '../services/sequence.service';
 import {
+  isSpeciesSensitive,
+  loadProjectPrivacyContext,
+  redactPointForContext,
+} from '../services/location-privacy.service';
+import {
   assertResourceInProject,
   assertValidUuid,
   escapeCsvCell,
@@ -28,31 +33,6 @@ import {
   generateProjectProvenanceCertificate 
 } from '../services/audit.service';
 
-export function obfuscateCoords(lat: number, lng: number, seed: string): [number, number] {
-  let hash = 0;
-  for (let i = 0; i < seed.length; i++) {
-    hash = (hash << 5) - hash + seed.charCodeAt(i);
-    hash |= 0;
-  }
-  const latOffset = (((Math.abs(hash) % 1000) / 1000) - 0.5) * 0.06;
-  const lngOffset = ((((Math.abs(hash * 31)) % 1000) / 1000) - 0.5) * 0.06;
-  return [Number((lat + latOffset).toFixed(4)), Number((lng + lngOffset).toFixed(4))];
-}
-
-function applyViewerObfuscation(
-  lat: number,
-  lng: number,
-  seed: string,
-  userRole: string | undefined,
-  conservationStatus: string | null | undefined
-): { lat: number; lng: number; isObfuscated: boolean } {
-  if (userRole === 'viewer' && (conservationStatus === 'CR' || conservationStatus === 'EN')) {
-    const [fuzzedLat, fuzzedLng] = obfuscateCoords(lat, lng, seed);
-    return { lat: fuzzedLat, lng: fuzzedLng, isObfuscated: true };
-  }
-  return { lat, lng, isObfuscated: false };
-}
-
 export const getSightings = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
     const { projectId } = req.params;
@@ -66,8 +46,8 @@ export const getSightings = async (req: AuthenticatedRequest, res: Response, nex
 
     // Select cameras join so detail modal can show camera name + is_demo
     const selectString = tags 
-      ? `*, species ( common_name, scientific_name, conservation_status ), cameras ( id, name, is_demo ), sighting_tags!inner ( tag_id )`
-      : `*, species ( common_name, scientific_name, conservation_status ), cameras ( id, name, is_demo ), sighting_tags ( tag_id )`;
+      ? `*, species ( id, common_name, scientific_name, conservation_status, is_sensitive ), cameras ( id, name, is_demo ), sighting_tags!inner ( tag_id )`
+      : `*, species ( id, common_name, scientific_name, conservation_status, is_sensitive ), cameras ( id, name, is_demo ), sighting_tags ( tag_id )`;
 
     let query = supabase
       .from('sightings')
@@ -170,10 +150,10 @@ export const getSightings = async (req: AuthenticatedRequest, res: Response, nex
     }
 
     // Redis MGET + parallel S3 signing (resolves in ~1-5ms instead of N sequential roundtrips)
-    const urlMap = await getBatchPresignedUrls(keysToSign);
-
-    const userRole = (req as any).userRole;
-    const isRestrictedRole = userRole === 'viewer';
+    const [urlMap, privacyCtx] = await Promise.all([
+      getBatchPresignedUrls(keysToSign),
+      loadProjectPrivacyContext(req.user?.id, projectId, req.userRole),
+    ]);
 
     // Format tags and inline resolved URLs
     const formattedData = sightingsList.map((s) => {
@@ -183,24 +163,23 @@ export const getSightings = async (req: AuthenticatedRequest, res: Response, nex
       const mediaUrl = rest.s3_object_key ? (urlMap[rest.s3_object_key] || null) : null;
       const thumbnailUrl = thumbKey ? (urlMap[thumbKey] || mediaUrl) : mediaUrl;
 
-      let loc = typeof rest.location === 'string' ? parseWkbPoint(rest.location) : rest.location;
-      let isObfuscated = false;
+      const redacted = redactPointForContext(
+        rest.location,
+        s.id,
+        s.species,
+        privacyCtx
+      );
 
-      // Coordinate protection for IUCN Critically Endangered (CR) & Endangered (EN) species
-      const speciesStatus = s.species?.conservation_status;
-      if (isRestrictedRole && (speciesStatus === 'CR' || speciesStatus === 'EN')) {
-        if (loc?.coordinates) {
-          const [lng, lat] = loc.coordinates;
-          const [fuzzedLat, fuzzedLng] = obfuscateCoords(lat, lng, s.id);
-          loc = { type: 'Point', coordinates: [fuzzedLng, fuzzedLat] };
-          isObfuscated = true;
-        }
-      }
+      const redactedCamera =
+        redacted.isObfuscated && rest.cameras && 'location' in rest.cameras
+          ? { ...rest.cameras, location: redacted.location }
+          : rest.cameras;
 
       return {
         ...rest,
-        location: loc,
-        is_obfuscated: isObfuscated,
+        cameras: redactedCamera,
+        location: redacted.location,
+        is_obfuscated: redacted.isObfuscated,
         mediaUrl,
         thumbnailUrl,
         tags: sighting_tags ? sighting_tags.map((st: any) => st.tag_id) : []
@@ -499,7 +478,18 @@ export const createManualSighting = async (req: AuthenticatedRequest, res: Respo
       }
     }
 
-    res.status(201).json({ data: sighting });
+    const privacyCtx = await loadProjectPrivacyContext(req.user?.id, projectId, req.userRole);
+    const spForCheck = sighting.species_id
+      ? (await supabase.from('species').select('id, conservation_status, is_sensitive').eq('id', sighting.species_id).maybeSingle()).data
+      : null;
+    const redactedCreated = redactPointForContext(sighting.location, sighting.id, spForCheck, privacyCtx);
+    res.status(201).json({
+      data: {
+        ...sighting,
+        location: redactedCreated.location,
+        is_obfuscated: redactedCreated.isObfuscated,
+      },
+    });
   } catch (error) {
     next(error);
   }
@@ -662,7 +652,19 @@ export const verifySighting = async (req: AuthenticatedRequest, res: Response, n
       }
     }
 
-    res.json({ data: verifiedResult });
+    const privacyCtx = await loadProjectPrivacyContext(req.user?.id, projectId, req.userRole);
+    const redactedVerified = verifiedResult
+      ? redactPointForContext(verifiedResult.location, verifiedResult.id, verifiedResult.species, privacyCtx)
+      : null;
+    res.json({
+      data: verifiedResult
+        ? {
+            ...verifiedResult,
+            location: redactedVerified?.location ?? verifiedResult.location,
+            is_obfuscated: redactedVerified?.isObfuscated ?? false,
+          }
+        : verifiedResult,
+    });
   } catch (error) {
     next(error);
   }
@@ -675,7 +677,7 @@ export const getNeedsReviewSightings = async (req: AuthenticatedRequest, res: Re
 
     let query = supabase
       .from('sightings')
-      .select('*, species ( common_name, scientific_name, conservation_status )')
+      .select('*, species ( id, common_name, scientific_name, conservation_status, is_sensitive )')
       .eq('project_id', projectId)
       .eq('status', 'needs_review');
 
@@ -698,9 +700,9 @@ export const getNeedsReviewSightings = async (req: AuthenticatedRequest, res: Re
 
     if (error) throw error;
 
-    const userRole = req.userRole;
+    const privacyCtx = await loadProjectPrivacyContext(req.user?.id, projectId, req.userRole);
 
-    // Generate presigned URLs + apply anti-poaching coordinate protection for viewers
+    // Generate presigned URLs + apply HMAC coordinate protection for restricted callers
     const formatted = await Promise.all(
       (data || []).map(async (s) => {
         let mediaUrl = null;
@@ -709,17 +711,12 @@ export const getNeedsReviewSightings = async (req: AuthenticatedRequest, res: Re
             mediaUrl = await getPresignedDownloadUrl(s.s3_object_key);
           } catch { /* skip failed URLs */ }
         }
-        let loc = typeof s.location === 'string' ? parseWkbPoint(s.location) : s.location;
-        let isObfuscated = false;
-        const speciesStatus = s.species?.conservation_status;
-        if (loc?.coordinates) {
-          const obf = applyViewerObfuscation(loc.coordinates[1], loc.coordinates[0], s.id, userRole, speciesStatus);
-          if (obf.isObfuscated) {
-            loc = { type: 'Point', coordinates: [obf.lng, obf.lat] };
-            isObfuscated = true;
-          }
-        }
-        return { ...s, location: loc, is_obfuscated: isObfuscated, mediaUrl };
+        const redacted = redactPointForContext(s.location, s.id, s.species, privacyCtx);
+        const redactedCamera =
+          redacted.isObfuscated && s.cameras && 'location' in s.cameras
+            ? { ...s.cameras, location: redacted.location }
+            : s.cameras;
+        return { ...s, cameras: redactedCamera, location: redacted.location, is_obfuscated: redacted.isObfuscated, mediaUrl };
       })
     );
 
@@ -912,7 +909,23 @@ export const updateSighting = async (req: AuthenticatedRequest, res: Response, n
       return res.status(409).json({ error: 'CONFLICT_STALE_VERSION', message: 'This sighting was changed by someone else. Please refresh.' });
     }
 
-    res.json({ data: data?.[0] });
+    const updatedRow = data?.[0];
+    if (updatedRow) {
+      const privacyCtx = await loadProjectPrivacyContext(req.user?.id, projectId, req.userRole);
+      const spForCheck = updatedRow.species_id
+        ? (await supabase.from('species').select('id, conservation_status, is_sensitive').eq('id', updatedRow.species_id).maybeSingle()).data
+        : null;
+      const redactedUpdated = redactPointForContext(updatedRow.location, updatedRow.id, spForCheck, privacyCtx);
+      return res.json({
+        data: {
+          ...updatedRow,
+          location: redactedUpdated.location,
+          is_obfuscated: redactedUpdated.isObfuscated,
+        },
+      });
+    }
+
+    res.json({ data: updatedRow });
   } catch (error) {
     next(error);
   }
@@ -1257,7 +1270,18 @@ export const copySighting = async (req: AuthenticatedRequest, res: Response, nex
       .single();
 
     if (copyError) throw copyError;
-    res.status(201).json({ data: copy });
+    const privacyCtx = await loadProjectPrivacyContext(req.user?.id, projectId, req.userRole);
+    const spForCheck = copy.species_id
+      ? (await supabase.from('species').select('id, conservation_status, is_sensitive').eq('id', copy.species_id).maybeSingle()).data
+      : null;
+    const redactedCopy = redactPointForContext(copy.location, copy.id, spForCheck, privacyCtx);
+    res.status(201).json({
+      data: {
+        ...copy,
+        location: redactedCopy.location,
+        is_obfuscated: redactedCopy.isObfuscated,
+      },
+    });
   } catch (error) {
     next(error);
   }
@@ -1318,7 +1342,7 @@ export const exportSightings = async (req: AuthenticatedRequest, res: Response, 
 
     let query = supabase
       .from('sightings')
-      .select(`*, species ( common_name, scientific_name, conservation_status ), cameras ( name, is_demo ), sighting_tags ( tag_id )`)
+      .select(`*, species ( id, common_name, scientific_name, conservation_status, is_sensitive ), cameras ( name, is_demo ), sighting_tags ( tag_id )`)
       .eq('project_id', projectId)
       .order('timestamp', { ascending: false });
 
@@ -1453,6 +1477,8 @@ export const exportSightings = async (req: AuthenticatedRequest, res: Response, 
       });
     };
 
+    const privacyCtx = await loadProjectPrivacyContext(req.user?.id, projectId, req.userRole);
+
     // ── 0. TDWG Camtrap DP 1.0 (Camera Trap Data Package ZIP Archive) ──
     if (format === 'camtrap-dp' || format === 'camtrap') {
       const filename = `CamtrapDP_${projectId.slice(0, 8)}_${dateStr}.zip`;
@@ -1467,12 +1493,12 @@ export const exportSightings = async (req: AuthenticatedRequest, res: Response, 
           const buffer = Buffer.concat(chunks);
           await saveDocumentToDb(fileKey, filename, mimeType, buffer);
         });
-        await streamCamtrapDpPackage(projectId, pass, { userRole: req.userRole });
+        await streamCamtrapDpPackage(projectId, pass, { userId: req.user?.id, userRole: req.userRole });
         return res.status(202).json({ message: 'TDWG Camtrap DP 1.0 archive saved to Documents.', filename });
       } else {
         res.setHeader('Content-Type', mimeType);
         res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-        await streamCamtrapDpPackage(projectId, res, { userRole: req.userRole });
+        await streamCamtrapDpPackage(projectId, res, { userId: req.user?.id, userRole: req.userRole });
         return;
       }
     }
@@ -1493,18 +1519,12 @@ export const exportSightings = async (req: AuthenticatedRequest, res: Response, 
 
       for (const sighting of sightingsData) {
         const metadata = (sighting.metadata as Record<string, any>) || {};
-        let loc = sighting.location as { coordinates?: [number, number] } | null;
-        if (typeof sighting.location === 'string') loc = parseWkbPoint(sighting.location);
-        
-        let lat = loc?.coordinates ? loc.coordinates[1] : null;
-        let lng = loc?.coordinates ? loc.coordinates[0] : null;
-        if (lat !== null && lng !== null) {
-          const obf = applyViewerObfuscation(lat, lng, sighting.id, req.userRole, sighting.species?.conservation_status);
-          lat = obf.lat;
-          lng = obf.lng;
-        }
-        const latStr = lat !== null ? lat.toFixed(6) : '';
-        const lngStr = lng !== null ? lng.toFixed(6) : '';
+        const redacted = redactPointForContext(sighting.location, sighting.id, sighting.species, privacyCtx);
+        const latStr = redacted.lat !== null ? redacted.lat.toFixed(6) : '';
+        const lngStr = redacted.lng !== null ? redacted.lng.toFixed(6) : '';
+        const uncertaintyStr = redacted.location
+          ? (redacted.isObfuscated ? String(redacted.uncertaintyMeters ?? privacyCtx.maxRadiusM) : '15')
+          : '';
         const speciesName = sighting.species?.common_name || sighting.status;
         const sciName = sighting.species?.scientific_name || 'Incertae sedis';
         const cameraName = sighting.cameras?.name || '';
@@ -1522,8 +1542,8 @@ export const exportSightings = async (req: AuthenticatedRequest, res: Response, 
           escapeCsv(sighting.timestamp || sighting.created_at),
           escapeCsv(latStr),
           escapeCsv(lngStr),
-          escapeCsv(loc ? 'WGS84' : ''),
-          escapeCsv(loc ? '15' : ''),
+          escapeCsv(redacted.location ? 'WGS84' : ''),
+          escapeCsv(uncertaintyStr),
           escapeCsv(''),
           escapeCsv(locality),
           escapeCsv('Automated Camera Trap'),
@@ -1555,15 +1575,9 @@ export const exportSightings = async (req: AuthenticatedRequest, res: Response, 
     // ── 2. GeoJSON FeatureCollection (GIS / QGIS / ArcGIS Standard) ──
     if (format === 'geojson') {
       const features = sightingsData.map(s => {
-        let loc = s.location as { coordinates?: [number, number] } | null;
-        if (typeof s.location === 'string') loc = parseWkbPoint(s.location);
-        let coords = loc?.coordinates ? [loc.coordinates[0], loc.coordinates[1]] : null;
-        let isObfuscated = false;
-        if (coords) {
-          const obf = applyViewerObfuscation(coords[1], coords[0], s.id, req.userRole, s.species?.conservation_status);
-          coords = [obf.lng, obf.lat];
-          isObfuscated = obf.isObfuscated;
-        }
+        const redacted = redactPointForContext(s.location, s.id, s.species, privacyCtx);
+        const coords = redacted.location?.coordinates ?? null;
+        const isObfuscated = redacted.isObfuscated;
         const meta = (s.metadata as Record<string, any>) || {};
 
         const sightingTagNames = s.sighting_tags
@@ -1629,10 +1643,8 @@ export const exportSightings = async (req: AuthenticatedRequest, res: Response, 
 
       const placemarks = sightingsData
         .map(s => {
-          let loc = s.location as { coordinates?: [number, number] } | null;
-          if (typeof s.location === 'string') loc = parseWkbPoint(s.location);
-          if (!loc?.coordinates) return null;
-          const obf = applyViewerObfuscation(loc.coordinates[1], loc.coordinates[0], s.id, req.userRole, s.species?.conservation_status);
+          const redacted = redactPointForContext(s.location, s.id, s.species, privacyCtx);
+          if (redacted.lat === null || redacted.lng === null) return null;
           const speciesName = s.species?.common_name || s.status;
           const meta = (s.metadata as Record<string, any>) || {};
           const conf = meta.classification?.confidence ?? meta.confidence;
@@ -1647,13 +1659,13 @@ export const exportSightings = async (req: AuthenticatedRequest, res: Response, 
             <h3 style="margin:0 0 8px;color:#2F6B3C;">${escapeHtml(speciesName)}</h3>
             <p><strong>Status:</strong> ${escapeHtml(s.status)}</p>
             <p><strong>AI Confidence:</strong> ${escapeHtml(confStr)}</p>
-            <p><strong>Camera:</strong> ${escapeHtml(camStr)}</p>
+            <p><strong>Camera:</strong> ${escapeHtml(camStr)}</p>${redacted.isObfuscated ? '\n            <p><strong>Location:</strong> Protected (generalized)</p>' : ''}
             <p><strong>Date:</strong> ${escapeHtml(s.timestamp ? new Date(s.timestamp).toLocaleString() : 'N/A')}</p>
             <p><a href="${escapeHtml(appUrl)}/explorer?sightingId=${escapeHtml(s.id)}" target="_blank">Open in Wildlife Platform &rarr;</a></p>
           </div>
         ]]></description>
         <Point>
-          <coordinates>${obf.lng},${obf.lat},0</coordinates>
+          <coordinates>${redacted.lng},${redacted.lat},0</coordinates>
         </Point>
       </Placemark>`;
         })
@@ -1779,15 +1791,10 @@ export const exportSightings = async (req: AuthenticatedRequest, res: Response, 
         
       const cameraName = sighting.cameras?.name || '';
       const cameraIsDemo = sighting.cameras?.is_demo ? ' [Demo]' : '';
-      let loc = sighting.location as { coordinates?: [number, number] } | null;
-      if (typeof sighting.location === 'string') {
-        loc = parseWkbPoint(sighting.location);
-      }
-      let coordinates = '';
-      if (loc?.coordinates) {
-        const obf = applyViewerObfuscation(loc.coordinates[1], loc.coordinates[0], sighting.id, req.userRole, sighting.species?.conservation_status);
-        coordinates = `${obf.lat.toFixed(6)}, ${obf.lng.toFixed(6)}${obf.isObfuscated ? ' [Protected]' : ''}`;
-      }
+      const redacted = redactPointForContext(sighting.location, sighting.id, sighting.species, privacyCtx);
+      const coordinates = redacted.lat !== null && redacted.lng !== null
+        ? `${redacted.lat.toFixed(6)}, ${redacted.lng.toFixed(6)}${redacted.isObfuscated ? ' [Protected]' : ''}`
+        : '';
 
       worksheet.addRow({
         srNo: srNo++,
@@ -1881,12 +1888,44 @@ export const triageHumanActivity = async (req: AuthenticatedRequest, res: Respon
 export const getAuditTrail = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
     const { projectId, sightingId } = req.params;
-    const entries = await getSightingAuditTrail(projectId, sightingId);
-    res.json({ data: entries });
+    const [entries, privacyCtx, sightingRes] = await Promise.all([
+      getSightingAuditTrail(projectId, sightingId),
+      loadProjectPrivacyContext(req.user?.id, projectId, req.userRole),
+      supabase
+        .from('sightings')
+        .select('id, species ( id, conservation_status, is_sensitive )')
+        .eq('id', sightingId)
+        .eq('project_id', projectId)
+        .maybeSingle(),
+    ]);
+
+    const speciesInfo = sightingRes.data?.species as { id?: string; conservation_status?: string | null; is_sensitive?: boolean | null } | null;
+    const hideCoords = !privacyCtx.canViewPreciseLocation && isSpeciesSensitive(speciesInfo, privacyCtx.overrides);
+
+    const sanitizedEntries = hideCoords
+      ? entries.map((entry) => ({
+          ...entry,
+          previous_state: stripLocationFields(entry.previous_state),
+          new_state: stripLocationFields(entry.new_state),
+        }))
+      : entries;
+
+    res.json({ data: sanitizedEntries });
   } catch (error) {
     next(error);
   }
 };
+
+function stripLocationFields(state: Record<string, any> | null): Record<string, any> | null {
+  if (!state || typeof state !== 'object') return state;
+  const copy: Record<string, any> = { ...state };
+  if ('location' in copy) copy.location = '[REDACTED]';
+  if ('lat' in copy) copy.lat = null;
+  if ('lng' in copy) copy.lng = null;
+  if ('latitude' in copy) copy.latitude = null;
+  if ('longitude' in copy) copy.longitude = null;
+  return copy;
+}
 
 /**
  * GET /projects/:projectId/provenance-certificate

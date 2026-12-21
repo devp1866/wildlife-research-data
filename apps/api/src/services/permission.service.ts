@@ -17,7 +17,8 @@ export const PERMISSION_CATALOG = [
   'members.invite',
   'members.remove',
   'members.change_role',
-  'permissions.manage_overrides'
+  'permissions.manage_overrides',
+  'view_precise_location'
 ] as const;
 
 export type PermissionKey = typeof PERMISSION_CATALOG[number];
@@ -28,7 +29,8 @@ export const ROLE_DEFAULTS: Record<string, PermissionKey[]> = {
     'sightings.upload',
     'sightings.download',
     'documents.upload',
-    'documents.download'
+    'documents.download',
+    'view_precise_location'
   ],
   project_lead: [
     'sightings.upload',
@@ -42,7 +44,8 @@ export const ROLE_DEFAULTS: Record<string, PermissionKey[]> = {
     'tags.manage',
     'cameras.manage',
     'documents.delete',
-    'members.invite'
+    'members.invite',
+    'view_precise_location'
   ],
   admin: [...PERMISSION_CATALOG]
 };

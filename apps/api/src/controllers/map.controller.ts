@@ -3,7 +3,13 @@ import { supabase } from '../db/supabase';
 import { AuthenticatedRequest } from '../middleware/auth.middleware';
 import { getPresignedDownloadUrl } from '../services/storage.service';
 import { parseWkbPoint } from '../utils/geo';
-import { obfuscateCoords } from './sightings.controller';
+import {
+  expandBoundingBoxForRedaction,
+  getSensitiveCameraIds,
+  loadProjectPrivacyContext,
+  redactCameraLocationForContext,
+  redactPointForContext,
+} from '../services/location-privacy.service';
 import { assertValidUuid } from '../utils/security';
 
 // --- Helpers ---
@@ -34,12 +40,14 @@ export const getMapSightings = async (req: AuthenticatedRequest, res: Response, 
     }
 
     const { lngMin, latMin, lngMax, latMax } = bboxParsed;
+    const privacyCtx = await loadProjectPrivacyContext(req.user?.id, projectId, req.userRole);
 
-    // Use PostGIS && operator with ST_MakeEnvelope for GIST-index-backed bbox query.
-    // We use Supabase's rpc or raw filter via .filter() with PostGIS expression.
-    // Since Supabase JS client doesn't expose ST_MakeEnvelope directly, we use
-    // the PostGIS WKT envelope approach via .filter with the && operator.
-    const envelopeWkt = `POLYGON((${lngMin} ${latMin},${lngMax} ${latMin},${lngMax} ${latMax},${lngMin} ${latMax},${lngMin} ${latMin}))`;
+    // Widen DB envelope for restricted callers so shrinking bbox filters cannot binary-search true coords
+    const queryBbox = privacyCtx.canViewPreciseLocation
+      ? bboxParsed
+      : expandBoundingBoxForRedaction(bboxParsed, privacyCtx.maxRadiusM);
+
+    const envelopeWkt = `POLYGON((${queryBbox.lngMin} ${queryBbox.latMin},${queryBbox.lngMax} ${queryBbox.latMin},${queryBbox.lngMax} ${queryBbox.latMax},${queryBbox.lngMin} ${queryBbox.latMax},${queryBbox.lngMin} ${queryBbox.latMin}))`;
 
     let query = supabase
       .from('sightings')
@@ -50,7 +58,7 @@ export const getMapSightings = async (req: AuthenticatedRequest, res: Response, 
         timestamp,
         location,
         location_source,
-        species ( common_name, conservation_status ),
+        species ( id, common_name, conservation_status, is_sensitive ),
         metadata
       `)
       .eq('project_id', projectId)
@@ -120,46 +128,31 @@ export const getMapSightings = async (req: AuthenticatedRequest, res: Response, 
 
     const { count: noLocationCount } = await noLocQuery;
 
-    const userRole = (req as any).userRole;
-    const isRestrictedRole = userRole === 'viewer';
-
-    // Shape: extract lat/lng from PostGIS location
+    // Shape: extract lat/lng from PostGIS location and apply centralized HMAC privacy redaction
     const points = (sightings || []).map((s: Record<string, unknown>) => {
-      let loc = s.location as { coordinates?: [number, number] } | null;
-      if (typeof s.location === 'string') {
-        loc = parseWkbPoint(s.location);
-      }
-      
-      let coords = loc?.coordinates;
       const meta = s.metadata as Record<string, unknown> | null;
-      const speciesInfo = s.species as { common_name?: string; conservation_status?: string } | null;
-      let isObfuscated = false;
-
-      // Coordinate protection for IUCN Critically Endangered (CR) & Endangered (EN) species
-      const statusCat = speciesInfo?.conservation_status;
-      if (isRestrictedRole && (statusCat === 'CR' || statusCat === 'EN')) {
-        if (coords) {
-          const [fuzzedLat, fuzzedLng] = obfuscateCoords(coords[1], coords[0], s.id as string);
-          coords = [fuzzedLng, fuzzedLat];
-          isObfuscated = true;
-        }
-      }
+      const speciesInfo = s.species as { id?: string; common_name?: string; conservation_status?: string; is_sensitive?: boolean | null } | null;
+      const redacted = redactPointForContext(s.location, s.id as string, speciesInfo, privacyCtx);
 
       return {
         id: s.id,
-        lng: coords?.[0] ?? null,
-        lat: coords?.[1] ?? null,
+        lng: redacted.lng,
+        lat: redacted.lat,
         status: s.status,
         species: speciesInfo?.common_name ?? null,
         conservation_status: speciesInfo?.conservation_status ?? null,
-        is_obfuscated: isObfuscated,
+        is_obfuscated: redacted.isObfuscated,
         confidence: (meta?.confidence as number) ?? null,
         human_activity: meta?.human_activity ?? null,
         thumbnail_key: s.s3_object_key,
         timestamp: s.timestamp,
         location_source: s.location_source,
       };
-    }).filter(p => p.lat !== null && p.lng !== null);
+    }).filter((p) => {
+      if (p.lat === null || p.lng === null) return false;
+      // Enforce requested bbox on POST-redaction coordinates to defeat bbox oracle probing
+      return p.lat >= latMin && p.lat <= latMax && p.lng >= lngMin && p.lng <= lngMax;
+    });
 
     res.json({ data: points, noLocationCount: noLocationCount ?? 0 });
   } catch (error) {
@@ -178,8 +171,8 @@ export const getMapSightingDetail = async (req: AuthenticatedRequest, res: Respo
       .from('sightings')
       .select(`
         *,
-        species ( common_name, scientific_name, conservation_status ),
-        cameras ( name, location, is_demo ),
+        species ( id, common_name, scientific_name, conservation_status, is_sensitive ),
+        cameras ( id, name, location, is_demo ),
         sighting_tags ( tag_id )
       `)
       .eq('id', sightingId)
@@ -196,32 +189,31 @@ export const getMapSightingDetail = async (req: AuthenticatedRequest, res: Respo
       mediaUrl = await getPresignedDownloadUrl(sighting.s3_object_key);
     }
 
-    let loc = typeof sighting.location === 'string' ? parseWkbPoint(sighting.location) : sighting.location;
-    let camLoc = sighting.cameras && typeof sighting.cameras.location === 'string'
-      ? parseWkbPoint(sighting.cameras.location)
-      : sighting.cameras?.location;
+    const privacyCtx = await loadProjectPrivacyContext(req.user?.id, projectId, req.userRole);
+    const speciesInfo = sighting.species as { id?: string; conservation_status?: string | null; is_sensitive?: boolean | null } | null;
+    const redactedSighting = redactPointForContext(sighting.location, sighting.id, speciesInfo, privacyCtx);
 
-    // Anti-poaching IUCN CR/EN coordinate protection for viewer role
-    const isRestrictedRole = req.userRole === 'viewer';
-    const statusCat = (sighting.species as { conservation_status?: string | null } | null)?.conservation_status;
-    let isObfuscated = false;
+    let camLoc = sighting.cameras?.location ? parseWkbPoint(sighting.cameras.location) || sighting.cameras.location : null;
+    let isObfuscated = redactedSighting.isObfuscated;
 
-    if (isRestrictedRole && (statusCat === 'CR' || statusCat === 'EN')) {
-      if (loc?.coordinates) {
-        const [fuzzedLat, fuzzedLng] = obfuscateCoords(loc.coordinates[1], loc.coordinates[0], sighting.id);
-        loc = { type: 'Point', coordinates: [fuzzedLng, fuzzedLat] };
-        isObfuscated = true;
+    if (!privacyCtx.canViewPreciseLocation && sighting.cameras?.id && sighting.cameras?.location) {
+      const sensitiveCameraIds = await getSensitiveCameraIds(projectId, privacyCtx.overrides);
+      if (redactedSighting.isObfuscated) {
+        sensitiveCameraIds.add(sighting.cameras.id);
       }
-      if (camLoc?.coordinates) {
-        const [fuzzedLat, fuzzedLng] = obfuscateCoords(camLoc.coordinates[1], camLoc.coordinates[0], sighting.id);
-        camLoc = { type: 'Point', coordinates: [fuzzedLng, fuzzedLat] };
-        isObfuscated = true;
-      }
+      const redactedCam = redactCameraLocationForContext(
+        sighting.cameras.location,
+        sighting.cameras.id,
+        sensitiveCameraIds,
+        privacyCtx
+      );
+      camLoc = redactedCam.location;
+      if (redactedCam.isObfuscated) isObfuscated = true;
     }
 
     const parsedSighting = {
       ...sighting,
-      location: loc,
+      location: redactedSighting.location,
       is_obfuscated: isObfuscated,
       cameras: sighting.cameras ? { ...sighting.cameras, location: camLoc } : sighting.cameras,
       mediaUrl
@@ -241,6 +233,9 @@ export const exportMapGeoJSON = async (req: AuthenticatedRequest, res: Response,
     const { projectId } = req.params;
     const { bbox, folder, tag, species, status, dateFrom, dateTo } = req.query;
 
+    const privacyCtx = await loadProjectPrivacyContext(req.user?.id, projectId, req.userRole);
+    const parsedRequestedBbox = bbox ? parseBbox(bbox as string) : null;
+
     let query = supabase
       .from('sightings')
       .select(`
@@ -252,22 +247,22 @@ export const exportMapGeoJSON = async (req: AuthenticatedRequest, res: Response,
         location_source,
         metadata,
         notes,
-        species ( common_name, scientific_name, conservation_status ),
+        species ( id, common_name, scientific_name, conservation_status, is_sensitive ),
         sighting_tags ( tag_id ),
-        cameras ( name )
+        cameras ( name, is_demo )
       `)
       .eq('project_id', projectId)
       .not('location', 'is', null)
       .order('timestamp', { ascending: false });
 
-    // Apply bbox filter if provided
-    if (bbox) {
-      const bboxParsed = parseBbox(bbox as string);
-      if (bboxParsed) {
-        const { lngMin, latMin, lngMax, latMax } = bboxParsed;
-        const envelopeWkt = `POLYGON((${lngMin} ${latMin},${lngMax} ${latMin},${lngMax} ${latMax},${lngMin} ${latMax},${lngMin} ${latMin}))`;
-        query = query.filter('location', 'ov', `SRID=4326;${envelopeWkt}`);
-      }
+    // Apply bbox filter if provided (widened when caller lacks view_precise_location)
+    if (parsedRequestedBbox) {
+      const queryBbox = privacyCtx.canViewPreciseLocation
+        ? parsedRequestedBbox
+        : expandBoundingBoxForRedaction(parsedRequestedBbox, privacyCtx.maxRadiusM);
+      const { lngMin, latMin, lngMax, latMax } = queryBbox;
+      const envelopeWkt = `POLYGON((${lngMin} ${latMin},${lngMax} ${latMin},${lngMax} ${latMax},${lngMin} ${latMax},${lngMin} ${latMin}))`;
+      query = query.filter('location', 'ov', `SRID=4326;${envelopeWkt}`);
     }
 
     if (folder && folder !== 'null') query = query.eq('folder_id', folder as string);
@@ -308,49 +303,41 @@ export const exportMapGeoJSON = async (req: AuthenticatedRequest, res: Response,
     const { data: sightings, error } = await query;
     if (error) throw error;
 
-    const isRestrictedRole = req.userRole === 'viewer';
-
     const features = (sightings || []).map((s: Record<string, unknown>) => {
-      let loc = s.location as { coordinates?: [number, number] } | null;
-      if (typeof s.location === 'string') {
-        loc = parseWkbPoint(s.location);
-      }
-      let coords = loc?.coordinates;
       const meta = s.metadata as Record<string, unknown> | null;
-      const speciesInfo = s.species as { common_name?: string; scientific_name?: string; conservation_status?: string | null } | null;
+      const speciesInfo = s.species as { id?: string; common_name?: string; scientific_name?: string; conservation_status?: string | null; is_sensitive?: boolean | null } | null;
       const cameraInfo = s.cameras as { name?: string; is_demo?: boolean } | null;
-
-      let isObfuscated = false;
-      const statusCat = speciesInfo?.conservation_status;
-      if (isRestrictedRole && (statusCat === 'CR' || statusCat === 'EN') && coords) {
-        const [fuzzedLat, fuzzedLng] = obfuscateCoords(coords[1], coords[0], s.id as string);
-        coords = [fuzzedLng, fuzzedLat];
-        isObfuscated = true;
-      }
+      const redacted = redactPointForContext(s.location, s.id as string, speciesInfo, privacyCtx);
 
       return {
         type: 'Feature',
-        geometry: coords ? {
-          type: 'Point',
-          coordinates: [coords[0], coords[1]],
-        } : null,
+        geometry: redacted.location,
         properties: {
           id: s.id,
           status: s.status,
           species: speciesInfo?.common_name ?? null,
           scientific_name: speciesInfo?.scientific_name ?? null,
-          is_obfuscated: isObfuscated,
+          is_obfuscated: redacted.isObfuscated,
           confidence: (meta?.confidence as number) ?? null,
           timestamp: s.timestamp,
           location_source: s.location_source,
           camera: cameraInfo?.name ?? null,
           camera_is_demo: cameraInfo?.is_demo ?? false,
-          latitude: coords ? coords[1] : null,
-          longitude: coords ? coords[0] : null,
+          latitude: redacted.lat,
+          longitude: redacted.lng,
           notes: s.notes,
           app_link: `${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'}/explorer?sightingId=${s.id}`,
         },
       };
+    }).filter((feature) => {
+      if (!parsedRequestedBbox || !feature.geometry) return true;
+      const [lng, lat] = feature.geometry.coordinates;
+      return (
+        lat >= parsedRequestedBbox.latMin &&
+        lat <= parsedRequestedBbox.latMax &&
+        lng >= parsedRequestedBbox.lngMin &&
+        lng <= parsedRequestedBbox.lngMax
+      );
     });
 
     res.setHeader('Content-Type', 'application/geo+json');

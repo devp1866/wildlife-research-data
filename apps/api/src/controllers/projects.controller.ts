@@ -89,16 +89,30 @@ export const createProject = async (req: AuthenticatedRequest, res: Response, ne
 export const updateProject = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
     const { projectId } = req.params;
-    const { name, empty_frame_policy } = req.body;
+    const { name, empty_frame_policy, sensitive_species_overrides } = req.body;
     
     if (!name) {
       res.status(400).json({ error: { message: 'Project name is required' } });
       return;
     }
 
+    const updatePayload: Record<string, unknown> = { name, empty_frame_policy };
+    if (sensitive_species_overrides !== undefined) {
+      const include = Array.isArray(sensitive_species_overrides?.include_species_ids)
+        ? sensitive_species_overrides.include_species_ids.filter((id: unknown): id is string => typeof id === 'string')
+        : [];
+      const exclude = Array.isArray(sensitive_species_overrides?.exclude_species_ids)
+        ? sensitive_species_overrides.exclude_species_ids.filter((id: unknown): id is string => typeof id === 'string')
+        : [];
+      updatePayload.sensitive_species_overrides = {
+        include_species_ids: Array.from(new Set(include)),
+        exclude_species_ids: Array.from(new Set(exclude)),
+      };
+    }
+
     const { data: project, error } = await supabase
       .from('projects')
-      .update({ name, empty_frame_policy })
+      .update(updatePayload)
       .eq('id', projectId)
       .select()
       .single();

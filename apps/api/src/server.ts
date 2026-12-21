@@ -16,6 +16,7 @@ import { testQueueConnection } from './services/queue.service';
 import { errorMiddleware } from './middleware/error.middleware';
 import { authMiddleware } from './middleware/auth.middleware';
 import { requireMembership } from './middleware/rbac.middleware';
+import { assertObfuscationConfig } from './services/location-privacy.service';
 import projectRoutes from './routes/project.routes';
 import globalRoutes from './routes/global.routes';
 import { startDetectWorker } from './jobs/detect-species.worker';
@@ -41,8 +42,6 @@ if (missingEnv.length > 0) {
   );
   process.exit(1);
 }
-// ─────────────────────────────────────────────────────────────────────────────
-
 const app = express();
 const port = process.env.PORT || 3001;
 

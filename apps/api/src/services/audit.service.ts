@@ -1,5 +1,11 @@
 import { supabase } from '../db/supabase';
 import crypto from 'crypto';
+import {
+  coarsenBoundingBox,
+  isSpeciesSensitive,
+  normalizeSensitiveOverrides,
+  parseLocationPoint,
+} from './location-privacy.service';
 
 export type SightingAuditAction = 
   | 'verify_species'
@@ -146,13 +152,15 @@ export async function generateProjectProvenanceCertificate(projectId: string): P
   // 1. Fetch project details
   const { data: project, error: projErr } = await supabase
     .from('projects')
-    .select('id, name, description, created_at')
+    .select('id, name, description, created_at, sensitive_species_overrides')
     .eq('id', projectId)
     .single();
 
   if (projErr || !project) {
     throw new Error('Project not found');
   }
+
+  const overrides = normalizeSensitiveOverrides(project.sensitive_species_overrides);
 
   // 2. Fetch cameras for bounding box
   const { data: cameras } = await supabase
@@ -164,25 +172,35 @@ export async function generateProjectProvenanceCertificate(projectId: string): P
   let hasValidCoords = false;
 
   (cameras || []).forEach(cam => {
-    if (cam.location && typeof cam.location === 'object' && Array.isArray((cam.location as any).coordinates)) {
-      const [lng, lat] = (cam.location as any).coordinates;
-      if (typeof lat === 'number' && typeof lng === 'number') {
-        minLat = Math.min(minLat, lat);
-        maxLat = Math.max(maxLat, lat);
-        minLng = Math.min(minLng, lng);
-        maxLng = Math.max(maxLng, lng);
-        hasValidCoords = true;
-      }
+    const parsed = parseLocationPoint(cam.location);
+    if (parsed) {
+      const [lng, lat] = parsed.coordinates;
+      minLat = Math.min(minLat, lat);
+      maxLat = Math.max(maxLat, lat);
+      minLng = Math.min(minLng, lng);
+      maxLng = Math.max(maxLng, lng);
+      hasValidCoords = true;
     }
   });
 
   // 3. Fetch sightings summary
   const { data: sightings, error: sightErr } = await supabase
     .from('sightings')
-    .select('id, status, species_id, timestamp, created_at, metadata, species ( id, common_name, scientific_name, conservation_status )')
+    .select('id, status, species_id, timestamp, created_at, metadata, species ( id, common_name, scientific_name, conservation_status, is_sensitive )')
     .eq('project_id', projectId);
 
   if (sightErr) throw sightErr;
+
+  const hasSensitiveSpecies = (sightings || []).some(s => {
+    const sp = s.species as { id?: string; conservation_status?: string | null; is_sensitive?: boolean | null } | null;
+    return isSpeciesSensitive({ ...sp, id: sp?.id || s.species_id }, overrides);
+  });
+
+  const safeBoundingBox = hasValidCoords
+    ? (hasSensitiveSpecies
+        ? coarsenBoundingBox({ min_lat: minLat, max_lat: maxLat, min_lng: minLng, max_lng: maxLng })
+        : { min_lat: minLat, max_lat: maxLat, min_lng: minLng, max_lng: maxLng })
+    : null;
 
   const totalSightings = sightings?.length || 0;
   const verifiedSightings = (sightings || []).filter(s => s.status === 'verified');
@@ -273,7 +291,7 @@ export async function generateProjectProvenanceCertificate(projectId: string): P
       name: project.name,
       description: project.description,
       created_at: project.created_at,
-      bounding_box: hasValidCoords ? { min_lat: minLat, max_lat: maxLat, min_lng: minLng, max_lng: maxLng } : null,
+      bounding_box: safeBoundingBox,
     },
     telemetry_summary: {
       camera_stations_count: cameras?.length || 0,
