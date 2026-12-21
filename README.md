@@ -1,123 +1,94 @@
-# Wildlife Research Data Management Platform
+# Wildlife Research Data Platform
 
-An institutional, research-grade camera trap data management platform built for ecologists, conservation trusts, and national parks. Combines distributed AI vision (MegaDetector V6 + Google SpeciesNet) with TDWG Camtrap DP compliance, anti-poaching security, and cryptographic ESG biodiversity certification.
+[![CI](https://github.com/devp1866/wildlife-research-data/actions/workflows/ci.yml/badge.svg)](https://github.com/devp1866/wildlife-research-data/actions/workflows/ci.yml)
+[![Security Audit](https://github.com/devp1866/wildlife-research-data/actions/workflows/security.yml/badge.svg)](https://github.com/devp1866/wildlife-research-data/actions/workflows/security.yml)
+
+Monorepo for managing autonomous camera-trap surveys with ML-assisted detection/classification, RBAC + HMAC-SHA256 sensitive-species location privacy, EXIF GPS stripping, append-only hash-chained audit logs, Ed25519-signed export summaries, and TDWG Camtrap DP 1.0 exports.
 
 ## Architecture
-- **Web (`apps/web`)**: Next.js 15 (React 19) virtualized dashboard, GIS map analytics, and publication report generator. Runs on `http://localhost:3000`.
-- **API (`apps/api`)**: Node.js / Express backend with Redis Bull worker queues, EXIF telemetry extraction, Darwin Core mapping, and SHA-256 ESG provenance engine. Runs on `http://localhost:3001`.
-- **ML Service (`apps/ml-service`)**: Python / FastAPI inference server running MegaDetector V6 (Animal, Person, Vehicle) and Google SpeciesNet (10,000+ taxa). Runs on `http://127.0.0.1:8000`.
 
----
-
-## Key Capabilities
-
-1. **Dual-Stage Computer Vision Pipeline**:
-   - **MegaDetector V6**: Real-time bounding box detection for animals, humans, and vehicles.
-   - **Google SpeciesNet**: High-confidence taxonomic classification across 10,000+ global wildlife species.
-2. **Smart Human Activity Triage**:
-   - Automated day/night activity classification distinguishes daytime ranger patrols from off-hour perimeter threats.
-   - 1-click triage workflow for field staff verification and threat escalation.
-3. **Hardware Telemetry & Sensor Extraction**:
-   - Zero-dependency EXIF engine extracts ambient temperature ($^{\circ}\text{C}$ / $^{\circ}\text{F}$), flash trigger, moon phase, and camera trap make/model.
-4. **Anti-Poaching Protection & IUCN Red List**:
-   - Integrated IUCN Red List conservation statuses (CR, EN, VU, NT, LC).
-   - Role-based spatial coordinate obfuscation protects sensitive breeding and denning sites from poachers.
-5. **Burst Sequence Clustering (Camtrap DP Standard)**:
-   - Groups multi-frame bursts (&le;60s) into unified biological events (30-min independence windows) to prevent double-counting individuals in abundance models.
-   - 1-click cluster and undo/reset controls.
-6. **Station Fleet Health & Passive Battery Curves**:
-   - Zero-IoT monitoring: models passive lithium, alkaline, and NiMH discharge curves based on survey duration and photo volume to predict field servicing needs.
-7. **Automated Ecological Reports & ESG Provenance**:
-   - Calculates Species Richness ($S$), Shannon-Wiener Entropy ($H'$), and Pielou's Evenness ($J$).
-   - Generates circular kernel density 24-hour diel activity charts.
-   - SHA-256 sealed ESG & Biodiversity Compliance Certificates aligned with CSRD, TNFD, and nature credit registries.
-8. **Interoperable Data Export**:
-   - TDWG Camtrap DP 1.0 ZIP packages (GBIF standard).
-   - Darwin Core CSV, GIS GeoJSON, Google Earth KML, and publication Excel workbooks.
-
----
-
-## 1. Prerequisites
-
-Before running the application, ensure you have the following installed:
-- **Node.js** (v18 or higher)
-- **Python** (v3.9 or higher - tested on v3.12)
-- **Redis**: A running Redis server on `127.0.0.1:6379`. (On Windows: WSL `sudo service redis-server start`, or Memurai).
-- **Supabase Account**: For Postgres database and authentication.
-- **AWS Account**: S3 bucket for media storage.
-
----
-
-## 2. Environment Variables Setup
-
-You need to create `.env` files in both the Web and API directories. 
-
-### API Environment (`apps/api/.env`)
-Create a file at `apps/api/.env`:
-```env
-PORT=3001
-SUPABASE_URL="https://your-project.supabase.co"
-SUPABASE_SERVICE_ROLE_KEY="your-supabase-service-role-key"
-AWS_REGION="your-aws-region"
-AWS_ACCESS_KEY_ID="your-aws-access-key"
-AWS_SECRET_ACCESS_KEY="your-aws-secret-key"
-AWS_S3_BUCKET_NAME="your-bucket-name"
-REDIS_URL="redis://127.0.0.1:6379"
-JWT_SECRET="your-jwt-secret"
-ML_SERVICE_URL="http://127.0.0.1:8000"
+```mermaid
+flowchart LR
+  Browser["Next.js Web (^16.4.6)"] -->|"HTTPS + JWT + SSE"| API["Express API Gateway (apps/api)"]
+  Browser -->|"Direct Presigned POST (<=50 MB)"| S3["AWS S3 / MinIO"]
+  API -->|"service_role + RBAC"| Supa["Supabase (Postgres + PostGIS + Auth)"]
+  API -->|"BullMQ + Pub/Sub + Rate Limits"| Redis["Redis >= 6.2"]
+  API -->|"Presigned URLs + Cleanup"| S3
+  Worker["BullMQ Worker (apps/api/src/worker.ts)"] --> Redis
+  Worker --> S3
+  Worker --> Supa
+  Worker -->|"X-Internal-API-Key (internal network)"| ML["FastAPI ML Service (apps/ml-service)"]
 ```
 
-### Web Environment (`apps/web/.env`)
-Create a file at `apps/web/.env`:
-```env
-NEXT_PUBLIC_SUPABASE_URL="https://your-project.supabase.co"
-NEXT_PUBLIC_SUPABASE_ANON_KEY="your-supabase-anon-key"
-NEXT_PUBLIC_API_URL="http://localhost:3001/api"
-```
+## Stack
 
----
+- **Web (`apps/web`)**: Next.js `^16.4.6` (standalone output), React `19.2.4`, Tailwind CSS v4, ShadCN/Base UI, Leaflet (self-hosted icons), Recharts, `@microsoft/fetch-event-source`.
+- **API & Worker (`apps/api`)**: Express, TypeScript, Zod config/validation, `pino`, BullMQ, `ioredis`, `rate-limit-redis`, `sharp`, `exifr`, `luxon`, `suncalc`, `canonicalize` (RFC 8785) + Ed25519, `exceljs`, `archiver`, `prom-client`.
+- **ML Service (`apps/ml-service`)**: Python `>= 3.11`, FastAPI, `PytorchWildlife==1.3.0` (MegaDetector V6 `MDV6-yolov10-e`), `speciesnet==5.0.5` (**2,000+ labels** across wildlife species, higher taxa, and non-animal classes per official package documentation).
+- **Database / Auth**: Supabase (Postgres 15+ with PostGIS, timestamped migrations in `supabase/migrations/`).
 
-## 3. Installation & Running the Services
+## Key Security & Integrity Features
 
-Open **three separate terminals** to run the services simultaneously:
+- **Location Privacy**: HMAC-SHA256 ring obfuscation (default 2–5 km) keyed by `OBFUSCATION_SECRET` (>= 32 bytes, fail-closed in production). Sensitivity is data-driven (`species.is_sensitive` + per-project overrides) and enforced for callers lacking `view_precise_location`.
+- **EXIF GPS Stripping**: EXIF metadata is extracted via `exifr` (`reviveValues: false`) into Postgres first, then images are re-encoded with `sharp.rotate()` and verified GPS-free before S3 storage. MP4 stripping uses `ffmpeg` when installed (otherwise flagged honestly as unstripped).
+- **Authenticated Live Updates**: `public.sightings` is removed from `supabase_realtime`; updates stream `{type, sightingId, status}` over Redis-backed SSE (`GET /api/projects/:projectId/events`).
+- **Signed Data Exports**: Append-only SHA-256 hash-chained `sighting_audit_logs` + Ed25519-signed RFC 8785 canonical JSON export certificates persisted in `provenance_certificates` (`GET /.well-known/cert-public-key`, `POST /api/certificates/verify`). *Integrity-checked, digitally signed data export. Not a regulatory attestation.*
+- **Timezone Correctness**: Per-project/per-camera IANA timezones parsed via `luxon` with `suncalc` sunrise/sunset triage, Camtrap DP ISO 8601 offsets, and camera-local diel activity bins.
 
-### Terminal 1: ML Service (Python)
+## One-Command Quickstart
+
+Prerequisites: Node.js `>= 20`, Python `>= 3.11`, Docker, and Supabase CLI.
+
 ```bash
-cd apps/ml-service
-python -m venv venv
-
-# Windows:
-.\venv\Scripts\activate
-# Mac/Linux:
-source venv/bin/activate
-
-pip install -r requirements.txt
-uvicorn app.main:app --host 127.0.0.1 --port 8000
+cp .env.example .env      # fill in SUPABASE_*, OBFUSCATION_SECRET, ML_SERVICE_API_KEY, etc.
+supabase start            # starts local Postgres + Auth (run `npm run db:migrate` to apply migrations)
+npm run demo              # generates synthetic sample images, starts docker compose stack, seeds demo user/project
 ```
 
-### Terminal 2: API Gateway & Worker (Node.js)
+To run tests locally:
+
 ```bash
-cd apps/api
-npm install
-npm run dev
+npm run typecheck
+npm run test:coverage     # API vitest suite (>= 70% security-critical coverage gate)
+npm run test --workspace=web
+cd apps/ml-service && venv/bin/pytest
 ```
 
-### Terminal 3: Web Dashboard (Next.js)
-```bash
-cd apps/web
-npm install
-npm run dev
-```
+## Environment Variables
 
----
+| Variable | Component | Required in Prod | Description |
+| :--- | :--- | :--- | :--- |
+| `SUPABASE_URL` | API / Worker | Yes | Supabase project URL |
+| `SUPABASE_SERVICE_ROLE_KEY` | API / Worker | Yes | Supabase `service_role` key (server-only) |
+| `AWS_REGION` | API / Worker | Yes | S3 region |
+| `AWS_S3_BUCKET_NAME` | API / Worker | Yes | Target S3/MinIO bucket |
+| `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | API / Worker | No | Omit on AWS to use IAM role / default chain; set for MinIO |
+| `S3_ENDPOINT` / `S3_FORCE_PATH_STYLE` | API / Worker | No | Custom endpoint for MinIO (`http://minio:9000`, `true`) |
+| `REDIS_URL` | API / Worker | Yes | Redis `>= 6.2` URL for BullMQ, cache, SSE, and rate limits |
+| `ALLOWED_ORIGINS` | API | Yes | Comma-separated CORS allow-list |
+| `TRUST_PROXY_HOPS` | API | No (default `1` in prod) | Reverse proxy hops for client IP rate limiting |
+| `OBFUSCATION_SECRET` | API / Worker | Yes (`>= 32` bytes) | HMAC-SHA256 secret for coordinate privacy |
+| `OBFUSCATION_MIN_RADIUS_M` / `MAX_RADIUS_M` | API / Worker | No (`2000`/`5000`) | Ring radius bounds in meters |
+| `CERT_SIGNING_PRIVATE_KEY` | API / Worker | Yes (Ed25519 PEM) | Private key signing export provenance payloads |
+| `CERT_SIGNING_KEY_ID` | API / Worker | No | Optional explicit key ID (defaults to SHA-256 prefix of public key) |
+| `ML_SERVICE_URL` | API / Worker | Yes | Internal ML URL (e.g. `http://ml-service:8000`) |
+| `ML_SERVICE_API_KEY` | API / Worker / ML | Yes | Shared internal auth secret (legacy `API_KEY` deprecated) |
+| `RUN_WORKER_IN_API` | API | No (`false`) | Set `true` only to co-locate worker inside API process |
+| `ENABLE_LEGACY_MULTIPART_UPLOAD` | API | No (`false`) | Re-enables deprecated multipart `/sightings/upload` |
+| `METRICS_TOKEN` | API | No (empty = disabled) | Bearer token guarding `GET /metrics` |
+| `API_INTERNAL_URL` | Web | Yes (SSR/Docker) | Internal backend URL for Next.js `/api/*` rewrite proxy |
 
-## 4. Workflow
+## Screenshots
 
-1. Navigate to `http://localhost:3000` and create an account or log in.
-2. Create a research project and add camera stations in **Stations**.
-3. Upload SD card images in **Explorer** — images are processed asynchronously via Redis Bull queues.
-4. Review AI classifications, crop boxes, and human activity in **Review** and **Explorer**.
-5. Cluster burst events using **Burst Sequences** in Explorer.
-6. Generate publication-ready survey audits and SHA-256 sealed ESG certificates in **Reports**.
-7. Export compliant **TDWG Camtrap DP 1.0** packages for GBIF submission.
+`docs/screenshots/` is reserved for captures from a running local Docker/Supabase demo stack. Captures were not generated during headless hardening because Docker and Supabase CLI were not installed in the build environment.
 
+## Documentation
+
+- [Deployment Guide](docs/deployment.md) (includes S3 CORS & IAM configuration)
+- [Threat Model](docs/threat-model.md)
+- [Data Protection (GDPR + India DPDP)](docs/data-protection.md)
+- [Architecture Decisions](docs/DECISIONS.md) & [ADRs](docs/adr/)
+- [Third-Party Notices](THIRD_PARTY_NOTICES.md)
+- [Security Policy](SECURITY.md) & [Contributing](CONTRIBUTING.md)
+- [Hardening Progress](docs/HARDENING_PROGRESS.md) & [Deployment Readiness](DEPLOYMENT_READINESS.md)
+- Internal engineering notes live under `docs/internal/`.

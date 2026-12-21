@@ -82,7 +82,7 @@ export default function Home() {
             {/* Quick Metrics Bar */}
             <div className="mt-16 pt-8 border-t border-white/15 grid grid-cols-2 md:grid-cols-4 gap-6 text-center">
               <div>
-                <div className="text-2xl sm:text-3xl font-bold font-heading text-white">10,000+</div>
+                <div className="text-2xl sm:text-3xl font-bold font-heading text-white">2,000+</div>
                 <div className="text-xs text-white/70 mt-0.5">Global Taxa Cataloged</div>
               </div>
               <div>
