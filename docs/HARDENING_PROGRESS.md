@@ -51,3 +51,4 @@
 
 - [x] Phase 0.1 / 0.2 Baseline recorded
 - [x] Phase 1.1 Replaced reversible coordinate obfuscation with HMAC-SHA256 `location-privacy.service.ts`, migration `016_location_privacy.sql`, `view_precise_location` permission key, full call-site replacement, and 11 passing unit + route-crawl tests (`vitest` + `supertest`).
+- [x] Phase 1.2 Added `media-sanitizer.service.ts` (extract EXIF first, sanitize images via `sharp.rotate()` + re-encode + `exifr` zero-GPS check, honest MP4 `ffmpeg` handling), updated `uploadMedia`, added `apps/api/scripts/sanitize-existing-media.ts` (dry-run default, `--apply`), and passing JPEG GPS-strip tests.

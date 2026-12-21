@@ -16,6 +16,7 @@ import {
   loadProjectPrivacyContext,
   redactPointForContext,
 } from '../services/location-privacy.service';
+import { sanitizeMediaBuffer } from '../services/media-sanitizer.service';
 import {
   assertResourceInProject,
   assertValidUuid,
@@ -232,7 +233,16 @@ export const uploadMedia = async (req: AuthenticatedRequest, res: Response, next
     const ext = SAFE_MEDIA_EXT[file.mimetype] || '.bin';
     const safeOriginalName = sanitizeFilename(file.originalname);
 
-    // Calculate file hash for duplicate detection
+    // 1. Parse camera trap EXIF metadata FIRST so GPS coordinates live ONLY in the DB
+    //    (behind RBAC + HMAC redaction) and are removed from stored media files.
+    const exifData = await parseMediaExif(file.buffer);
+    const captureTimestamp = exifData.captureTimestamp || new Date().toISOString();
+
+    // 2. Sanitize media buffer before storing to S3 or generating thumbnails
+    const sanitizedMedia = await sanitizeMediaBuffer(file.buffer, file.mimetype);
+    const mediaSha256 = crypto.createHash('sha256').update(sanitizedMedia.buffer).digest('hex');
+
+    // Calculate raw upload hash for duplicate detection
     const hashSum = crypto.createHash('sha256');
     hashSum.update(file.buffer);
     const fileHash = hashSum.digest('hex');
@@ -247,7 +257,7 @@ export const uploadMedia = async (req: AuthenticatedRequest, res: Response, next
 
     const duplicate = existingSighting?.find(s => {
       const meta = (s.metadata as Record<string, unknown>) || {};
-      return meta.file_hash === fileHash;
+      return meta.file_hash === fileHash || meta.media_sha256 === mediaSha256;
     });
 
     let key = '';
@@ -259,12 +269,12 @@ export const uploadMedia = async (req: AuthenticatedRequest, res: Response, next
       const uuid = crypto.randomUUID();
       key = `projects/${projectId}/${uuid}${ext}`;
 
-      const uploadTasks: Promise<any>[] = [uploadObject(key, file.buffer, file.mimetype)];
+      const uploadTasks: Promise<any>[] = [uploadObject(key, sanitizedMedia.buffer, file.mimetype)];
 
-      // High-performance dual-resolution: generate compact 400x300 WebP thumbnail
+      // High-performance dual-resolution: generate compact 400x300 WebP thumbnail from sanitized buffer
       if (file.mimetype.startsWith('image/')) {
         try {
-          const thumbBuffer = await generateThumbnailBuffer(file.buffer, 400, 300, 80);
+          const thumbBuffer = await generateThumbnailBuffer(sanitizedMedia.buffer, 400, 300, 80);
           thumbKey = `projects/${projectId}/thumbs/${uuid}_thumb.webp`;
           uploadTasks.push(uploadObject(thumbKey, thumbBuffer, 'image/webp'));
         } catch (thumbErr) {
@@ -276,7 +286,7 @@ export const uploadMedia = async (req: AuthenticatedRequest, res: Response, next
     }
 
     // Write-time location resolution (Architecture.md §3.7):
-    // Priority: manual coordinates > camera inheritance > no location.
+    // Priority: manual coordinates > camera inheritance > EXIF GPS > no location.
     let locationPoint: string | null = null;
     let locationSource: 'camera' | 'manual' | null = null;
 
@@ -307,10 +317,6 @@ export const uploadMedia = async (req: AuthenticatedRequest, res: Response, next
       }
     }
 
-    // Parse camera trap EXIF metadata (DateTimeOriginal, temperature, hardware model, embedded GPS)
-    const exifData = await parseMediaExif(file.buffer);
-    const captureTimestamp = exifData.captureTimestamp || new Date().toISOString();
-
     if (!locationPoint && exifData.latitude !== undefined && exifData.longitude !== undefined) {
       locationPoint = `POINT(${exifData.longitude} ${exifData.latitude})`;
       locationSource = 'camera';
@@ -321,9 +327,16 @@ export const uploadMedia = async (req: AuthenticatedRequest, res: Response, next
       empty_frame_policy: empty_frame_policy || 'keep',
       original_filename: safeOriginalName,
       mime_type: file.mimetype,
-      file_size: file.size,
+      file_size: sanitizedMedia.buffer.length,
       file_hash: fileHash,
+      media_sha256: mediaSha256,
       thumbnail_key: thumbKey,
+      media_sanitization: {
+        stripped: sanitizedMedia.stripped,
+        verified: sanitizedMedia.verified,
+        method: sanitizedMedia.method,
+        ...(sanitizedMedia.limitationNote ? { limitation_note: sanitizedMedia.limitationNote } : {}),
+      },
       exif: {
         make: exifData.make,
         model: exifData.model,
