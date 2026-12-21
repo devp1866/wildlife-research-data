@@ -2,7 +2,7 @@ import { Response, NextFunction } from 'express';
 import { supabase } from '../db/supabase';
 import { AuthenticatedRequest } from '../middleware/auth.middleware';
 import { uploadObject, getPresignedDownloadUrl, deleteFile, uploadStream, generateThumbnailBuffer, getCachedPresignedDownloadUrl, getBatchPresignedUrls } from '../services/storage.service';
-import { detectQueue } from '../services/queue.service';
+import { enqueueDetectJob } from '../services/queue.service';
 import crypto from 'crypto';
 import { PassThrough } from 'stream';
 import ExcelJS from 'exceljs';
@@ -416,7 +416,7 @@ export const uploadMedia = async (req: AuthenticatedRequest, res: Response, next
 
     // Enqueue the ML detection job (non-blocking — upload response doesn't wait for ML)
     const emptyFramePolicy = (metadata.empty_frame_policy as 'keep' | 'discard') || 'keep';
-    await detectQueue.add('detect-species', {
+    await enqueueDetectJob({
       sightingId: sighting.id,
       s3ObjectKey: key,
       projectId,
@@ -1406,14 +1406,17 @@ export const rescanSighting = async (req: AuthenticatedRequest, res: Response, n
     const metadata = (sighting.metadata as Record<string, unknown>) || {};
     const emptyFramePolicy = (metadata.empty_frame_policy as 'keep' | 'discard') || 'keep';
     
-    await detectQueue.add('detect-species', {
-      sightingId: sighting.id,
-      s3ObjectKey: sighting.s3_object_key,
-      projectId,
-      emptyFramePolicy,
-      mimeType: metadata.mime_type || 'image/jpeg',
-      originalFilename: metadata.original_filename || 'unknown.jpg',
-    });
+    await enqueueDetectJob(
+      {
+        sightingId: sighting.id,
+        s3ObjectKey: sighting.s3_object_key,
+        projectId,
+        emptyFramePolicy,
+        mimeType: (metadata.mime_type as string) || 'image/jpeg',
+        originalFilename: (metadata.original_filename as string) || 'unknown.jpg',
+      },
+      { forceRescan: true }
+    );
 
     res.json({ success: true, message: 'Sighting queued for ML rescan' });
   } catch (error) {

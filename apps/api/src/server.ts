@@ -3,6 +3,7 @@ import cors from 'cors';
 import compression from 'compression';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
+import { RedisStore, type RedisReply } from 'rate-limit-redis';
 import dotenv from 'dotenv';
 import dns from 'node:dns';
 
@@ -12,7 +13,8 @@ import dns from 'node:dns';
 dns.setDefaultResultOrder('ipv4first');
 import { supabase } from './db/supabase';
 import { testS3Connection } from './services/storage.service';
-import { testQueueConnection } from './services/queue.service';
+import { closeQueueConnections, redisClient, testQueueConnection } from './services/queue.service';
+import { closeEventsSubscriber } from './services/events.service';
 import { errorMiddleware } from './middleware/error.middleware';
 import { authMiddleware } from './middleware/auth.middleware';
 import { requireMembership } from './middleware/rbac.middleware';
@@ -20,7 +22,7 @@ import { assertCertSigningConfig, getPublicSigningKeyBundle } from './services/a
 import { assertObfuscationConfig } from './services/location-privacy.service';
 import projectRoutes from './routes/project.routes';
 import globalRoutes from './routes/global.routes';
-import { startDetectWorker } from './jobs/detect-species.worker';
+import { startDetectWorker, type RunningWorkers } from './jobs/detect-species.worker';
 
 dotenv.config();
 
@@ -89,12 +91,24 @@ app.use(cors({
 app.use(express.json({ limit: '1mb' }));
 app.use(compression()); // gzip all responses — reduces payload size 60–80%
 
-// General rate limit: 1000 req per 15 min per IP
+function makeRedisRateLimitStore(prefix: string): RedisStore {
+  return new RedisStore({
+    prefix,
+    sendCommand: (command: string, ...args: string[]) =>
+      redisClient.call(command, ...args) as Promise<RedisReply>,
+  });
+}
+
+const isProd = process.env.NODE_ENV === 'production';
+
+// General rate limit: 1000 req per 15 min per IP (Redis-backed across replicas)
 const generalLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 1000,
   standardHeaders: true,
   legacyHeaders: false,
+  store: makeRedisRateLimitStore('rl:general:'),
+  passOnStoreError: !isProd,
   message: { error: { code: 'RATE_LIMIT', message: 'Too many requests. Please wait and try again.' } },
 });
 
@@ -104,6 +118,8 @@ const authLimiter = rateLimit({
   max: 20,
   standardHeaders: true,
   legacyHeaders: false,
+  store: makeRedisRateLimitStore('rl:auth:'),
+  passOnStoreError: !isProd,
   message: { error: { code: 'RATE_LIMIT', message: 'Too many login attempts. Please try again later.' } },
 });
 
@@ -113,7 +129,9 @@ const uploadLimiter = rateLimit({
   max: 2000,
   standardHeaders: true,
   legacyHeaders: false,
-  skip: () => process.env.NODE_ENV !== 'production',
+  store: makeRedisRateLimitStore('rl:upload:'),
+  passOnStoreError: !isProd,
+  skip: () => !isProd,
   message: { error: { code: 'RATE_LIMIT', message: 'Upload rate limit reached. Please wait a few moments before uploading more files.' } },
 });
 
@@ -185,14 +203,47 @@ app.use('/api/projects/:projectId', projectRoutes);
 // Centralized error handler MUST be the last middleware
 app.use(errorMiddleware);
 
+let inApiWorkers: RunningWorkers | null = null;
+
 const server = app.listen(port, () => {
   console.log(`API Gateway listening at http://localhost:${port}`);
-  // startDetectWorker is async (queries ML /health for concurrency)
-  startDetectWorker().catch(err => {
-    console.error('[Worker] Failed to start detect worker:', err);
-  });
+  if (process.env.RUN_WORKER_IN_API === 'true') {
+    startDetectWorker()
+      .then((w) => {
+        inApiWorkers = w;
+      })
+      .catch((err) => {
+        console.error('[Worker] Failed to start in-API worker:', err);
+      });
+  } else {
+    console.log('[Worker] Standalone worker mode (run `npm run worker`). Set RUN_WORKER_IN_API=true to co-locate.');
+  }
 });
 
 // Configure keep-alive timeouts to prevent ECONNRESET when proxied by Next.js
 server.keepAliveTimeout = 65000;
 server.headersTimeout = 66000;
+
+let shuttingDown = false;
+async function gracefulShutdown(signal: string): Promise<void> {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`[API] Received ${signal}. Closing server and connections...`);
+  server.close(async () => {
+    try {
+      if (inApiWorkers) {
+        await inApiWorkers.close();
+      }
+      await Promise.allSettled([closeEventsSubscriber(), closeQueueConnections()]);
+      console.log('[API] Graceful shutdown complete.');
+      process.exit(0);
+    } catch (err) {
+      console.error('[API] Shutdown error:', err);
+      process.exit(1);
+    }
+  });
+  setTimeout(() => process.exit(1), 15_000).unref();
+}
+
+process.on('SIGTERM', () => void gracefulShutdown('SIGTERM'));
+process.on('SIGINT', () => void gracefulShutdown('SIGINT'));

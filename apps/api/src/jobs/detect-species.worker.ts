@@ -1,63 +1,61 @@
 /**
  * detect-species.worker.ts
  *
- * Bull worker that processes the 'detect-species' queue.
- * (Switched to Bull instead of BullMQ for Redis 3.x support on Windows dev environment)
+ * BullMQ worker processing:
+ *  - `detect-species` queue (MegaDetector + SpeciesNet analysis, retries on transient errors)
+ *  - `maintenance-sweeper` repeatable job (recovers sightings stuck in 'processing' > 15 min)
  *
- * Flow (per Architecture.md §3.1):
- *   1. Fetch image from S3
- *   2. Call FastAPI /detect (MegaDetector)
- *   3a. No animal → status='empty' (default keep) or delete if policy='discard'
- *   3b. Animal detected → call FastAPI /classify on the best bounding box
- *   4. Write species + confidence + bounding boxes into sightings.metadata (JSONB)
- *   5. Set status='needs_review' (confidence < threshold) or 'auto_tagged'
- *
- * Error handling (per rules.md §3):
- *   - Any exception during ML → status='ml_failed', sighting preserved
- *   - The upload is NEVER lost because ML failed
- *
- * Confidence threshold: 0.7 (documented in memory.md)
- *   - < 0.7  → 'needs_review'   (human must verify)
- *   - ≥ 0.7  → 'auto_tagged'    (still shown in explorer; can still be verified)
+ * Retry policy:
+ *  - `attempts: 5` with exponential backoff (jobId = sightingId for idempotency)
+ *  - Transient failures re-throw so BullMQ retries
+ *  - `status = 'ml_failed'` is written ONLY after the final attempt fails
  */
 
-import { Job } from 'bull';
+import { Worker, type Job } from 'bullmq';
 import { supabase } from '../db/supabase';
 import { getObjectBuffer, deleteObject } from '../services/storage.service';
 import { analyzeImage } from '../services/ml-client.service';
-import { detectQueue } from '../services/queue.service';
+import {
+  bullConnection,
+  DETECT_QUEUE_NAME,
+  enqueueDetectJob,
+  MAX_DETECT_ATTEMPTS,
+  scheduleStuckSightingsSweeper,
+  SWEEPER_QUEUE_NAME,
+  type DetectSpeciesJobData,
+} from '../services/queue.service';
 import { getOrCreateSpecies } from '../services/taxonomy.service';
 import { publishProjectEvent } from '../services/events.service';
 import { parseLocationPoint } from '../services/location-privacy.service';
 import { classifyDayNight, resolveEffectiveTimezone } from '../utils/time';
 
-export interface DetectSpeciesJobData {
-  sightingId: string;
-  s3ObjectKey: string;
-  projectId: string;
-  emptyFramePolicy: 'keep' | 'discard';
-  mimeType: string;
-  originalFilename: string;
-}
+export type { DetectSpeciesJobData };
 
 const CONFIDENCE_THRESHOLD = 0.7;
+export const STUCK_PROCESSING_THRESHOLD_MS = 15 * 60 * 1000;
 
-async function processJob(job: Job<DetectSpeciesJobData>): Promise<void> {
+export async function processDetectJob(job: Job<DetectSpeciesJobData>): Promise<void> {
   const { sightingId, s3ObjectKey, projectId, emptyFramePolicy, mimeType, originalFilename } =
     job.data;
+  const maxAttempts = job.opts?.attempts ?? MAX_DETECT_ATTEMPTS;
+  const attemptNumber = (job.attemptsMade ?? 0) + 1;
+  const isFinalAttempt = attemptNumber >= maxAttempts;
 
-  console.log(`[Worker] Processing job ${job.id} — sighting ${sightingId}`);
+  console.log(
+    `[Worker] Processing job ${job.id} (attempt ${attemptNumber}/${maxAttempts}) — sighting ${sightingId}`
+  );
 
-  // ── Step 1: Update status to 'processing' (Atomic) ──────────────────────
-  const { data: updatedSighting, error: updateError } = await supabase
+  // ── Step 1: Claim sighting atomically (allow retries when attemptsMade > 0) ──
+  const claimStatuses = (job.attemptsMade ?? 0) > 0 ? ['unprocessed', 'processing'] : ['unprocessed'];
+  const { data: claimedSighting, error: updateError } = await supabase
     .from('sightings')
-    .update({ status: 'processing' })
+    .update({ status: 'processing', updated_at: new Date().toISOString() })
     .eq('id', sightingId)
-    .eq('status', 'unprocessed')
+    .in('status', claimStatuses)
     .select()
     .single();
 
-  if (updateError || !updatedSighting) {
+  if (updateError || !claimedSighting) {
     console.log(`[Worker] Sighting ${sightingId} is already processing or not found. Skipping.`);
     return;
   }
@@ -69,30 +67,32 @@ async function processJob(job: Job<DetectSpeciesJobData>): Promise<void> {
   });
 
   try {
-    // ── Step 2: Fetch image from S3 ───────────────────────────────────────────
+    // ── Step 2: Fetch sanitized image from S3 ─────────────────────────────────
     const imageBuffer = await getObjectBuffer(s3ObjectKey);
 
-    // ── Step 3: Run Unified ML Analysis Pipeline (MegaDetector + SpeciesNet) ──
+    // ── Step 3: Run Unified ML Analysis Pipeline ──────────────────────────────
     const analysis = await analyzeImage(imageBuffer, mimeType, originalFilename);
-    console.log(`[Worker] Analysis result for ${sightingId}: animal_detected=${analysis.animal_detected}, max_conf=${analysis.max_confidence}, time=${analysis.inference_time_ms}ms`);
+    console.log(
+      `[Worker] Analysis result for ${sightingId}: animal_detected=${analysis.animal_detected}, max_conf=${analysis.max_confidence}, time=${analysis.inference_time_ms}ms`
+    );
 
-    const existingMeta = (updatedSighting.metadata as Record<string, unknown>) || {};
-    const captureDate = updatedSighting.timestamp ? new Date(updatedSighting.timestamp) : new Date();
+    const existingMeta = (claimedSighting.metadata as Record<string, unknown>) || {};
+    const captureDate = claimedSighting.timestamp ? new Date(claimedSighting.timestamp) : new Date();
 
-    // Resolve camera/project IANA timezone and coordinates for suncalc day/night triage
     const [projRes, camRes] = await Promise.all([
       supabase.from('projects').select('timezone').eq('id', projectId).maybeSingle(),
-      updatedSighting.camera_id
-        ? supabase.from('cameras').select('timezone, location').eq('id', updatedSighting.camera_id).maybeSingle()
+      claimedSighting.camera_id
+        ? supabase.from('cameras').select('timezone, location').eq('id', claimedSighting.camera_id).maybeSingle()
         : Promise.resolve({ data: null }),
     ]);
+
     const effectiveTz = resolveEffectiveTimezone(
       (camRes.data as { timezone?: string | null } | null)?.timezone ||
         ((existingMeta.capture_time as { timezone?: string } | undefined)?.timezone ?? null),
       (projRes.data as { timezone?: string | null } | null)?.timezone
     );
     const point =
-      parseLocationPoint(updatedSighting.location) ||
+      parseLocationPoint(claimedSighting.location) ||
       parseLocationPoint((camRes.data as { location?: unknown } | null)?.location);
     const daylight = classifyDayNight(
       captureDate,
@@ -101,10 +101,10 @@ async function processJob(job: Job<DetectSpeciesJobData>): Promise<void> {
     );
     const triageStatus = daylight.isDaylight ? 'routine_staff' : 'unverified';
 
+    const modelProvenance = (analysis as { model_info?: unknown }).model_info ?? undefined;
+
     if (!analysis.animal_detected) {
-      // Check if human or vehicle activity was detected
       if (analysis.human_activity?.detected) {
-        console.log(`[Worker] Human/vehicle activity detected for ${sightingId}: type=${analysis.human_activity.type}, triage=${triageStatus}`);
         const metadata = {
           ...existingMeta,
           detection: {
@@ -122,6 +122,7 @@ async function processJob(job: Job<DetectSpeciesJobData>): Promise<void> {
             daylight,
           },
           daylight,
+          ...(modelProvenance ? { model_provenance: modelProvenance } : {}),
           original_filename: originalFilename,
           empty_frame_policy: emptyFramePolicy,
           inference_time_ms: analysis.inference_time_ms,
@@ -135,23 +136,17 @@ async function processJob(job: Job<DetectSpeciesJobData>): Promise<void> {
           sightingId,
           status: 'needs_review',
         });
-        console.log(`[Worker] Sighting ${sightingId} saved as human_activity (triage=${triageStatus}).`);
         return;
       }
 
-      // ── No animal and no human detected ─────────────────────────────────
       if (emptyFramePolicy === 'discard') {
-        // Delete S3 object and sighting row (user opted in to discarding)
-        console.log(`[Worker] Policy=discard, removing sighting ${sightingId} and S3 object`);
         await deleteObject(s3ObjectKey);
         await supabase.from('sightings').delete().eq('id', sightingId);
         void publishProjectEvent(projectId, {
           type: 'sighting.deleted',
           sightingId,
         });
-        console.log(`[Worker] Sighting ${sightingId} discarded per empty-frame policy.`);
       } else {
-        // Keep — mark as 'empty', leave sighting fully intact
         const metadata = {
           ...existingMeta,
           detection: {
@@ -159,6 +154,8 @@ async function processJob(job: Job<DetectSpeciesJobData>): Promise<void> {
             max_confidence: 0,
             boxes: [],
           },
+          daylight,
+          ...(modelProvenance ? { model_provenance: modelProvenance } : {}),
           original_filename: originalFilename,
           empty_frame_policy: emptyFramePolicy,
           inference_time_ms: analysis.inference_time_ms,
@@ -172,32 +169,26 @@ async function processJob(job: Job<DetectSpeciesJobData>): Promise<void> {
           sightingId,
           status: 'empty',
         });
-        console.log(`[Worker] Sighting ${sightingId} marked as empty (keep policy).`);
       }
       return;
     }
 
-    // ── Step 4: Animal detected — process classification result ────────────────
     const classification = analysis.classification || {
       species: 'unknown',
       confidence: 0.0,
       top5: [],
     };
-    console.log(`[Worker] Classification: species=${classification.species}, confidence=${classification.confidence}`);
 
-    // ── Step 4.5: Map to database species record via GBIF Taxonomy Resolver ──
     let speciesId: string | null = null;
     if (classification.species && classification.species !== 'unknown') {
       try {
         const sp = await getOrCreateSpecies(classification.species);
         speciesId = sp.id;
       } catch (err) {
-        console.error(`[Worker] Failed to map species to DB for ${classification.species}:`, err);
-        // Continue anyway so we don't fail the job just because species lookup failed
+        console.error(`[Worker] Failed to map species for ${classification.species}:`, err);
       }
     }
 
-    // ── Step 5: Determine final status ────────────────────────────────────────
     const finalStatus =
       classification.confidence >= CONFIDENCE_THRESHOLD ? 'auto_tagged' : 'needs_review';
 
@@ -225,6 +216,7 @@ async function processJob(job: Job<DetectSpeciesJobData>): Promise<void> {
         confidence: classification.confidence,
         top5: classification.top5,
       },
+      ...(modelProvenance ? { model_provenance: modelProvenance } : {}),
       original_filename: originalFilename,
       empty_frame_policy: emptyFramePolicy,
       confidence_threshold: CONFIDENCE_THRESHOLD,
@@ -245,37 +237,111 @@ async function processJob(job: Job<DetectSpeciesJobData>): Promise<void> {
       sightingId,
       status: finalStatus,
     });
-
-    console.log(`[Worker] Sighting ${sightingId} → status=${finalStatus}`);
   } catch (err) {
-    // ── ML failure: mark as ml_failed — NEVER lose the sighting ──────────────
-    console.error(`[Worker] ML pipeline failed for sighting ${sightingId}:`, err);
-    const existingMeta = (updatedSighting?.metadata as Record<string, unknown>) || {};
-    await supabase
-      .from('sightings')
-      .update({
+    const existingMeta = (claimedSighting?.metadata as Record<string, unknown>) || {};
+    const errMsg = err instanceof Error ? err.message : String(err);
+
+    if (isFinalAttempt) {
+      // Only mark ml_failed after the FINAL retry attempt is exhausted
+      console.error(`[Worker] Final attempt ${attemptNumber}/${maxAttempts} failed for ${sightingId}: ${errMsg}`);
+      await supabase
+        .from('sightings')
+        .update({
+          status: 'ml_failed',
+          metadata: {
+            ...existingMeta,
+            ml_error: errMsg,
+            ml_attempts: attemptNumber,
+            original_filename: originalFilename,
+          },
+        })
+        .eq('id', sightingId);
+      void publishProjectEvent(projectId, {
+        type: 'sighting.status_changed',
+        sightingId,
         status: 'ml_failed',
-        metadata: {
-          ...existingMeta,
-          ml_error: err instanceof Error ? err.message : String(err),
-          original_filename: originalFilename,
-        },
-      })
-      .eq('id', sightingId);
-    void publishProjectEvent(projectId, {
-      type: 'sighting.status_changed',
-      sightingId,
-      status: 'ml_failed',
-    });
+      });
+    } else {
+      console.warn(
+        `[Worker] Transient ML failure on attempt ${attemptNumber}/${maxAttempts} for ${sightingId}: ${errMsg}. Retrying via BullMQ.`
+      );
+      await supabase
+        .from('sightings')
+        .update({
+          metadata: {
+            ...existingMeta,
+            last_ml_error: errMsg,
+            ml_attempts: attemptNumber,
+          },
+        })
+        .eq('id', sightingId);
+    }
+
+    // Always re-throw so BullMQ tracks retry/backoff or moves to failed set
+    throw err;
   }
 }
 
+/**
+ * Finds sightings stuck in 'processing' longer than STUCK_PROCESSING_THRESHOLD_MS (15 min),
+ * resets them to 'unprocessed', and re-enqueues them idempotently.
+ */
+export async function sweepStuckSightings(nowMs: number = Date.now()): Promise<number> {
+  const cutoffIso = new Date(nowMs - STUCK_PROCESSING_THRESHOLD_MS).toISOString();
+
+  const { data: stuckRows, error } = await supabase
+    .from('sightings')
+    .select('id, project_id, s3_object_key, metadata, updated_at')
+    .eq('status', 'processing')
+    .lt('updated_at', cutoffIso);
+
+  if (error || !stuckRows || stuckRows.length === 0) {
+    return 0;
+  }
+
+  let recovered = 0;
+  for (const row of stuckRows) {
+    if (!row.s3_object_key) continue;
+
+    const { error: resetErr } = await supabase
+      .from('sightings')
+      .update({ status: 'unprocessed', updated_at: new Date(nowMs).toISOString() })
+      .eq('id', row.id)
+      .eq('status', 'processing');
+
+    if (resetErr) continue;
+
+    const meta = (row.metadata as Record<string, unknown>) || {};
+    await enqueueDetectJob(
+      {
+        sightingId: row.id,
+        s3ObjectKey: row.s3_object_key,
+        projectId: row.project_id,
+        emptyFramePolicy: (meta.empty_frame_policy as 'keep' | 'discard') || 'keep',
+        mimeType: (meta.mime_type as string) || 'image/jpeg',
+        originalFilename: (meta.original_filename as string) || 'recovered.jpg',
+      },
+      { forceRescan: true }
+    );
+    void publishProjectEvent(row.project_id, {
+      type: 'sighting.status_changed',
+      sightingId: row.id,
+      status: 'unprocessed',
+    });
+    recovered++;
+  }
+
+  if (recovered > 0) {
+    console.log(`[Sweeper] Recovered ${recovered} stuck sighting(s) back to unprocessed.`);
+  }
+  return recovered;
+}
+
 async function getRecommendedConcurrency(): Promise<number> {
-  // Allow manual override via env var (for advanced users)
   const override = process.env.ML_CONCURRENCY_OVERRIDE;
   if (override && !isNaN(Number(override))) {
-    const n = Number(override);
-    console.log(`[Worker] ML_CONCURRENCY_OVERRIDE set — using concurrency=${n}`);
+    const n = Math.max(1, Number(override));
+    console.log(`[Worker] ML_CONCURRENCY_OVERRIDE set — concurrency=${n}`);
     return n;
   }
 
@@ -283,29 +349,60 @@ async function getRecommendedConcurrency(): Promise<number> {
   try {
     const res = await fetch(`${mlUrl}/health`, { signal: AbortSignal.timeout(3000) });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const body = await res.json() as { device?: string; recommended_concurrency?: number };
-    const concurrency = body.recommended_concurrency ?? 1;
+    const body = (await res.json()) as { device?: string; recommended_concurrency?: number };
+    const concurrency = Math.max(1, body.recommended_concurrency ?? 1);
     console.log(`[Worker] ML service device: ${body.device ?? 'unknown'} → concurrency=${concurrency}`);
     return concurrency;
   } catch (err) {
-    console.warn(`[Worker] Could not reach ML service health endpoint — defaulting to concurrency=1 (CPU-safe). Error: ${err}`);
-    return 1; // Always safe fallback for CPU-only
+    console.warn(`[Worker] Could not reach ML /health — defaulting to concurrency=1. Error: ${err}`);
+    return 1;
   }
 }
 
-export async function startDetectWorker() {
+export interface RunningWorkers {
+  detectWorker: Worker<DetectSpeciesJobData>;
+  sweeperWorker: Worker;
+  close: () => Promise<void>;
+}
+
+export async function startDetectWorker(): Promise<RunningWorkers> {
   const concurrency = await getRecommendedConcurrency();
 
-  detectQueue.process('detect-species', concurrency, processJob);
+  const detectWorker = new Worker<DetectSpeciesJobData>(DETECT_QUEUE_NAME, processDetectJob, {
+    connection: bullConnection,
+    concurrency,
+  });
 
-  detectQueue.on('completed', (job) => {
+  detectWorker.on('completed', (job) => {
     console.log(`[Worker] Job ${job.id} completed.`);
   });
 
-  detectQueue.on('failed', (job, err) => {
-    console.error(`[Worker] Job ${job.id} failed:`, err.message);
+  detectWorker.on('failed', (job, err) => {
+    console.error(`[Worker] Job ${job?.id} failed (attempt ${job?.attemptsMade}):`, err.message);
   });
 
-  console.log(`[Worker] detect-species worker started (concurrency=${concurrency}).`);
-  return detectQueue;
+  const sweeperWorker = new Worker(
+    SWEEPER_QUEUE_NAME,
+    async () => {
+      await sweepStuckSightings();
+    },
+    { connection: bullConnection, concurrency: 1 }
+  );
+
+  sweeperWorker.on('failed', (job, err) => {
+    console.error(`[Sweeper] Job ${job?.id} failed:`, err.message);
+  });
+
+  await scheduleStuckSightingsSweeper();
+
+  console.log(`[Worker] BullMQ detect-species worker started (concurrency=${concurrency}) + 5-min stuck-sighting sweeper.`);
+
+  return {
+    detectWorker,
+    sweeperWorker,
+    close: async () => {
+      // close() stops accepting new jobs and waits for currently running jobs to finish
+      await Promise.allSettled([detectWorker.close(), sweeperWorker.close()]);
+    },
+  };
 }

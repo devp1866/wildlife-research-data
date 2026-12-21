@@ -9,11 +9,11 @@ export interface AuthenticatedRequest extends Request {
 }
 
 // ── In-memory token cache ────────────────────────────────────────────────────
-// Avoids verifying the same JWT on every single request.
-// TTL matches typical Supabase token lifetime (1 hour), we cache for 5 min.
+// Avoids verifying the same JWT on every single request while keeping revocation
+// window tight (60 seconds).
 interface CacheEntry { user: any; exp: number; }
 const tokenCache = new Map<string, CacheEntry>();
-const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+export const CACHE_TTL_MS = 60 * 1000; // 60 seconds
 
 function getCachedUser(token: string): any | null {
   const entry = tokenCache.get(token);
