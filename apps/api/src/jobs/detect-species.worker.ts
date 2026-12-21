@@ -1,3 +1,4 @@
+import { logger } from '../utils/logger';
 /**
  * detect-species.worker.ts
  *
@@ -44,7 +45,7 @@ export async function processDetectJob(job: Job<DetectSpeciesJobData>): Promise<
   const attemptNumber = (job.attemptsMade ?? 0) + 1;
   const isFinalAttempt = attemptNumber >= maxAttempts;
 
-  console.log(
+  logger.info(
     `[Worker] Processing job ${job.id} (attempt ${attemptNumber}/${maxAttempts}) — sighting ${sightingId}`
   );
 
@@ -59,7 +60,7 @@ export async function processDetectJob(job: Job<DetectSpeciesJobData>): Promise<
     .single();
 
   if (updateError || !claimedSighting) {
-    console.log(`[Worker] Sighting ${sightingId} is already processing or not found. Skipping.`);
+    logger.info(`[Worker] Sighting ${sightingId} is already processing or not found. Skipping.`);
     return;
   }
 
@@ -75,7 +76,7 @@ export async function processDetectJob(job: Job<DetectSpeciesJobData>): Promise<
 
     // ── Step 3: Run Unified ML Analysis Pipeline ──────────────────────────────
     const analysis = await analyzeImage(imageBuffer, mimeType, originalFilename);
-    console.log(
+    logger.info(
       `[Worker] Analysis result for ${sightingId}: animal_detected=${analysis.animal_detected}, max_conf=${analysis.max_confidence}, time=${analysis.inference_time_ms}ms`
     );
 
@@ -189,7 +190,7 @@ export async function processDetectJob(job: Job<DetectSpeciesJobData>): Promise<
         const sp = await getOrCreateSpecies(classification.species);
         speciesId = sp.id;
       } catch (err) {
-        console.error(`[Worker] Failed to map species for ${classification.species}:`, err);
+        logger.error({ err: err }, `[Worker] Failed to map species for ${classification.species}:`);
       }
     }
 
@@ -248,7 +249,7 @@ export async function processDetectJob(job: Job<DetectSpeciesJobData>): Promise<
 
     if (isFinalAttempt) {
       // Only mark ml_failed after the FINAL retry attempt is exhausted
-      console.error(`[Worker] Final attempt ${attemptNumber}/${maxAttempts} failed for ${sightingId}: ${errMsg}`);
+      logger.error(`[Worker] Final attempt ${attemptNumber}/${maxAttempts} failed for ${sightingId}: ${errMsg}`);
       await supabase
         .from('sightings')
         .update({
@@ -267,7 +268,7 @@ export async function processDetectJob(job: Job<DetectSpeciesJobData>): Promise<
         status: 'ml_failed',
       });
     } else {
-      console.warn(
+      logger.warn(
         `[Worker] Transient ML failure on attempt ${attemptNumber}/${maxAttempts} for ${sightingId}: ${errMsg}. Retrying via BullMQ.`
       );
       await supabase
@@ -337,7 +338,7 @@ export async function sweepStuckSightings(nowMs: number = Date.now()): Promise<n
   }
 
   if (recovered > 0) {
-    console.log(`[Sweeper] Recovered ${recovered} stuck sighting(s) back to unprocessed.`);
+    logger.info(`[Sweeper] Recovered ${recovered} stuck sighting(s) back to unprocessed.`);
   }
   return recovered;
 }
@@ -346,7 +347,7 @@ async function getRecommendedConcurrency(): Promise<number> {
   const override = process.env.ML_CONCURRENCY_OVERRIDE;
   if (override && !isNaN(Number(override))) {
     const n = Math.max(1, Number(override));
-    console.log(`[Worker] ML_CONCURRENCY_OVERRIDE set — concurrency=${n}`);
+    logger.info(`[Worker] ML_CONCURRENCY_OVERRIDE set — concurrency=${n}`);
     return n;
   }
 
@@ -356,10 +357,10 @@ async function getRecommendedConcurrency(): Promise<number> {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const body = (await res.json()) as { device?: string; recommended_concurrency?: number };
     const concurrency = Math.max(1, body.recommended_concurrency ?? 1);
-    console.log(`[Worker] ML service device: ${body.device ?? 'unknown'} → concurrency=${concurrency}`);
+    logger.info(`[Worker] ML service device: ${body.device ?? 'unknown'} → concurrency=${concurrency}`);
     return concurrency;
   } catch (err) {
-    console.warn(`[Worker] Could not reach ML /health — defaulting to concurrency=1. Error: ${err}`);
+    logger.warn(`[Worker] Could not reach ML /health — defaulting to concurrency=1. Error: ${err}`);
     return 1;
   }
 }
@@ -380,11 +381,11 @@ export async function startDetectWorker(): Promise<RunningWorkers> {
   });
 
   detectWorker.on('completed', (job) => {
-    console.log(`[Worker] Job ${job.id} completed.`);
+    logger.info(`[Worker] Job ${job.id} completed.`);
   });
 
   detectWorker.on('failed', (job, err) => {
-    console.error(`[Worker] Job ${job?.id} failed (attempt ${job?.attemptsMade}):`, err.message);
+    logger.error({ jobId: job?.id, attemptsMade: job?.attemptsMade, err: err.message }, '[Worker] Job failed');
   });
 
   const ingestWorker = new Worker<IngestMediaJobData>(INGEST_QUEUE_NAME, processIngestJob, {
@@ -393,7 +394,7 @@ export async function startDetectWorker(): Promise<RunningWorkers> {
   });
 
   ingestWorker.on('failed', (job, err) => {
-    console.error(`[IngestWorker] Job ${job?.id} failed (attempt ${job?.attemptsMade}):`, err.message);
+    logger.error({ jobId: job?.id, attemptsMade: job?.attemptsMade, err: err.message }, '[IngestWorker] Job failed');
   });
 
   const sweeperWorker = new Worker(
@@ -405,12 +406,12 @@ export async function startDetectWorker(): Promise<RunningWorkers> {
   );
 
   sweeperWorker.on('failed', (job, err) => {
-    console.error(`[Sweeper] Job ${job?.id} failed:`, err.message);
+    logger.error({ jobId: job?.id, err: err.message }, '[Sweeper] Job failed');
   });
 
   await scheduleStuckSightingsSweeper();
 
-  console.log(`[Worker] BullMQ detect-species (concurrency=${concurrency}), ingest-media (concurrency=2), and 5-min sweeper started.`);
+  logger.info(`[Worker] BullMQ detect-species (concurrency=${concurrency}), ingest-media (concurrency=2), and 5-min sweeper started.`);
 
   return {
     detectWorker,

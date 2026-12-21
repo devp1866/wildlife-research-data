@@ -1,3 +1,4 @@
+import { logger } from '../utils/logger';
 /**
  * ingest-media.worker.ts
  *
@@ -145,7 +146,7 @@ export async function processIngestJob(job: Job<IngestMediaJobData>): Promise<vo
         thumbKey = `projects/${projectId}/thumbs/${uuid}_thumb.webp`;
         tasks.push(uploadObject(thumbKey, thumbBuffer, 'image/webp'));
       } catch (err) {
-        console.warn('[IngestWorker] Thumbnail generation notice:', err);
+        logger.warn({ err: err }, '[IngestWorker] Thumbnail generation notice:');
       }
     }
     await Promise.all(tasks);
@@ -250,7 +251,7 @@ export async function processIngestJob(job: Job<IngestMediaJobData>): Promise<vo
           .eq('id', sightingId);
       }
     })
-    .catch((err) => console.warn('[IngestWorker] Sequence notice:', err));
+    .catch((err) => logger.warn({ err: err }, '[IngestWorker] Sequence notice:'));
 
   void publishProjectEvent(projectId, {
     type: 'sighting.updated',

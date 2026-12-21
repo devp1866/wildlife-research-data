@@ -1,3 +1,4 @@
+import { logger } from '../utils/logger';
 /**
  * ml-client.service.ts
  *
@@ -20,7 +21,7 @@ const ML_SERVICE_API_KEY = (() => {
   if (primary) return primary;
   const legacy = process.env.API_KEY?.trim() || '';
   if (legacy) {
-    console.warn('[ML Client] DEPRECATION: API_KEY is deprecated; use ML_SERVICE_API_KEY instead.');
+    logger.warn('[ML Client] DEPRECATION: API_KEY is deprecated; use ML_SERVICE_API_KEY instead.');
   }
   return legacy;
 })();
@@ -118,7 +119,7 @@ class CircuitBreaker {
       this.lastFailureTime = Date.now();
       if (this.failureCount >= this.failureThreshold) {
         this.state = 'OPEN';
-        console.warn(`[ML CircuitBreaker] OPEN: ${this.failureCount} consecutive failures. Tripped for 15s.`);
+        logger.warn(`[ML CircuitBreaker] OPEN: ${this.failureCount} consecutive failures. Tripped for 15s.`);
       }
       throw err;
     }
@@ -146,7 +147,7 @@ async function withRetry<T>(
       }
       const jitter = Math.random() * 200;
       const delay = baseDelayMs * Math.pow(2, attempt - 1) + jitter;
-      console.warn(`[ML Retry] Attempt ${attempt} failed: ${err.message}. Retrying in ${Math.round(delay)}ms...`);
+      logger.warn(`[ML Retry] Attempt ${attempt} failed: ${err.message}. Retrying in ${Math.round(delay)}ms...`);
       await new Promise((resolve) => setTimeout(resolve, delay));
     }
   }

@@ -12,9 +12,9 @@ import dns from 'node:dns';
 // connects to Cloudflare/Supabase on networks where IPv6 is flaky.
 dns.setDefaultResultOrder('ipv4first');
 import { parseConfig } from './config';
-import { supabase } from './db/supabase';
-import { testS3Connection } from './services/storage.service';
-import { closeQueueConnections, redisClient, testQueueConnection } from './services/queue.service';
+import { logger, httpLogger } from './utils/logger';
+import { checkReadiness, createMetricsHandler, httpRequestsTotal } from './services/observability.service';
+import { closeQueueConnections, redisClient } from './services/queue.service';
 import { closeEventsSubscriber } from './services/events.service';
 import { errorMiddleware } from './middleware/error.middleware';
 import { authMiddleware } from './middleware/auth.middleware';
@@ -31,7 +31,7 @@ let config;
 try {
   config = parseConfig(process.env);
 } catch (err) {
-  console.error(`[startup] ${err instanceof Error ? err.message : String(err)}`);
+  logger.error(`[startup] ${err instanceof Error ? err.message : String(err)}`);
   process.exit(1);
 }
 
@@ -63,6 +63,13 @@ app.use(cors({
   credentials: true,
 }));
 
+app.use(httpLogger);
+app.use((req, res, next) => {
+  res.on('finish', () => {
+    httpRequestsTotal.inc({ method: req.method, status_code: String(res.statusCode) });
+  });
+  next();
+});
 app.use(express.json({ limit: '1mb' }));
 app.use(compression()); // gzip all responses — reduces payload size 60–80%
 
@@ -113,10 +120,19 @@ const uploadLimiter = rateLimit({
 app.use(generalLimiter);
 // ─────────────────────────────────────────────────────────────────────────────
 
-// Public routes
-app.get('/health', (req, res) => {
+// Liveness probe (always fast, no external checks)
+app.get('/health', (_req, res) => {
   res.json({ status: 'ok' });
 });
+
+// Readiness probe (checks Redis, Supabase, S3 HeadBucket, ML /health with short timeouts)
+app.get('/ready', async (_req, res) => {
+  const readiness = await checkReadiness(config.ML_SERVICE_URL);
+  res.status(readiness.ready ? 200 : 503).json(readiness);
+});
+
+// Optional Prometheus metrics (token-protected; 404 when METRICS_TOKEN is unset)
+app.get('/metrics', createMetricsHandler(config.METRICS_TOKEN));
 
 // OpenAPI 3.1 spec & docs — non-production only
 if (!config.isProduction) {
@@ -136,32 +152,10 @@ app.get('/.well-known/cert-public-key', (_req, res) => {
 });
 
 // Connection test — dev/staging only, requires auth
-if (process.env.NODE_ENV !== 'production') {
-  app.get('/test-connections', authMiddleware, async (req, res) => {
-    const results: Record<string, string> = {};
-    
-    try {
-      const { data, error } = await supabase.from('projects').select('id').limit(1);
-      results.supabase = error ? `Error: ${error.message}` : 'Connected';
-    } catch (err: any) {
-      results.supabase = `Error: ${err.message}`;
-    }
-
-    try {
-      await testS3Connection();
-      results.s3 = 'Connected';
-    } catch (err: any) {
-      results.s3 = `Error: ${err.message}`;
-    }
-
-    try {
-      await testQueueConnection();
-      results.redis = 'Connected';
-    } catch (err: any) {
-      results.redis = `Error: ${err.message}`;
-    }
-
-    res.json(results);
+if (!config.isProduction) {
+  app.get('/test-connections', authMiddleware, async (_req, res) => {
+    const readiness = await checkReadiness(config.ML_SERVICE_URL);
+    res.status(readiness.ready ? 200 : 503).json(readiness);
   });
 }
 
@@ -187,17 +181,17 @@ app.use(errorMiddleware);
 let inApiWorkers: RunningWorkers | null = null;
 
 const server = app.listen(port, () => {
-  console.log(`API Gateway listening at http://localhost:${port}`);
+  logger.info(`API Gateway listening at http://localhost:${port}`);
   if (process.env.RUN_WORKER_IN_API === 'true') {
     startDetectWorker()
       .then((w) => {
         inApiWorkers = w;
       })
       .catch((err) => {
-        console.error('[Worker] Failed to start in-API worker:', err);
+        logger.error({ err: err }, '[Worker] Failed to start in-API worker:');
       });
   } else {
-    console.log('[Worker] Standalone worker mode (run `npm run worker`). Set RUN_WORKER_IN_API=true to co-locate.');
+    logger.info('[Worker] Standalone worker mode (run `npm run worker`). Set RUN_WORKER_IN_API=true to co-locate.');
   }
 });
 
@@ -209,17 +203,17 @@ let shuttingDown = false;
 async function gracefulShutdown(signal: string): Promise<void> {
   if (shuttingDown) return;
   shuttingDown = true;
-  console.log(`[API] Received ${signal}. Closing server and connections...`);
+  logger.info(`[API] Received ${signal}. Closing server and connections...`);
   server.close(async () => {
     try {
       if (inApiWorkers) {
         await inApiWorkers.close();
       }
       await Promise.allSettled([closeEventsSubscriber(), closeQueueConnections()]);
-      console.log('[API] Graceful shutdown complete.');
+      logger.info('[API] Graceful shutdown complete.');
       process.exit(0);
     } catch (err) {
-      console.error('[API] Shutdown error:', err);
+      logger.error({ err: err }, '[API] Shutdown error:');
       process.exit(1);
     }
   });

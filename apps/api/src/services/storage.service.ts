@@ -1,3 +1,4 @@
+import { logger } from '../utils/logger';
 import { S3Client, HeadBucketCommand, PutObjectCommand, GetObjectCommand, DeleteObjectCommand, ListObjectsV2Command, DeleteObjectsCommand, ListObjectsV2CommandOutput } from '@aws-sdk/client-s3';
 import { createPresignedPost, type PresignedPost } from '@aws-sdk/s3-presigned-post';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
@@ -336,7 +337,7 @@ export const getBatchPresignedUrls = async (
           const url = await getPresignedDownloadUrl(key, undefined, expiresIn);
           return { key, url };
         } catch (err) {
-          console.error(`[StorageService] Failed to sign URL for key ${key}:`, err);
+          logger.error({ err: err }, `[StorageService] Failed to sign URL for key ${key}:`);
           return { key, url: null };
         }
       })

@@ -1,3 +1,4 @@
+import { logger } from '../utils/logger';
 import { supabase } from '../db/supabase';
 import { sanitizePostgrestValue } from '../utils/security';
 
@@ -184,7 +185,7 @@ export async function resolveTaxonomy(name: string): Promise<ResolvedTaxonomy> {
       }
     }
   } catch (err) {
-    console.warn(`[TaxonomyService] GBIF API lookup failed for "${name}":`, err);
+    logger.warn({ err: err }, `[TaxonomyService] GBIF API lookup failed for "${name}":`);
   }
 
   // Fallback if GBIF is unreachable or no match
@@ -243,9 +244,9 @@ export async function getOrCreateSpecies(commonName: string): Promise<{
               updated_at: new Date().toISOString(),
             })
             .eq('id', existing.id);
-          console.log(`[TaxonomyService] Enriched existing species ${existing.common_name} -> ${resolved.canonicalName} (${resolved.iucnCategory})`);
+          logger.info(`[TaxonomyService] Enriched existing species ${existing.common_name} -> ${resolved.canonicalName} (${resolved.iucnCategory})`);
         } catch (e) {
-          console.error(`[TaxonomyService] Failed to enrich species ${existing.id}:`, e);
+          logger.error({ err: e }, `[TaxonomyService] Failed to enrich species ${existing.id}:`);
         }
       });
     }
@@ -279,7 +280,7 @@ export async function getOrCreateSpecies(commonName: string): Promise<{
     throw error || new Error('Failed to create species record');
   }
 
-  console.log(`[TaxonomyService] Created new species via GBIF: ${inserted.common_name} -> ${inserted.scientific_name} [${inserted.conservation_status}]`);
+  logger.info(`[TaxonomyService] Created new species via GBIF: ${inserted.common_name} -> ${inserted.scientific_name} [${inserted.conservation_status}]`);
   return inserted;
 }
 
@@ -318,7 +319,7 @@ export async function batchResolveDatabaseSpecies(): Promise<{
           enrichedCount++;
         }
       } catch (err) {
-        console.warn(`[TaxonomyService] Could not enrich ${sp.common_name}:`, err);
+        logger.warn({ err: err }, `[TaxonomyService] Could not enrich ${sp.common_name}:`);
       }
     }
   }

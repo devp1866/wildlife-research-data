@@ -1,3 +1,4 @@
+import { logger } from '../utils/logger';
 import { Response, NextFunction } from 'express';
 import { supabase } from '../db/supabase';
 import { AuthenticatedRequest } from '../middleware/auth.middleware';
@@ -148,7 +149,7 @@ export const deleteProject = async (req: AuthenticatedRequest, res: Response, ne
     try {
       await deleteProjectS3Folder(projectId);
     } catch (s3Err) {
-      console.error(`[deleteProject] Warning: S3 purge error for project ${projectId}:`, s3Err);
+      logger.error({ err: s3Err }, `[deleteProject] Warning: S3 purge error for project ${projectId}:`);
     }
 
     // 2. Delete project via RPC that sets transaction-local app.allow_audit_purge='on'

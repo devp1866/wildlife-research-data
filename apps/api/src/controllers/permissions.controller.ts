@@ -1,3 +1,4 @@
+import { logger } from '../utils/logger';
 import { Response, NextFunction } from 'express';
 import { AuthenticatedRequest } from '../middleware/auth.middleware';
 import { supabase } from '../db/supabase';
@@ -114,7 +115,7 @@ const logActivity = async (projectId: string, userId: string, action: string, ta
     target_type: targetType,
     target_id: targetId
   }).then(({ error }) => {
-    if (error) console.error('Failed to write activity log:', error);
+    if (error) logger.error({ err: error }, 'Failed to write activity log:');
   });
 };
 

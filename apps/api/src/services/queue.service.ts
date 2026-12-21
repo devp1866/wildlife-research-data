@@ -1,3 +1,4 @@
+import { logger } from '../utils/logger';
 import { Queue, type ConnectionOptions, type JobsOptions } from 'bullmq';
 import dotenv from 'dotenv';
 import Redis from 'ioredis';
@@ -37,7 +38,7 @@ export const redisClient = new Redis(redisUrl, {
 });
 
 redisClient.on('error', (err) => {
-  console.warn('[Redis] Connection warning:', err.message);
+  logger.warn({ err: err.message }, '[Redis] Connection warning');
 });
 
 export const bullConnection = buildRedisConnectionOptions(redisUrl);

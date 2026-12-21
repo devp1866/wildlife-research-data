@@ -1,3 +1,4 @@
+import { logger } from '../utils/logger';
 /**
  * events.service.ts
  *
@@ -48,7 +49,7 @@ function getSubscriber(): Redis {
       lazyConnect: true,
     });
     subscriber.on('error', (err) => {
-      console.warn('[Events] Redis subscriber warning:', err.message);
+      logger.warn({ err: err.message }, '[Events] Redis subscriber warning');
     });
     subscriber.on('message', (channel: string, message: string) => {
       localBus.emit(channel, message);
@@ -86,7 +87,7 @@ export async function publishProjectEvent(
   try {
     await redisClient.publish(channel, payload);
   } catch (err) {
-    console.warn('[Events] Failed to publish project event:', err instanceof Error ? err.message : String(err));
+    logger.warn({ err: err instanceof Error ? err.message : String(err) }, '[Events] Failed to publish project event');
   }
 }
 
@@ -101,7 +102,7 @@ async function retainChannel(channel: string): Promise<void> {
         new Promise<void>((resolve) => setTimeout(resolve, 2000)),
       ]);
     } catch (err) {
-      console.warn('[Events] Subscribe error:', err instanceof Error ? err.message : String(err));
+      logger.warn({ err: err instanceof Error ? err.message : String(err) }, '[Events] Subscribe error');
     }
   }
 }

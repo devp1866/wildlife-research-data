@@ -1,3 +1,4 @@
+import { logger } from '../utils/logger';
 /**
  * location-privacy.service.ts
  *
@@ -125,7 +126,7 @@ export function getObfuscationSecret(): string {
     ephemeralDevSecret = crypto.randomBytes(32).toString('hex');
     if (!warnedDevSecret) {
       warnedDevSecret = true;
-      console.warn(
+      logger.warn(
         '[LocationPrivacy] OBFUSCATION_SECRET not set (or <32 bytes); generated ephemeral CSPRNG secret for this non-production process.'
       );
     }

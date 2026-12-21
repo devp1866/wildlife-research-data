@@ -1,3 +1,4 @@
+import { logger } from '../utils/logger';
 /**
  * media-sanitizer.service.ts
  *
@@ -114,7 +115,7 @@ export async function sanitizeMediaBuffer(
   if (mimeType === 'video/mp4') {
     const hasFfmpeg = await isFfmpegAvailable();
     if (!hasFfmpeg) {
-      console.warn(
+      logger.warn(
         '[MediaSanitizer] ffmpeg not available; MP4 container metadata could not be stripped.'
       );
       return {

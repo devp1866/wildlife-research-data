@@ -1,3 +1,4 @@
+import { logger } from '../utils/logger';
 import { supabase } from '../db/supabase';
 
 export type BatteryType = 'Lithium' | 'Alkaline' | 'NiMH';
@@ -340,12 +341,12 @@ export async function logCameraMaintenance(
       .single();
 
     if (logErr) {
-      console.warn('[CameraMaintenance] Error inserting log into table:', logErr.message);
+      logger.warn({ err: logErr.message }, '[CameraMaintenance] Error inserting log into table');
     } else {
       logResult = data;
     }
   } catch (err) {
-    console.warn('[CameraMaintenance] Table camera_maintenance_logs may need migration:', err);
+    logger.warn({ err: err }, '[CameraMaintenance] Table camera_maintenance_logs may need migration:');
   }
 
   // 2. Update camera record
@@ -373,7 +374,7 @@ export async function logCameraMaintenance(
     .single();
 
   if (camUpdateErr) {
-    console.error('[CameraMaintenance] Failed to update camera:', camUpdateErr);
+    logger.error({ err: camUpdateErr }, '[CameraMaintenance] Failed to update camera:');
     throw camUpdateErr;
   }
 
@@ -396,7 +397,7 @@ export async function getCameraMaintenanceLogs(projectId: string, cameraId: stri
       .order('performed_at', { ascending: false });
 
     if (error) {
-      console.warn('[CameraMaintenance] Could not query camera_maintenance_logs:', error.message);
+      logger.warn({ err: error.message }, '[CameraMaintenance] Could not query camera_maintenance_logs');
       return [];
     }
 

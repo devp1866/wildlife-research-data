@@ -10,6 +10,7 @@ dns.setDefaultResultOrder('ipv4first');
 dotenv.config();
 
 import { parseConfig } from './config';
+import { logger } from './utils/logger';
 import { closeQueueConnections } from './services/queue.service';
 import { closeEventsSubscriber } from './services/events.service';
 import { startDetectWorker, type RunningWorkers } from './jobs/detect-species.worker';
@@ -17,7 +18,7 @@ import { startDetectWorker, type RunningWorkers } from './jobs/detect-species.wo
 try {
   parseConfig(process.env);
 } catch (err) {
-  console.error(`[worker] ${err instanceof Error ? err.message : String(err)}`);
+  logger.fatal(`[worker] ${err instanceof Error ? err.message : String(err)}`);
   process.exit(1);
 }
 
@@ -27,16 +28,16 @@ let shuttingDown = false;
 async function shutdown(signal: string): Promise<void> {
   if (shuttingDown) return;
   shuttingDown = true;
-  console.log(`[worker] Received ${signal}. Stopping job intake and draining active jobs...`);
+  logger.info({ signal }, 'Worker received shutdown signal; draining active jobs');
   try {
     if (running) {
       await running.close();
     }
     await Promise.allSettled([closeEventsSubscriber(), closeQueueConnections()]);
-    console.log('[worker] Graceful shutdown complete.');
+    logger.info('Worker graceful shutdown complete');
     process.exit(0);
   } catch (err) {
-    console.error('[worker] Error during shutdown:', err);
+    logger.error({ err }, 'Worker error during shutdown');
     process.exit(1);
   }
 }
@@ -49,6 +50,6 @@ startDetectWorker()
     running = w;
   })
   .catch((err) => {
-    console.error('[worker] Failed to start worker:', err);
+    logger.fatal({ err }, 'Failed to start worker');
     process.exit(1);
   });

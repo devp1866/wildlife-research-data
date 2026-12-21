@@ -1,3 +1,4 @@
+import { logger } from '../utils/logger';
 import { Response, NextFunction } from 'express';
 import { supabase } from '../db/supabase';
 import { AuthenticatedRequest } from '../middleware/auth.middleware';
@@ -121,7 +122,7 @@ export const deleteMyAccount = async (req: AuthenticatedRequest, res: Response, 
       try {
         await deleteProjectS3Folder(pid);
       } catch (s3Err) {
-        console.warn(`[deleteMyAccount] S3 cleanup notice for solo project ${pid}:`, s3Err);
+        logger.warn({ err: s3Err }, `[deleteMyAccount] S3 cleanup notice for solo project ${pid}:`);
       }
       await supabase.rpc('delete_project_cascade_rpc', { p_project_id: pid });
     }

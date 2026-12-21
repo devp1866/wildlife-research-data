@@ -1,3 +1,4 @@
+import { logger } from '../utils/logger';
 import crypto from 'node:crypto';
 import canonicalize from 'canonicalize';
 import { supabase } from '../db/supabase';
@@ -219,7 +220,7 @@ export function getSigningKeys(): SigningKeyState {
   const publicKeyPem = publicKey.export({ type: 'spki', format: 'pem' }).toString();
   if (!warnedEphemeralKey) {
     warnedEphemeralKey = true;
-    console.warn(
+    logger.warn(
       '[AuditService] CERT_SIGNING_PRIVATE_KEY not set; generated ephemeral Ed25519 keypair for this non-production process.'
     );
   }
@@ -351,10 +352,10 @@ export async function logSightingAudit(params: LogAuditParams): Promise<void> {
       });
 
     if (error) {
-      console.warn('[AuditService] Sighting audit log insert failed:', error.message);
+      logger.warn({ err: error.message }, '[AuditService] Sighting audit log insert failed');
     }
   } catch (err) {
-    console.warn('[AuditService] Sighting audit logging exception:', err);
+    logger.warn({ err: err }, '[AuditService] Sighting audit logging exception:');
   }
 }
 
@@ -374,7 +375,7 @@ export async function getSightingAuditTrail(
       .order('timestamp', { ascending: false });
 
     if (error) {
-      console.warn('[AuditService] Sighting audit table error:', error.message);
+      logger.warn({ err: error.message }, '[AuditService] Sighting audit table error');
       return [];
     }
 

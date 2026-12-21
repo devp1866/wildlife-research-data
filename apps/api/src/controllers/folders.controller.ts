@@ -1,3 +1,4 @@
+import { logger } from '../utils/logger';
 import { Response, NextFunction } from 'express';
 import { supabase } from '../db/supabase';
 import { AuthenticatedRequest } from '../middleware/auth.middleware';
@@ -222,7 +223,7 @@ export const deleteFolder = async (req: AuthenticatedRequest, res: Response, nex
         try {
           await deleteFiles(Array.from(new Set(keysToDelete)));
         } catch (s3Err) {
-          console.error(`[deleteFolder] S3 cleanup warning for folder ${folderId}:`, s3Err);
+          logger.error({ err: s3Err }, `[deleteFolder] S3 cleanup warning for folder ${folderId}:`);
         }
       }
     }

@@ -1,3 +1,4 @@
+import { logger } from '../utils/logger';
 import { supabase } from '../db/supabase';
 
 export interface SightingSequenceInfo {
@@ -166,7 +167,7 @@ export async function computeSequencesForProject(
     ? Math.round((1 - independentEncounters / sightings.length) * 100)
     : 0;
 
-  console.log(`[SequenceService] Processed ${sightings.length} sightings in project ${projectId}: ` +
+  logger.info(`[SequenceService] Processed ${sightings.length} sightings in project ${projectId}: ` +
     `${totalSequences} sequences, ${independentEncounters} independent encounters (${reductionPercentage}% burst reduction)`);
 
   return {

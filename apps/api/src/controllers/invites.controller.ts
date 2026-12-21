@@ -1,3 +1,4 @@
+import { logger } from '../utils/logger';
 import { Response, NextFunction } from 'express';
 import { supabase } from '../db/supabase';
 import { AuthenticatedRequest } from '../middleware/auth.middleware';
@@ -134,7 +135,7 @@ export const createInvite = async (req: AuthenticatedRequest, res: Response, nex
 
       if (otpError) {
         // Non-fatal: invitation row is created, user can still find it in-app
-        console.warn(`[invites] signInWithOtp for existing user failed: ${otpError.message}`);
+        logger.warn(`[invites] signInWithOtp for existing user failed: ${otpError.message}`);
       }
     }
 

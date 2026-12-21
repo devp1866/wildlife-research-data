@@ -1,3 +1,4 @@
+import { logger } from '../utils/logger';
 import { Response, NextFunction } from 'express';
 import { supabase } from '../db/supabase';
 import { AuthenticatedRequest } from '../middleware/auth.middleware';
@@ -475,7 +476,7 @@ export const uploadMedia = async (req: AuthenticatedRequest, res: Response, next
           thumbKey = `projects/${projectId}/thumbs/${uuid}_thumb.webp`;
           uploadTasks.push(uploadObject(thumbKey, thumbBuffer, 'image/webp'));
         } catch (thumbErr) {
-          console.warn('[UploadMedia] Thumbnail generation notice:', thumbErr);
+          logger.warn({ err: thumbErr }, '[UploadMedia] Thumbnail generation notice:');
         }
       }
 
@@ -572,7 +573,7 @@ export const uploadMedia = async (req: AuthenticatedRequest, res: Response, next
 
     if (error) {
       // Best effort cleanup if DB insert fails
-      console.error('DB Insert failed, should delete S3 object', error);
+      logger.error({ err: error }, 'DB Insert failed, should delete S3 object');
       throw error;
     }
 
@@ -595,7 +596,7 @@ export const uploadMedia = async (req: AuthenticatedRequest, res: Response, next
           })
           .eq('id', sighting.id);
       }
-    }).catch(err => console.warn('[UploadMedia] Sequence assignment notice:', err));
+    }).catch(err => logger.warn({ err: err }, '[UploadMedia] Sequence assignment notice:'));
 
     // Enqueue the ML detection job (non-blocking — upload response doesn't wait for ML)
     const emptyFramePolicy = (metadata.empty_frame_policy as 'keep' | 'discard') || 'keep';
@@ -823,7 +824,7 @@ export const verifySighting = async (req: AuthenticatedRequest, res: Response, n
         const sp = await getOrCreateSpecies(corrected_species);
         updatePayload.species_id = sp.id;
       } catch (err) {
-        console.error(`[Verify] Failed to map corrected species to DB:`, err);
+        logger.error({ err: err }, `[Verify] Failed to map corrected species to DB:`);
       }
     }
 
@@ -874,7 +875,7 @@ export const verifySighting = async (req: AuthenticatedRequest, res: Response, n
           reason: corrected_species 
             ? `Species reclassified by expert to "${corrected_species}"`
             : 'Taxonomic identification confirmed by expert reviewer',
-        }).catch(e => console.warn('[Verify] Audit log error:', e));
+        }).catch(e => logger.warn({ err: e }, '[Verify] Audit log error:'));
       }
     }
 
@@ -1233,7 +1234,7 @@ export const deleteSighting = async (req: AuthenticatedRequest, res: Response, n
         try {
           await deleteFile(sighting.s3_object_key);
         } catch (err) {
-          console.error(`Failed to delete S3 object ${sighting.s3_object_key}:`, err);
+          logger.error({ err: err }, `Failed to delete S3 object ${sighting.s3_object_key}:`);
         }
 
         const thumbKey = (sighting.metadata as any)?.thumbnail_key || sighting.s3_object_key.replace(/\.[^/.]+$/, '_thumb.webp');
@@ -2013,7 +2014,7 @@ export const exportSightings = async (req: AuthenticatedRequest, res: Response, 
             uploaded_by: req.user?.id || null
           });
         })
-        .catch(console.error);
+        .catch((err) => logger.error({ err }, 'Background task failed'));
 
       res.status(202).json({ message: 'Export started and will be saved to Documents.' });
     } else {
@@ -2136,7 +2137,7 @@ export const triageHumanActivity = async (req: AuthenticatedRequest, res: Respon
         previousState: { triage_status: previousTriage },
         newState: { triage_status, notes: notes || null },
         reason: notes || `Triaged human/vehicle detection as ${triage_status}`,
-      }).catch(err => console.warn('[Triage] Audit log error:', err));
+      }).catch(err => logger.warn({ err: err }, '[Triage] Audit log error:'));
 
       return supabase
         .from('sightings')

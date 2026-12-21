@@ -61,3 +61,4 @@
 - [x] Phase 2.5 Standardized internal ML auth on `ML_SERVICE_API_KEY` (legacy `API_KEY` accepted with deprecation warning), made ML service fail closed in production when unset, and defaulted bind host to `127.0.0.1`.
 - [x] Phase 3.1 Added Zod-validated `apps/api/src/config.ts`, removed `JWT_SECRET` placeholder and RBAC test route `/api/projects/:projectId/data`, and added unit tests.
 - [x] Phase 3.2 Added Zod validation middleware (`validate.middleware.ts`), shared schemas (`api.schemas.ts`), OpenAPI 3.1 spec generator (`openapi.ts`, served at `/docs` and `/openapi.json` only outside production), wired across write & core read routes, and added unit tests.
+- [x] Phase 3.3 Replaced `console.*` and removed `winston` in favor of `pino` + `pino-http` (request ID propagation + secret redaction), removed synchronous `error.log` writer, added `GET /ready` (Redis, Supabase, S3, ML) and token-protected `GET /metrics` (`prom-client`), and added passing unit tests.
