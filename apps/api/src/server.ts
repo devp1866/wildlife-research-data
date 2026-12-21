@@ -11,58 +11,36 @@ import dns from 'node:dns';
 // This permanently fixes the `ConnectTimeoutError` / `ECONNRESET` when the API 
 // connects to Cloudflare/Supabase on networks where IPv6 is flaky.
 dns.setDefaultResultOrder('ipv4first');
+import { parseConfig } from './config';
 import { supabase } from './db/supabase';
 import { testS3Connection } from './services/storage.service';
 import { closeQueueConnections, redisClient, testQueueConnection } from './services/queue.service';
 import { closeEventsSubscriber } from './services/events.service';
 import { errorMiddleware } from './middleware/error.middleware';
 import { authMiddleware } from './middleware/auth.middleware';
-import { requireMembership } from './middleware/rbac.middleware';
-import { assertCertSigningConfig, getPublicSigningKeyBundle } from './services/audit.service';
-import { assertObfuscationConfig } from './services/location-privacy.service';
+import { getPublicSigningKeyBundle } from './services/audit.service';
 import projectRoutes from './routes/project.routes';
 import globalRoutes from './routes/global.routes';
 import { startDetectWorker, type RunningWorkers } from './jobs/detect-species.worker';
 
 dotenv.config();
 
-// ─── Startup env var validation ───────────────────────────────────────────────
-// AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY are optional so production uses IAM default credential chain.
-const REQUIRED_ENV = [
-  'SUPABASE_URL',
-  'SUPABASE_SERVICE_ROLE_KEY',
-  'AWS_S3_BUCKET_NAME',
-  'AWS_REGION',
-  'REDIS_URL',
-];
-
-const missingEnv = REQUIRED_ENV.filter(k => !process.env[k]);
-if (missingEnv.length > 0) {
-  console.error(
-    `[startup] Missing required environment variables: ${missingEnv.join(', ')}\n` +
-    `Ensure these are set in your .env file. Refer to .env.example for required keys.`
-  );
-  process.exit(1);
-}
-// Fail closed in production if required security secrets are missing/invalid
+// ─── Startup typed env validation (fail fast with complete error list) ──────
+let config;
 try {
-  assertObfuscationConfig();
-  assertCertSigningConfig();
+  config = parseConfig(process.env);
 } catch (err) {
-  console.error(`[startup] Security configuration error: ${err instanceof Error ? err.message : String(err)}`);
+  console.error(`[startup] ${err instanceof Error ? err.message : String(err)}`);
   process.exit(1);
 }
 
 const app = express();
-const port = process.env.PORT || 3001;
+const port = config.PORT;
 
 // Respect reverse proxy X-Forwarded-For in production (e.g., Nginx -> Express)
 // so express-rate-limit identifies individual clients instead of one shared proxy IP.
-const trustProxyHops = process.env.TRUST_PROXY_HOPS !== undefined
-  ? Number(process.env.TRUST_PROXY_HOPS)
-  : (process.env.NODE_ENV === 'production' ? 1 : 0);
-if (Number.isFinite(trustProxyHops) && trustProxyHops > 0) {
-  app.set('trust proxy', trustProxyHops);
+if (config.trustProxyHops > 0) {
+  app.set('trust proxy', config.trustProxyHops);
 }
 
 // ─── Security Middleware ───────────────────────────────────────────────────────
@@ -72,10 +50,7 @@ app.use(helmet({
 }));
 
 // CORS: locked to configured allowed origins (not wildcard *)
-const allowedOrigins = (process.env.ALLOWED_ORIGINS || 'http://localhost:3000')
-  .split(',')
-  .map(o => o.trim())
-  .filter(Boolean);
+const allowedOrigins = config.allowedOrigins;
 
 app.use(cors({
   origin: (origin, callback) => {
@@ -188,14 +163,6 @@ app.use('/api/projects/:projectId/documents/upload', uploadLimiter);
 
 // Protected routes (apply auth middleware to everything below)
 app.use('/api', authMiddleware);
-
-// Test Route for RBAC (Phase 1 Manual Test)
-app.get('/api/projects/:projectId/data', 
-  requireMembership(),
-  (req, res) => {
-    res.json({ message: `Access granted to project data for project ${req.params.projectId}` });
-  }
-);
 
 // Phase 2 Routes
 app.use('/api', globalRoutes);

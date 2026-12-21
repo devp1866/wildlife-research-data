@@ -9,17 +9,15 @@ import dotenv from 'dotenv';
 dns.setDefaultResultOrder('ipv4first');
 dotenv.config();
 
-import { assertObfuscationConfig } from './services/location-privacy.service';
-import { assertCertSigningConfig } from './services/audit.service';
+import { parseConfig } from './config';
 import { closeQueueConnections } from './services/queue.service';
 import { closeEventsSubscriber } from './services/events.service';
 import { startDetectWorker, type RunningWorkers } from './jobs/detect-species.worker';
 
 try {
-  assertObfuscationConfig();
-  assertCertSigningConfig();
+  parseConfig(process.env);
 } catch (err) {
-  console.error(`[worker] Security configuration error: ${err instanceof Error ? err.message : String(err)}`);
+  console.error(`[worker] ${err instanceof Error ? err.message : String(err)}`);
   process.exit(1);
 }
 
