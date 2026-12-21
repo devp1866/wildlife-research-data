@@ -28,6 +28,8 @@ import { analyzeImage } from '../services/ml-client.service';
 import { detectQueue } from '../services/queue.service';
 import { getOrCreateSpecies } from '../services/taxonomy.service';
 import { publishProjectEvent } from '../services/events.service';
+import { parseLocationPoint } from '../services/location-privacy.service';
+import { classifyDayNight, resolveEffectiveTimezone } from '../utils/time';
 
 export interface DetectSpeciesJobData {
   sightingId: string;
@@ -76,9 +78,28 @@ async function processJob(job: Job<DetectSpeciesJobData>): Promise<void> {
 
     const existingMeta = (updatedSighting.metadata as Record<string, unknown>) || {};
     const captureDate = updatedSighting.timestamp ? new Date(updatedSighting.timestamp) : new Date();
-    const captureHour = captureDate.getHours();
-    const isDaylightHours = captureHour >= 7 && captureHour < 19;
-    const triageStatus = isDaylightHours ? 'routine_staff' : 'unverified';
+
+    // Resolve camera/project IANA timezone and coordinates for suncalc day/night triage
+    const [projRes, camRes] = await Promise.all([
+      supabase.from('projects').select('timezone').eq('id', projectId).maybeSingle(),
+      updatedSighting.camera_id
+        ? supabase.from('cameras').select('timezone, location').eq('id', updatedSighting.camera_id).maybeSingle()
+        : Promise.resolve({ data: null }),
+    ]);
+    const effectiveTz = resolveEffectiveTimezone(
+      (camRes.data as { timezone?: string | null } | null)?.timezone ||
+        ((existingMeta.capture_time as { timezone?: string } | undefined)?.timezone ?? null),
+      (projRes.data as { timezone?: string | null } | null)?.timezone
+    );
+    const point =
+      parseLocationPoint(updatedSighting.location) ||
+      parseLocationPoint((camRes.data as { location?: unknown } | null)?.location);
+    const daylight = classifyDayNight(
+      captureDate,
+      effectiveTz,
+      point ? { lat: point.coordinates[1], lng: point.coordinates[0] } : null
+    );
+    const triageStatus = daylight.isDaylight ? 'routine_staff' : 'unverified';
 
     if (!analysis.animal_detected) {
       // Check if human or vehicle activity was detected
@@ -98,7 +119,9 @@ async function processJob(job: Job<DetectSpeciesJobData>): Promise<void> {
             vehicle_count: analysis.human_activity.vehicle_count,
             max_confidence: analysis.human_activity.max_confidence,
             triage_status: triageStatus,
+            daylight,
           },
+          daylight,
           original_filename: originalFilename,
           empty_frame_policy: emptyFramePolicy,
           inference_time_ms: analysis.inference_time_ms,
@@ -193,8 +216,10 @@ async function processJob(job: Job<DetectSpeciesJobData>): Promise<void> {
             vehicle_count: analysis.human_activity.vehicle_count,
             max_confidence: analysis.human_activity.max_confidence,
             triage_status: triageStatus,
+            daylight,
           }
         : undefined,
+      daylight,
       classification: {
         species: classification.species,
         confidence: classification.confidence,

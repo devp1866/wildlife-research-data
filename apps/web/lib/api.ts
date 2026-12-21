@@ -109,7 +109,7 @@ export async function fetchProjectAnalytics(projectId: string, cameraId?: string
   return res.json();
 }
 
-export async function updateProject(projectId: string, data: { name: string, empty_frame_policy?: string }) {
+export async function updateProject(projectId: string, data: { name: string, empty_frame_policy?: string, timezone?: string }) {
   const headers = await getAuthHeaders();
   const res = await fetch(`${getApiUrl()}/projects/${projectId}`, {
     method: 'PUT',
@@ -604,6 +604,7 @@ export interface Camera {
   project_id: string;
   name: string;
   model?: string | null;
+  timezone?: string | null;
   location: { type: string; coordinates: [number, number] } | null;
   install_date: string | null;
   is_demo: boolean;
@@ -631,6 +632,7 @@ export async function createCamera(
     name: string;
     location?: { lat: number; lng: number } | null;
     install_date?: string | null;
+    timezone?: string | null;
     is_demo?: boolean;
     battery_type?: 'Lithium' | 'Alkaline' | 'NiMH';
     sd_card_capacity_gb?: number;
@@ -659,6 +661,7 @@ export async function updateCamera(
     name?: string;
     location?: { lat: number; lng: number } | null;
     install_date?: string | null;
+    timezone?: string | null;
     is_demo?: boolean;
     battery_type?: 'Lithium' | 'Alkaline' | 'NiMH';
     sd_card_capacity_gb?: number;

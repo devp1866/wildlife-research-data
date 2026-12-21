@@ -1,4 +1,5 @@
 import { supabase } from '../db/supabase';
+import { getLocalHourInZone, resolveEffectiveTimezone } from '../utils/time';
 
 export type DielPatternCategory = 'Diurnal' | 'Nocturnal' | 'Crepuscular' | 'Cathemeral';
 
@@ -148,16 +149,24 @@ export function calculateTemporalOverlap(distA: number[], distB: number[]): numb
  * Computes 24-Hour Circadian Diel Activity Analysis for a project.
  */
 export async function computeProjectDielActivity(projectId: string): Promise<DielAnalysisResult> {
-  const { data: sightings, error } = await supabase
-    .from('sightings')
-    .select(`
-      id,
-      timestamp,
-      species_id,
-      species ( id, common_name, scientific_name, conservation_status )
-    `)
-    .eq('project_id', projectId)
-    .not('timestamp', 'is', null);
+  const [{ data: project }, { data: sightings, error }] = await Promise.all([
+    supabase.from('projects').select('timezone').eq('id', projectId).maybeSingle(),
+    supabase
+      .from('sightings')
+      .select(`
+        id,
+        timestamp,
+        camera_id,
+        species_id,
+        metadata,
+        cameras ( id, timezone ),
+        species ( id, common_name, scientific_name, conservation_status )
+      `)
+      .eq('project_id', projectId)
+      .not('timestamp', 'is', null),
+  ]);
+
+  const projectTimezone = resolveEffectiveTimezone((project as { timezone?: string | null } | null)?.timezone);
 
   if (error || !sightings || sightings.length === 0) {
     const emptyHourly: HourlyBin[] = Array.from({ length: 24 }, (_, h) => ({
@@ -190,8 +199,10 @@ export async function computeProjectDielActivity(projectId: string): Promise<Die
 
   for (const s of sightings) {
     if (!s.timestamp) continue;
-    const date = new Date(s.timestamp);
-    const hour = date.getHours(); // 0 to 23 in local/browser ISO time
+    const camTz = (s.cameras as { timezone?: string | null } | null)?.timezone;
+    const metaTz = (s.metadata as { capture_time?: { timezone?: string } } | null)?.capture_time?.timezone;
+    const effectiveTz = resolveEffectiveTimezone(camTz || metaTz, projectTimezone);
+    const hour = getLocalHourInZone(s.timestamp, effectiveTz); // 0 to 23 in camera-local IANA timezone
     overallTally[hour]++;
 
     const sp = s.species as unknown as { id: string; common_name?: string; scientific_name?: string; conservation_status?: string | null } | null;

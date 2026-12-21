@@ -2,6 +2,7 @@ import { Response, NextFunction } from 'express';
 import { supabase } from '../db/supabase';
 import { AuthenticatedRequest } from '../middleware/auth.middleware';
 import { assertResourceInProject, assertValidUuid, validateLatLng } from '../utils/security';
+import { isValidIanaTimezone } from '../utils/time';
 
 // Coordinate validation helper (server-side, finite bounds)
 function validateCoordinates(lat: unknown, lng: unknown): string | null {
@@ -64,10 +65,18 @@ export const getCameras = async (req: AuthenticatedRequest, res: Response, next:
 export const createCamera = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
     const { projectId } = req.params;
-    const { name, location, install_date, is_demo } = req.body;
+    const { name, location, install_date, is_demo, timezone } = req.body;
 
     if (!name || typeof name !== 'string' || name.trim().length === 0) {
       return res.status(400).json({ error: { code: 'INVALID_INPUT', message: 'Camera name is required' } });
+    }
+
+    let cleanTimezone: string | null = null;
+    if (timezone !== undefined && timezone !== null && String(timezone).trim() !== '') {
+      if (!isValidIanaTimezone(timezone)) {
+        return res.status(400).json({ error: { code: 'INVALID_TIMEZONE', message: 'Invalid IANA timezone identifier' } });
+      }
+      cleanTimezone = timezone.trim();
     }
 
     let locationPoint: string | null = null;
@@ -87,6 +96,7 @@ export const createCamera = async (req: AuthenticatedRequest, res: Response, nex
         location: locationPoint,
         install_date: install_date || null,
         is_demo: is_demo === true || is_demo === 'true' ? true : false,
+        timezone: cleanTimezone,
       })
       .select()
       .single();
@@ -144,6 +154,15 @@ export const updateCamera = async (req: AuthenticatedRequest, res: Response, nex
 
     if (install_date !== undefined) updatePayload.install_date = install_date || null;
     if (is_demo !== undefined) updatePayload.is_demo = is_demo === true || is_demo === 'true';
+    if (req.body.timezone !== undefined) {
+      if (req.body.timezone === null || String(req.body.timezone).trim() === '') {
+        updatePayload.timezone = null;
+      } else if (!isValidIanaTimezone(req.body.timezone)) {
+        return res.status(400).json({ error: { code: 'INVALID_TIMEZONE', message: 'Invalid IANA timezone identifier' } });
+      } else {
+        updatePayload.timezone = String(req.body.timezone).trim();
+      }
+    }
     if (req.body.battery_type !== undefined) updatePayload.battery_type = req.body.battery_type;
     if (req.body.sd_card_capacity_gb !== undefined) updatePayload.sd_card_capacity_gb = Number(req.body.sd_card_capacity_gb);
     if (req.body.maintenance_interval_days !== undefined) updatePayload.maintenance_interval_days = Number(req.body.maintenance_interval_days);

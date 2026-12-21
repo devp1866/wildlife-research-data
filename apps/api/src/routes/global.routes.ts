@@ -22,7 +22,7 @@ router.get('/projects', authMiddleware, async (req: AuthenticatedRequest, res, n
   try {
     const { data, error } = await supabase
       .from('project_members')
-      .select('role, projects(id, name, description, empty_frame_policy, created_at)')
+      .select('role, projects(id, name, description, empty_frame_policy, timezone, created_at)')
       .eq('user_id', req.user.id);
     
     if (error) throw error;

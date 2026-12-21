@@ -18,6 +18,7 @@ import {
 } from '../services/location-privacy.service';
 import { sanitizeMediaBuffer } from '../services/media-sanitizer.service';
 import { publishProjectEvent } from '../services/events.service';
+import { resolveEffectiveTimezone } from '../utils/time';
 import {
   assertResourceInProject,
   assertValidUuid,
@@ -234,9 +235,21 @@ export const uploadMedia = async (req: AuthenticatedRequest, res: Response, next
     const ext = SAFE_MEDIA_EXT[file.mimetype] || '.bin';
     const safeOriginalName = sanitizeFilename(file.originalname);
 
-    // 1. Parse camera trap EXIF metadata FIRST so GPS coordinates live ONLY in the DB
-    //    (behind RBAC + HMAC redaction) and are removed from stored media files.
-    const exifData = await parseMediaExif(file.buffer);
+    // 0. Resolve effective IANA timezone (camera.timezone -> project.timezone -> UTC)
+    const [projTzRes, camTzRes] = await Promise.all([
+      supabase.from('projects').select('timezone').eq('id', projectId).maybeSingle(),
+      camera_id
+        ? supabase.from('cameras').select('location, timezone').eq('id', camera_id).eq('project_id', projectId).maybeSingle()
+        : Promise.resolve({ data: null }),
+    ]);
+    const effectiveTimezone = resolveEffectiveTimezone(
+      (camTzRes.data as { timezone?: string | null } | null)?.timezone,
+      (projTzRes.data as { timezone?: string | null } | null)?.timezone
+    );
+
+    // 1. Parse camera trap EXIF metadata FIRST in the camera's IANA timezone so GPS
+    //    coordinates live ONLY in the DB and timestamps are independent of server TZ.
+    const exifData = await parseMediaExif(file.buffer, effectiveTimezone);
     const captureTimestamp = exifData.captureTimestamp || new Date().toISOString();
 
     // 2. Sanitize media buffer before storing to S3 or generating thumbnails
@@ -299,12 +312,7 @@ export const uploadMedia = async (req: AuthenticatedRequest, res: Response, next
         locationSource = 'manual';
       }
     } else if (camera_id) {
-      const { data: camera } = await supabase
-        .from('cameras')
-        .select('location')
-        .eq('id', camera_id)
-        .eq('project_id', projectId) // Scope check — never trust frontend alone
-        .single();
+      const camera = camTzRes.data as { location?: unknown } | null;
 
       if (camera?.location) {
         let camLoc = camera.location as { coordinates?: [number, number] } | null;
@@ -338,6 +346,12 @@ export const uploadMedia = async (req: AuthenticatedRequest, res: Response, next
         method: sanitizedMedia.method,
         ...(sanitizedMedia.limitationNote ? { limitation_note: sanitizedMedia.limitationNote } : {}),
       },
+      capture_time: {
+        utc: captureTimestamp,
+        local: exifData.captureLocalTimestamp ?? null,
+        offset: exifData.captureOffset ?? null,
+        timezone: exifData.captureTimezone ?? effectiveTimezone,
+      },
       exif: {
         make: exifData.make,
         model: exifData.model,
@@ -349,6 +363,9 @@ export const uploadMedia = async (req: AuthenticatedRequest, res: Response, next
         temperature_c: exifData.temperatureC,
         moon_phase: exifData.moonPhase,
         captured_at: exifData.captureTimestamp,
+        captured_local: exifData.captureLocalTimestamp ?? null,
+        utc_offset: exifData.captureOffset ?? null,
+        timezone: exifData.captureTimezone ?? effectiveTimezone,
       }
     };
 

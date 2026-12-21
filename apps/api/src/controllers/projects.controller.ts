@@ -2,14 +2,21 @@ import { Response, NextFunction } from 'express';
 import { supabase } from '../db/supabase';
 import { AuthenticatedRequest } from '../middleware/auth.middleware';
 import { deleteProjectS3Folder } from '../services/storage.service';
+import { isValidIanaTimezone } from '../utils/time';
 
 export const createProject = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
-    const { name, description } = req.body;
+    const { name, description, timezone } = req.body;
     const userId = req.user.id;
 
     if (typeof name !== 'string' || !name.trim() || name.trim().length > 120) {
       res.status(400).json({ error: { message: 'Project name is required (max 120 characters)' } });
+      return;
+    }
+
+    const effectiveTimezone = timezone !== undefined ? String(timezone).trim() : 'UTC';
+    if (!isValidIanaTimezone(effectiveTimezone)) {
+      res.status(400).json({ error: { code: 'INVALID_TIMEZONE', message: 'Invalid IANA timezone identifier' } });
       return;
     }
 
@@ -63,6 +70,7 @@ export const createProject = async (req: AuthenticatedRequest, res: Response, ne
         org_id: orgId,
         name: name.trim(),
         description: typeof description === 'string' ? description.trim().slice(0, 1000) : null,
+        timezone: effectiveTimezone,
       })
       .select()
       .single();
@@ -89,7 +97,7 @@ export const createProject = async (req: AuthenticatedRequest, res: Response, ne
 export const updateProject = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
     const { projectId } = req.params;
-    const { name, empty_frame_policy, sensitive_species_overrides } = req.body;
+    const { name, empty_frame_policy, sensitive_species_overrides, timezone } = req.body;
     
     if (!name) {
       res.status(400).json({ error: { message: 'Project name is required' } });
@@ -97,6 +105,13 @@ export const updateProject = async (req: AuthenticatedRequest, res: Response, ne
     }
 
     const updatePayload: Record<string, unknown> = { name, empty_frame_policy };
+    if (timezone !== undefined) {
+      if (!isValidIanaTimezone(timezone)) {
+        res.status(400).json({ error: { code: 'INVALID_TIMEZONE', message: 'Invalid IANA timezone identifier' } });
+        return;
+      }
+      updatePayload.timezone = timezone.trim();
+    }
     if (sensitive_species_overrides !== undefined) {
       const include = Array.isArray(sensitive_species_overrides?.include_species_ids)
         ? sensitive_species_overrides.include_species_ids.filter((id: unknown): id is string => typeof id === 'string')

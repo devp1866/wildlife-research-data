@@ -45,6 +45,7 @@ interface FormState {
   name: string;
   location: LatLng | null;
   install_date: string;
+  timezone: string;
   is_demo: boolean;
   battery_type: 'Lithium' | 'Alkaline' | 'NiMH';
   sd_card_capacity_gb: number;
@@ -52,10 +53,19 @@ interface FormState {
   hardware_notes: string;
 }
 
+const getBrowserTimezone = (): string => {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  } catch {
+    return "UTC";
+  }
+};
+
 const EMPTY_FORM: FormState = {
   name: "",
   location: null,
   install_date: "",
+  timezone: getBrowserTimezone(),
   is_demo: false,
   battery_type: "Lithium",
   sd_card_capacity_gb: 32,
@@ -183,6 +193,17 @@ function CameraFormDialog({
           </div>
 
           {/* Hardware notes */}
+          <div className="space-y-1.5">
+            <Label htmlFor="cam-timezone">Camera Timezone (IANA)</Label>
+            <Input
+              id="cam-timezone"
+              value={form.timezone}
+              onChange={(e) => set("timezone", e.target.value)}
+              placeholder="e.g. Asia/Kolkata or UTC"
+              className="font-mono text-xs"
+            />
+          </div>
+
           <div className="space-y-1.5">
             <Label htmlFor="cam-notes">Hardware & Security Notes</Label>
             <Input
@@ -526,6 +547,7 @@ export default function CamerasPage() {
         name: form.name.trim(),
         location: form.location,
         install_date: form.install_date || null,
+        timezone: form.timezone.trim() || null,
         is_demo: form.is_demo,
         battery_type: form.battery_type,
         sd_card_capacity_gb: form.sd_card_capacity_gb,
@@ -551,6 +573,7 @@ export default function CamerasPage() {
         name: form.name.trim(),
         location: form.location,
         install_date: form.install_date || null,
+        timezone: form.timezone.trim() || null,
         is_demo: form.is_demo,
         battery_type: form.battery_type,
         sd_card_capacity_gb: form.sd_card_capacity_gb,
@@ -609,6 +632,7 @@ export default function CamerasPage() {
       ? { lat: c.location.coordinates[1], lng: c.location.coordinates[0] }
       : null,
     install_date: c.install_date ? c.install_date.split("T")[0] : "",
+    timezone: c.timezone || getBrowserTimezone(),
     is_demo: c.is_demo,
     battery_type: c.battery_type || "Lithium",
     sd_card_capacity_gb: c.sd_card_capacity_gb || 32,

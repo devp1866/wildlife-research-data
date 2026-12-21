@@ -9,6 +9,7 @@ import {
   redactCameraLocationForContext,
   redactPointForContext,
 } from './location-privacy.service';
+import { formatIsoWithOffset, resolveEffectiveTimezone } from '../utils/time';
 
 export interface CamtrapDpExportOptions {
   userId?: string;
@@ -31,7 +32,7 @@ export async function streamCamtrapDpPackage(
   // 1. Fetch Project Details
   const { data: project, error: projErr } = await supabase
     .from('projects')
-    .select('id, name, description, created_at, org_id')
+    .select('id, name, description, created_at, org_id, timezone')
     .eq('id', projectId)
     .single();
 
@@ -39,10 +40,12 @@ export async function streamCamtrapDpPackage(
     throw new Error('Project not found');
   }
 
+  const projectTimezone = resolveEffectiveTimezone((project as { timezone?: string | null }).timezone);
+
   // 2. Fetch Cameras (Deployments)
   const { data: cameras } = await supabase
     .from('cameras')
-    .select('id, name, location, install_date, created_at')
+    .select('id, name, location, install_date, created_at, timezone')
     .eq('project_id', projectId);
 
   // 3. Fetch Sightings (Media & Observations)
@@ -79,7 +82,7 @@ export async function streamCamtrapDpPackage(
   }
 
   // Build Camera deployments lookup (redacting stations hosting sensitive species for restricted roles)
-  const cameraMap = new Map<string, { lat: number | null; lng: number | null; name: string; isObfuscated: boolean }>();
+  const cameraMap = new Map<string, { lat: number | null; lng: number | null; name: string; isObfuscated: boolean; timezone: string }>();
   for (const cam of safeCameras) {
     const redactedCam = redactCameraLocationForContext(
       cam.location,
@@ -87,11 +90,13 @@ export async function streamCamtrapDpPackage(
       sensitiveCameraIds,
       privacyCtx
     );
+    const camTz = resolveEffectiveTimezone((cam as { timezone?: string | null }).timezone, projectTimezone);
     cameraMap.set(cam.id, {
       lat: redactedCam.lat,
       lng: redactedCam.lng,
       name: cam.name,
       isObfuscated: redactedCam.isObfuscated,
+      timezone: camTz,
     });
   }
 
@@ -117,8 +122,8 @@ export async function streamCamtrapDpPackage(
       escapeCsv(cam.name),
       loc?.lat != null ? loc.lat.toFixed(6) : '',
       loc?.lng != null ? loc.lng.toFixed(6) : '',
-      cam.install_date ? new Date(cam.install_date).toISOString() : new Date(cam.created_at).toISOString(),
-      new Date().toISOString(),
+      formatIsoWithOffset(cam.install_date || cam.created_at, loc?.timezone || projectTimezone),
+      formatIsoWithOffset(new Date(), loc?.timezone || projectTimezone),
       'Reconyx / Bushnell Camera Trap',
       'active',
     ].join(','));
@@ -170,7 +175,13 @@ export async function streamCamtrapDpPackage(
     const sp = s.species as { id?: string; common_name?: string; scientific_name?: string; conservation_status?: string | null; is_sensitive?: boolean | null } | null;
 
     const sequenceId = seq.sequence_id ? String(seq.sequence_id) : `seq_${s.id.slice(0, 8)}`;
-    const captureTime = s.timestamp ? new Date(s.timestamp).toISOString() : new Date(s.created_at).toISOString();
+    const rowTimezone = s.camera_id && cameraMap.has(s.camera_id)
+      ? cameraMap.get(s.camera_id)!.timezone
+      : resolveEffectiveTimezone(
+          (meta.capture_time as { timezone?: string } | undefined)?.timezone,
+          projectTimezone
+        );
+    const captureTime = formatIsoWithOffset(s.timestamp || s.created_at, rowTimezone);
     const fileName = (meta.original_filename as string) || (s.s3_object_key ? s.s3_object_key.split('/').pop() : `${s.id}.jpg`);
 
     // Coordinate resolution with centralized HMAC anti-poaching obfuscation

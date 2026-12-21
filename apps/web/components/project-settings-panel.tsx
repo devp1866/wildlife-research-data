@@ -17,6 +17,13 @@ export function ProjectSettingsPanel() {
   
   const [name, setName] = useState("");
   const [emptyFramePolicy, setEmptyFramePolicy] = useState("keep");
+  const [timezone, setTimezone] = useState(() => {
+    try {
+      return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    } catch {
+      return "UTC";
+    }
+  });
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{type: 'success' | 'error', text: string} | null>(null);
   
@@ -29,6 +36,7 @@ export function ProjectSettingsPanel() {
       // eslint-disable-next-line
       setName(activeProject.name);
       setEmptyFramePolicy(((activeProject as unknown) as Record<string, unknown>).empty_frame_policy as string || 'keep');
+      setTimezone(activeProject.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
     }
   }, [activeProject]);
 
@@ -41,7 +49,7 @@ export function ProjectSettingsPanel() {
     setSaving(true);
     setMessage(null);
     try {
-      await updateProject(activeProject.id, { name, empty_frame_policy: emptyFramePolicy });
+      await updateProject(activeProject.id, { name, empty_frame_policy: emptyFramePolicy, timezone });
       await refreshProjects();
       setMessage({ type: 'success', text: 'Project updated successfully.' });
     } catch (error: unknown) {
@@ -87,6 +95,21 @@ export function ProjectSettingsPanel() {
             className="bg-surface-sunken border-border-subtle"
             disabled={!canEditSettings}
           />
+        </div>
+
+        <div className="space-y-2">
+          <Label htmlFor="project-timezone">Default Camera Timezone (IANA)</Label>
+          <Input
+            id="project-timezone"
+            value={timezone}
+            onChange={e => setTimezone(e.target.value)}
+            placeholder="e.g. Asia/Kolkata or UTC"
+            className="bg-surface-sunken border-border-subtle font-mono text-xs"
+            disabled={!canEditSettings}
+          />
+          <p className="text-[10px] text-muted-foreground mt-1 leading-tight">
+            Used to interpret camera trap EXIF timestamps, diel activity charts, and Camtrap DP offsets when a camera does not specify its own timezone.
+          </p>
         </div>
 
         <div className="space-y-2">
