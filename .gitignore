@@ -41,6 +41,9 @@ yarn-error.log*
 # Testing & Coverage
 coverage/
 .nyc_output/
+playwright-report/
+test-results/
+demo-samples/
 
 # IDE & OS
 .DS_Store
