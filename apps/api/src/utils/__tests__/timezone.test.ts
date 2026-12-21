@@ -86,4 +86,16 @@ describe('time utilities (process.env.TZ independent)', () => {
     expect(fallbackNight.method).toBe('fallback_fixed_hours');
     expect(fallbackNight.isDaylight).toBe(false);
   });
+
+  it('handles explicit EXIF offsets, invalid timestamps, and non-EXIF buffers safely', async () => {
+    const withOffset = parseExifLocalDateTime('2026:03:15 08:30:00', 'UTC', '+05:30');
+    expect(withOffset?.utcIso).toBe('2026-03-15T03:00:00.000Z');
+    expect(parseExifLocalDateTime('', 'UTC')).toBeNull();
+    expect(parseExifLocalDateTime('not-a-date', 'UTC')).toBeNull();
+
+    const { parseMediaExif } = await import('../exif');
+    const empty = await parseMediaExif(Buffer.from('not-an-image'), 'Asia/Kolkata');
+    expect(empty.captureTimestamp).toBeNull();
+    expect(empty.captureTimezone).toBe('Asia/Kolkata');
+  });
 });

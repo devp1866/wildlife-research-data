@@ -12,7 +12,15 @@ export default defineConfig({
         'src/services/permission.service.ts',
         'src/utils/security.ts',
         'src/utils/exif.ts',
+        'src/services/media-sanitizer.service.ts',
+        'src/services/audit.service.ts',
       ],
+      thresholds: {
+        statements: 70,
+        branches: 70,
+        functions: 70,
+        lines: 70,
+      },
     },
   },
 });

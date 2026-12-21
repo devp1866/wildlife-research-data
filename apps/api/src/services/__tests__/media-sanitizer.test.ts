@@ -260,6 +260,14 @@ describe('media-sanitizer.service & uploadMedia GPS stripping', () => {
     expect(await findLocationExifTags(storedThumb!.buffer)).toEqual([]);
   });
 
+  it('sanitizes PNG and WebP buffers cleanly as well as JPEG', async () => {
+    const png = await sharp({ create: { width: 8, height: 8, channels: 3, background: { r: 10, g: 20, b: 30 } } }).png().toBuffer();
+    const webp = await sharp({ create: { width: 8, height: 8, channels: 3, background: { r: 10, g: 20, b: 30 } } }).webp().toBuffer();
+    expect((await sanitizeMediaBuffer(png, 'image/png')).stripped).toBe(true);
+    expect((await sanitizeMediaBuffer(webp, 'image/webp')).stripped).toBe(true);
+    await expect(sanitizeMediaBuffer(png, 'image/gif')).rejects.toThrow(/Unsupported MIME/);
+  });
+
   it('documents MP4 limitation honestly instead of silently claiming metadata was stripped', async () => {
     const fakeMp4 = Buffer.from([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d]);
     const result = await sanitizeMediaBuffer(fakeMp4, 'video/mp4');
