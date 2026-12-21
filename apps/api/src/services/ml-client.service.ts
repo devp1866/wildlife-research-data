@@ -14,8 +14,16 @@ import dotenv from 'dotenv';
 
 dotenv.config();
 
-const ML_SERVICE_URL = process.env.ML_SERVICE_URL || 'http://localhost:8000';
-const ML_SERVICE_API_KEY = process.env.ML_SERVICE_API_KEY?.trim() || '';
+const ML_SERVICE_URL = process.env.ML_SERVICE_URL || 'http://127.0.0.1:8000';
+const ML_SERVICE_API_KEY = (() => {
+  const primary = process.env.ML_SERVICE_API_KEY?.trim() || '';
+  if (primary) return primary;
+  const legacy = process.env.API_KEY?.trim() || '';
+  if (legacy) {
+    console.warn('[ML Client] DEPRECATION: API_KEY is deprecated; use ML_SERVICE_API_KEY instead.');
+  }
+  return legacy;
+})();
 const TIMEOUT_MS = 300_000; // 300 s (5 min) — to handle heavy concurrent CPU inference batches
 
 function mlRequestHeaders(form: FormData): Record<string, string> {

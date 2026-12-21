@@ -292,7 +292,11 @@ def _load_speciesnet() -> "SpeciesNetClassifier":
     return _speciesnet_classifier
 
 
-def classify_species(image_bytes: Optional[bytes] = None, box: Optional[dict] = None, pil_img: Optional[Image.Image] = None) -> dict:
+def classify_species(
+    image_bytes: bytes | None = None,
+    box: dict | None = None,
+    pil_img: Image.Image | None = None,
+) -> dict:
     """
     Classify the species visible in an image using SpeciesNetClassifier.
 
