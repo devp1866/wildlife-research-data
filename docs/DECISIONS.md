@@ -24,3 +24,11 @@
 - **Rationale:** `sighting_audit_logs` uses a strict `BEFORE UPDATE` trigger that raises unconditionally to keep the SHA-256 hash chain append-only. An `ON DELETE SET NULL` FK on `user_id` or a GDPR email-scrubbing `UPDATE` would violate that trigger and break account erasure. Storing only a pseudonymous `user_id` UUID (no raw email, no FK) preserves both GDPR erasure and chain integrity.
 - **Note:** Only `public.delete_project_cascade_rpc(uuid)` sets transaction-local `app.allow_audit_purge = 'on'` so audit rows can be purged exclusively during authorized project deletion.
 
+## DEC-006: Next.js Middleware Auth Redirect Deferred
+- **Decision:** Keep client-side `AuthGuard` protecting dashboard routes rather than adding an edge/Next middleware cookie redirect.
+- **Rationale:** The web client uses `@supabase/supabase-js` storing sessions in `localStorage` rather than HTTP-only cookies via `@supabase/ssr`. Checking cookies in Next middleware without migrating the entire session flow would break sign-in and cause redirect loops. Future improvement: adopt `@supabase/ssr` cookie sessions to enable server-side middleware redirects.
+
+## DEC-007: Legacy Multipart Upload Endpoint & Multer Upgrade
+- **Decision:** Migrated `upload-dialog.tsx` to presigned direct-to-S3 POST uploads (`POST /sightings/upload-url` → S3 POST → `POST /sightings/confirm` → `ingest-media` worker). The old multipart `/sightings/upload` endpoint returns `410 Gone` unless `ENABLE_LEGACY_MULTIPART_UPLOAD=true`. Upgraded `multer` from `1.4.5-lts.1` to `2.5.0` for `documents/upload` (not yet migrated to presigned POST).
+
+

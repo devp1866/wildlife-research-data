@@ -1,15 +1,18 @@
 import type { NextConfig } from "next";
 
 const isProd = process.env.NODE_ENV === "production";
-const apiOrigin = process.env.NEXT_PUBLIC_API_URL
-  ? new URL(process.env.NEXT_PUBLIC_API_URL.replace(/\/api\/?$/, "")).origin
-  : "http://localhost:3001";
+const apiInternalUrl = (
+  process.env.API_INTERNAL_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  "http://localhost:3001"
+).replace(/\/api\/?$/, "");
+const apiOrigin = new URL(apiInternalUrl).origin;
 
 const contentSecurityPolicy = [
   "default-src 'self'",
   `script-src 'self' 'unsafe-inline'${isProd ? "" : " 'unsafe-eval'"}`,
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob: https://*.amazonaws.com https://*.supabase.co https://*.tile.openstreetmap.org https://unpkg.com",
+  "img-src 'self' data: blob: https://*.amazonaws.com https://*.supabase.co https://*.tile.openstreetmap.org",
   "media-src 'self' blob: https://*.amazonaws.com",
   `connect-src 'self' https://*.supabase.co wss://*.supabase.co https://*.amazonaws.com ${apiOrigin}`,
   "font-src 'self' data:",
@@ -21,6 +24,7 @@ const contentSecurityPolicy = [
 ].join("; ");
 
 const nextConfig: NextConfig = {
+  output: "standalone",
   poweredByHeader: false,
   compress: true,
 
@@ -58,7 +62,7 @@ const nextConfig: NextConfig = {
     return [
       {
         source: "/api/:path*",
-        destination: "http://localhost:3001/api/:path*",
+        destination: `${apiInternalUrl}/api/:path*`,
       },
     ];
   },
