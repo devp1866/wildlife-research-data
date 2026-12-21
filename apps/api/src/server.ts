@@ -16,6 +16,7 @@ import { testQueueConnection } from './services/queue.service';
 import { errorMiddleware } from './middleware/error.middleware';
 import { authMiddleware } from './middleware/auth.middleware';
 import { requireMembership } from './middleware/rbac.middleware';
+import { assertCertSigningConfig, getPublicSigningKeyBundle } from './services/audit.service';
 import { assertObfuscationConfig } from './services/location-privacy.service';
 import projectRoutes from './routes/project.routes';
 import globalRoutes from './routes/global.routes';
@@ -42,6 +43,15 @@ if (missingEnv.length > 0) {
   );
   process.exit(1);
 }
+// Fail closed in production if required security secrets are missing/invalid
+try {
+  assertObfuscationConfig();
+  assertCertSigningConfig();
+} catch (err) {
+  console.error(`[startup] Security configuration error: ${err instanceof Error ? err.message : String(err)}`);
+  process.exit(1);
+}
+
 const app = express();
 const port = process.env.PORT || 3001;
 
@@ -113,6 +123,11 @@ app.use(generalLimiter);
 // Public routes
 app.get('/health', (req, res) => {
   res.json({ status: 'ok' });
+});
+
+// Published Ed25519 public key for offline certificate signature verification
+app.get('/.well-known/cert-public-key', (_req, res) => {
+  res.json(getPublicSigningKeyBundle());
 });
 
 // Connection test — dev/staging only, requires auth

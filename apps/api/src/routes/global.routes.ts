@@ -4,6 +4,7 @@ import { createProject } from '../controllers/projects.controller';
 import { syncUser, exportMyData, deleteMyAccount } from '../controllers/users.controller';
 import { authMiddleware, AuthenticatedRequest } from '../middleware/auth.middleware';
 import { getMyPendingInvites, acceptInvite, rejectInvite } from '../controllers/invites.controller';
+import { verifyProvenanceCertificate } from '../services/audit.service';
 import { supabase } from '../db/supabase';
 
 const router = Router();
@@ -44,5 +45,15 @@ router.get('/species', authMiddleware, getSpecies);
 router.get('/invitations/pending', authMiddleware, getMyPendingInvites);
 router.post('/invitations/:inviteId/accept', authMiddleware, acceptInvite);
 router.post('/invitations/:inviteId/reject', authMiddleware, rejectInvite);
+
+// Verify signed provenance export certificate & project audit chain
+router.post('/certificates/verify', authMiddleware, async (req: AuthenticatedRequest, res, next: NextFunction) => {
+  try {
+    const result = await verifyProvenanceCertificate(req.body || {});
+    res.json({ data: result });
+  } catch (err) {
+    next(err);
+  }
+});
 
 export default router;

@@ -360,6 +360,7 @@ export const uploadMedia = async (req: AuthenticatedRequest, res: Response, next
         folder_id: folder_id || null,
         camera_id: camera_id || null,
         s3_object_key: key,
+        media_sha256: mediaSha256,
         location: locationPoint,
         location_source: locationSource,
         status: 'unprocessed',
@@ -973,10 +974,10 @@ export const deleteSighting = async (req: AuthenticatedRequest, res: Response, n
     const { projectId, sightingId } = req.params;
     assertValidUuid(sightingId, 'sightingId');
 
-    // 1. Fetch sighting scoped to projectId to verify ownership & get S3 key
+    // 1. Fetch sighting scoped to projectId to verify ownership, snapshot for audit, & get S3 key
     const { data: sighting, error: fetchError } = await supabase
       .from('sightings')
-      .select('s3_object_key, metadata')
+      .select('id, status, species_id, timestamp, media_sha256, s3_object_key, metadata')
       .eq('id', sightingId)
       .eq('project_id', projectId)
       .single();
@@ -984,6 +985,26 @@ export const deleteSighting = async (req: AuthenticatedRequest, res: Response, n
     if (fetchError || !sighting) {
       return res.status(404).json({ error: { code: 'SIGHTING_NOT_FOUND', message: 'Sighting not found in this project' } });
     }
+
+    // Record append-only snapshot before deletion (audit log outlives deleted sighting)
+    await logSightingAudit({
+      sightingId,
+      projectId,
+      userId: req.user?.id,
+      action: 'delete_sighting',
+      previousState: {
+        id: sighting.id,
+        status: sighting.status,
+        species_id: sighting.species_id,
+        timestamp: sighting.timestamp,
+        media_sha256: sighting.media_sha256 || (sighting.metadata as Record<string, unknown> | null)?.media_sha256 || null,
+      },
+      newState: {
+        deleted: true,
+        snapshot_filename: (sighting.metadata as Record<string, unknown> | null)?.original_filename || null,
+      },
+      reason: 'Sighting deleted by authorized project member',
+    });
 
     // 2. Delete from database first (scoped by project_id)
     const { error } = await supabase
@@ -1977,13 +1998,12 @@ function stripLocationFields(state: Record<string, any> | null): Record<string, 
 
 /**
  * GET /projects/:projectId/provenance-certificate
- * Generates an immutable, cryptographic ESG & Scientific Research Data Provenance Certificate
- * with a SHA-256 seal for carbon/biodiversity credit registries and academic peer review.
+ * Integrity-checked, digitally signed data export. Not a regulatory attestation.
  */
 export const getProvenanceCertificate = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
     const { projectId } = req.params;
-    const certificate = await generateProjectProvenanceCertificate(projectId);
+    const certificate = await generateProjectProvenanceCertificate(projectId, req.user?.id);
     res.json({ data: certificate });
   } catch (error) {
     next(error);

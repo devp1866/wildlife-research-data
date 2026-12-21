@@ -1093,6 +1093,7 @@ export interface ProvenanceCertificate {
   certificate_id: string;
   issued_at: string;
   standard: string;
+  statement: string;
   project: {
     id: string;
     name: string;
@@ -1104,6 +1105,7 @@ export interface ProvenanceCertificate {
       min_lng: number;
       max_lng: number;
     } | null;
+    bounding_box_generalized?: boolean;
   };
   telemetry_summary: {
     camera_stations_count: number;
@@ -1129,11 +1131,17 @@ export interface ProvenanceCertificate {
   scientific_lineage: {
     total_human_audits: number;
     unique_peer_verifiers: number;
-    tamper_proof_audit_active: boolean;
+    audit_chain_verified: boolean;
+    audit_head_hash: string;
   };
   cryptographic_verification: {
-    algorithm: 'SHA-256';
-    provenance_hash: string;
+    algorithm: 'Ed25519';
+    canonicalization: 'RFC-8785';
+    payload_sha256: string;
+    signature: string;
+    key_id: string;
+    public_key_url: string;
+    verify_endpoint: string;
     canonical_payload_bytes: number;
     verification_instructions: string;
   };

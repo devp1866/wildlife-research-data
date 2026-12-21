@@ -829,15 +829,15 @@ ${(() => {
                 <ShieldCheck className="h-5 w-5 text-accent-forest" />
                 <div>
                   <h3 className="text-sm font-heading font-bold text-foreground print:text-black">
-                    6. Scientific Data Provenance &amp; ESG Registry Seal
+                    6. Signed Data Export Summary
                   </h3>
                   <p className="text-[11px] text-muted-foreground print:text-gray-600">
-                    Compliant with GBIF Darwin Core / Camtrap DP &amp; ESG Biodiversity Credit Standard v1.0
+                    Integrity-checked, digitally signed data export. Not a regulatory attestation.
                   </p>
                 </div>
               </div>
               <Badge className="bg-accent-forest/10 text-accent-forest border-accent-forest/30 font-mono text-[10px] uppercase tracking-wide self-start sm:self-auto">
-                {provenanceCert?.certificate_id || `CERT-ESG-${activeProject.id.slice(0, 8).toUpperCase()}`}
+                {provenanceCert?.certificate_id || `EXPORT-${activeProject.id.slice(0, 8).toUpperCase()}`}
               </Badge>
             </div>
 
@@ -848,7 +848,7 @@ ${(() => {
                   {provenanceCert?.telemetry_summary.verified_sightings ?? Math.round((totalDetections * (headerStats?.verifiedPercent || 0)) / 100)} Records
                 </span>
                 <span className="text-[11px] text-muted-foreground block mt-0.5">
-                  {provenanceCert?.scientific_lineage.unique_peer_verifiers || 1} certified verifier(s)
+                  {provenanceCert?.scientific_lineage.unique_peer_verifiers ?? 0} reviewer(s)
                 </span>
               </div>
               <div className="p-3 bg-white dark:bg-surface rounded-xl border border-border-subtle">
@@ -857,31 +857,32 @@ ${(() => {
                   {cameras.length} Active Stations
                 </span>
                 <span className="text-[11px] text-muted-foreground block mt-0.5">
-                  Zero IoT dependency / passive telemetry
+                  {provenanceCert?.project.bounding_box_generalized ? 'Generalized bounds for sensitive taxa' : 'Station summary'}
                 </span>
               </div>
               <div className="p-3 bg-white dark:bg-surface rounded-xl border border-border-subtle">
-                <span className="text-[10px] uppercase font-semibold text-muted-foreground block">Audit Lineage Status</span>
+                <span className="text-[10px] uppercase font-semibold text-muted-foreground block">Audit Chain Check</span>
                 <span className="text-[15px] font-heading font-bold text-emerald-600 flex items-center gap-1">
-                  <CheckCircle2 className="w-4 h-4" /> Tamper-Proof Active
+                  <CheckCircle2 className="w-4 h-4" />{' '}
+                  {provenanceCert?.scientific_lineage.audit_chain_verified ? 'Hash Chain Verified' : 'Unverified / Pending'}
                 </span>
                 <span className="text-[11px] text-muted-foreground block mt-0.5">
-                  Immutable revision tracking
+                  Append-only hash-chained ledger
                 </span>
               </div>
             </div>
 
-            {/* SHA-256 Cryptographic Seal */}
+            {/* Ed25519 Digital Signature */}
             <div className="p-3 bg-black/5 dark:bg-white/5 rounded-xl border border-border-subtle space-y-1.5 font-mono text-[11px]">
               <div className="flex items-center justify-between text-muted-foreground text-[10px] uppercase font-semibold">
-                <span>Cryptographic SHA-256 Provenance Fingerprint</span>
-                <span>Algorithm: SHA-256 (Canonical JSON)</span>
+                <span>Ed25519 Digital Signature (RFC 8785 Canonical JSON)</span>
+                <span>Key ID: {provenanceCert?.cryptographic_verification.key_id || 'pending'}</span>
               </div>
               <div className="break-all font-semibold text-accent-forest select-all bg-surface p-2 rounded border border-border-subtle/50">
-                {provenanceCert?.cryptographic_verification.provenance_hash || 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'}
+                {provenanceCert?.cryptographic_verification.signature || 'Generate export to sign payload'}
               </div>
               <p className="text-[10px] text-muted-foreground font-sans">
-                This cryptographic signature uniquely authenticates the verified biodiversity records, species taxonomies, and peer-review audits for scientific publication and international carbon/biodiversity registries.
+                Integrity-checked, digitally signed data export. Not a regulatory attestation. Verify using the public key at <code>/.well-known/cert-public-key</code> or <code>POST /api/certificates/verify</code>.
               </p>
             </div>
           </div>

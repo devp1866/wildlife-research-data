@@ -136,11 +136,11 @@ export const deleteProject = async (req: AuthenticatedRequest, res: Response, ne
       console.error(`[deleteProject] Warning: S3 purge error for project ${projectId}:`, s3Err);
     }
 
-    // 2. Delete project from Supabase — ON DELETE CASCADE purges all related tables
-    const { error } = await supabase
-      .from('projects')
-      .delete()
-      .eq('id', projectId);
+    // 2. Delete project via RPC that sets transaction-local app.allow_audit_purge='on'
+    //    so append-only audit logs are purged strictly during authorized project deletion.
+    const { error } = await supabase.rpc('delete_project_cascade_rpc', {
+      p_project_id: projectId,
+    });
 
     if (error) throw error;
 

@@ -1167,7 +1167,7 @@ export function SightingDetailModal({
                         <span>Scientific Audit Lineage &amp; ESG Provenance</span>
                       </div>
                       <p className="text-[11px] text-muted-foreground mt-0.5 leading-relaxed">
-                        Tamper-proof chronological ledger of all verifications, species reclassifications, and coordinate adjustments. Required for peer-reviewed research integrity and institutional ESG / Biodiversity compliance auditing.
+                        Append-only hash-chained ledger of verifications, species reclassifications, and coordinate adjustments. Integrity-checked, digitally signed data export. Not a regulatory attestation.
                       </p>
                     </div>
 

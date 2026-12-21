@@ -142,8 +142,8 @@ export default function Home() {
                 },
                 {
                   icon: FileText,
-                  title: "ESG Provenance Certification",
-                  desc: "Generates SHA-256 sealed compliance reports and TDWG Camtrap DP 1.0 ZIP packages aligned with CSRD, TNFD, and nature credit standards."
+                  title: "Signed Data Export Summaries",
+                  desc: "Integrity-checked, digitally signed data export (Ed25519 / RFC 8785) and TDWG Camtrap DP 1.0 ZIP packages. Not a regulatory attestation."
                 }
               ].map((feature, i) => (
                 <div key={i} className="bg-surface p-7 rounded-2xl border border-border-subtle shadow-xs hover:border-accent-forest/50 hover:shadow-md transition-all duration-200 group">

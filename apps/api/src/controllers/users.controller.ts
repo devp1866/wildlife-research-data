@@ -116,20 +116,21 @@ export const deleteMyAccount = async (req: AuthenticatedRequest, res: Response, 
       }
     }
 
-    // 1. Purge any solo-owned projects (S3 + DB cascade)
+    // 1. Purge any solo-owned projects via delete_project_cascade_rpc (S3 + DB cascade incl. audit purge flag)
     for (const pid of soloProjectIds) {
       try {
         await deleteProjectS3Folder(pid);
       } catch (s3Err) {
         console.warn(`[deleteMyAccount] S3 cleanup notice for solo project ${pid}:`, s3Err);
       }
-      await supabase.from('projects').delete().eq('id', pid);
+      await supabase.rpc('delete_project_cascade_rpc', { p_project_id: pid });
     }
 
-    // 2. Scrub non-cascading user references & PII before auth user deletion
+    // 2. Scrub mutable PII references before auth user deletion.
+    //    Note: sighting_audit_logs is strictly append-only (no UPDATE) and intentionally
+    //    stores no email address and no FK to users; user_id becomes a pseudonymous UUID.
     await Promise.all([
       supabase.from('sightings').update({ verified_by: null }).eq('verified_by', userId),
-      supabase.from('sighting_audit_logs').update({ user_email: null, user_id: null }).eq('user_id', userId),
       supabase.from('camera_maintenance_logs').update({ performed_by_name: 'Deleted User', performed_by: null }).eq('performed_by', userId),
     ]);
 

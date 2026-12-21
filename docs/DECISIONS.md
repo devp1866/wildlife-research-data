@@ -18,3 +18,9 @@
 
 ## DEC-004: Database Layout & Existing Migrations
 - **Decision:** Never modify existing migrations in `apps/api/src/db/migrations/`. All new Phase 1–3 schema changes are additive, idempotent SQL migrations. In Phase 3.6, establish `supabase/migrations/` with timestamped migrations (resolving duplicate `007` ordering) while preserving upgrade compatibility from the legacy `fresh_setup.sql`.
+
+## DEC-005: Append-Only Audit Logs & GDPR Erasure Compatibility
+- **Decision:** Drop foreign keys on both `sighting_audit_logs.sighting_id` and `sighting_audit_logs.user_id`, and omit storing `user_email` in `sighting_audit_logs`.
+- **Rationale:** `sighting_audit_logs` uses a strict `BEFORE UPDATE` trigger that raises unconditionally to keep the SHA-256 hash chain append-only. An `ON DELETE SET NULL` FK on `user_id` or a GDPR email-scrubbing `UPDATE` would violate that trigger and break account erasure. Storing only a pseudonymous `user_id` UUID (no raw email, no FK) preserves both GDPR erasure and chain integrity.
+- **Note:** Only `public.delete_project_cascade_rpc(uuid)` sets transaction-local `app.allow_audit_purge = 'on'` so audit rows can be purged exclusively during authorized project deletion.
+
