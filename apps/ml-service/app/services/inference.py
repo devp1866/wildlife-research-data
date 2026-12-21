@@ -141,7 +141,7 @@ def _preprocess_for_inference(image_bytes: bytes) -> bytes:
     WHY 1280px:
       - MegaDetector was trained/validated at this resolution
       - Going lower (e.g. 640px) risks missing small or distant animals
-      - Larger images (e.g. 4000px raw camera trap JPEGs) slow inference 4–8×
+      - Larger images (e.g. 4000px raw camera trap JPEGs) slow inference 4-8x
         with no meaningful accuracy gain
     NOTE: The ORIGINAL file in S3 is NEVER modified. This resize is in-memory only.
     """
@@ -174,7 +174,7 @@ def detect_animals(image_bytes: bytes) -> dict:
     model = _load_megadetector()
 
     with torch.inference_mode():
-        # Resize in-memory before inference (3–4× speedup on large camera trap images)
+        # Resize in-memory before inference (3-4x speedup on large camera trap images)
         inference_bytes = _preprocess_for_inference(image_bytes)
 
         img = Image.open(io.BytesIO(inference_bytes), formats=ALLOWED_PIL_FORMATS).convert("RGB")
@@ -286,7 +286,7 @@ def _load_speciesnet() -> "SpeciesNetClassifier":
         return _speciesnet_classifier
 
     logger.info("Loading SpeciesNetClassifier (first run auto-downloads model weights) …")
-    from speciesnet import SpeciesNetClassifier, DEFAULT_MODEL
+    from speciesnet import DEFAULT_MODEL, SpeciesNetClassifier
     _speciesnet_classifier = SpeciesNetClassifier(model_name=DEFAULT_MODEL)
     logger.info("SpeciesNetClassifier loaded successfully.")
     return _speciesnet_classifier

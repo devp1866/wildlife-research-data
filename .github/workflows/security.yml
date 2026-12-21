@@ -51,10 +51,10 @@ jobs:
           node-version: '20'
       - name: Audit apps/web npm dependencies (fail on high)
         working-directory: apps/web
-        run: npm audit --audit-level=high
+        run: npm audit --workspaces=false --audit-level=high
       - name: Audit apps/api npm dependencies (fail on high)
         working-directory: apps/api
-        run: npm audit --audit-level=high
+        run: npm audit --workspaces=false --audit-level=high
       - name: Run Trivy filesystem vulnerability & misconfig scan (blocking on HIGH/CRITICAL)
         uses: aquasecurity/trivy-action@c5967f85626795f647d4bf6eb67227f9b79e02f5 # v0.28.0
         with:

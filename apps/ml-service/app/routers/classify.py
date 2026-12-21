@@ -15,8 +15,8 @@ end-to-end pipeline validation — species labels just need fine-tuning.
 
 import json
 import logging
-from fastapi import APIRouter, UploadFile, File, Form, HTTPException
-from typing import Optional
+
+from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from starlette.concurrency import run_in_threadpool
 
 from app.schemas.detection import ClassifyResponse
@@ -30,7 +30,7 @@ MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 @router.post("/classify", response_model=ClassifyResponse)
 async def classify(
     file: UploadFile = File(...),
-    box: Optional[str] = Form(None),  # JSON string: {"x1":0.1,"y1":0.1,"x2":0.5,"y2":0.8}
+    box: str | None = Form(None),  # JSON string: {"x1":0.1,"y1":0.1,"x2":0.5,"y2":0.8}
 ) -> ClassifyResponse:
     """
     Classify the species visible in an image.
@@ -71,7 +71,7 @@ async def classify(
     except HTTPException:
         raise
     except ValueError as e:
-        raise HTTPException(status_code=422, detail=f"Invalid image data: {str(e)}")
+        raise HTTPException(status_code=422, detail=f"Invalid image data: {e!s}")
     except Exception as e:
         logger.exception(f"Classification failed: {e}")
         raise HTTPException(status_code=500, detail="Classification failed due to an internal error")

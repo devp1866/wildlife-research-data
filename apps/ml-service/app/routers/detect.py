@@ -6,14 +6,15 @@ MegaDetector's animal, person, and vehicle detection results.
 """
 
 import logging
-from fastapi import APIRouter, UploadFile, File, HTTPException
+
+from fastapi import APIRouter, File, HTTPException, UploadFile
 from starlette.concurrency import run_in_threadpool
 
 from app.schemas.detection import (
-    DetectResponse,
-    ClassifyResponse,
     AnalyzeResponse,
     BoundingBox,
+    ClassifyResponse,
+    DetectResponse,
     HumanActivityInfo,
 )
 from app.services.inference import analyze_image, detect_animals, get_model_info
@@ -69,7 +70,7 @@ async def detect(file: UploadFile = File(...)) -> DetectResponse:
         logger.error(f"Model not found: {e}")
         raise HTTPException(status_code=503, detail="ML model temporarily unavailable")
     except ValueError as e:
-        raise HTTPException(status_code=422, detail=f"Invalid image data: {str(e)}")
+        raise HTTPException(status_code=422, detail=f"Invalid image data: {e!s}")
     except Exception as e:
         logger.exception(f"Detection failed: {e}")
         raise HTTPException(status_code=500, detail="Detection failed due to an internal error")
@@ -132,7 +133,7 @@ async def analyze(file: UploadFile = File(...)) -> AnalyzeResponse:
         logger.error(f"Model not found: {e}")
         raise HTTPException(status_code=503, detail="ML model temporarily unavailable")
     except ValueError as e:
-        raise HTTPException(status_code=422, detail=f"Invalid image data: {str(e)}")
+        raise HTTPException(status_code=422, detail=f"Invalid image data: {e!s}")
     except Exception as e:
         logger.exception(f"Analysis failed: {e}")
         raise HTTPException(status_code=500, detail="Analysis failed due to an internal error")

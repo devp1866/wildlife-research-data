@@ -2,7 +2,7 @@ from pydantic import BaseModel
 
 
 class BoundingBox(BaseModel):
-    """Normalized bounding box in [x1, y1, x2, y2] format (0.0–1.0)."""
+    """Normalized bounding box in [x1, y1, x2, y2] format (0.0-1.0)."""
 
     x1: float
     y1: float

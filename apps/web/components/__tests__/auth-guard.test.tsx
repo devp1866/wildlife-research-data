@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 
 const pushMock = vi.fn();
-let mockSnapshot: { initialized: boolean; session: any } = { initialized: true, session: null };
+let mockSnapshot: { initialized: boolean; session: { user: { id: string }; access_token: string } | null } = { initialized: true, session: null };
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: pushMock }),
