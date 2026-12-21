@@ -1,0 +1,52 @@
+# Hardening Progress Log
+
+**Base Commit:** `a8a3706` (`main`)
+**Branch Note:** Staying on `main` per user instruction ("not now untill I specifically tell you" for `hardening/production-ready`).
+
+## Phase 0 — Baseline
+
+- Date: 2026-12-21
+- Note: `node_modules` were already present in `apps/api` and `apps/web`, and `apps/ml-service/venv` already existed.
+
+### Baseline Results
+
+| Target | Command | Status | Notes |
+| :--- | :--- | :--- | :--- |
+| `apps/api` | `npx tsc --noEmit` | PASS | Exit 0 |
+| `apps/api` | `npm run build` | PASS | Exit 0 |
+| `apps/api` | `lint` / `typecheck` / `test` scripts | NOT CONFIGURED | No scripts in `apps/api/package.json` |
+| `apps/web` | `npx tsc --noEmit` | PASS | Exit 0 |
+| `apps/web` | `npm run lint` | FAIL | Exit 1 — 21 problems (17 errors, 4 warnings); listed below |
+| `apps/web` | `npm run build` | FAIL | Exit 1 — `next/font/google` could not reach `fonts.googleapis.com` (offline sandbox) |
+| `apps/ml-service` | `ruff check apps/ml-service` | FAIL | Exit 1 — 30 errors (22 auto-fixable) |
+| `apps/ml-service` | `pytest` | NOT INSTALLED | Not present in `apps/ml-service/venv` |
+
+### Baseline `apps/web` Lint Failures (Unmodified Pre-existing Issues)
+
+- `app/(dashboard)/analytics/page.tsx:67:7` — `react-hooks/set-state-in-effect`
+- `app/(dashboard)/map/map-view.tsx:42:3` — warning `@typescript-eslint/no-unused-vars` (`ShieldCheck`)
+- `app/(dashboard)/map/map-view.tsx:527:36` — `@typescript-eslint/no-explicit-any`
+- `app/(dashboard)/review/page.tsx:256:5` — `react-hooks/set-state-in-effect`
+- `app/(dashboard)/review/page.tsx:374:22` — warning `@typescript-eslint/no-unused-vars` (`setProcessing`)
+- `app/(dashboard)/review/page.tsx:412:5` — `react-hooks/set-state-in-effect`
+- `app/(dashboard)/settings/projects/page.tsx:62:34, 63:33` — `@typescript-eslint/no-explicit-any`
+- `app/(dashboard)/settings/projects/page.tsx:78:5` — `react-hooks/set-state-in-effect`
+- `app/(dashboard)/settings/security/page.tsx:58:5` — `react-hooks/set-state-in-effect`
+- `app/(dashboard)/tags/page.tsx:255:85, 255:109` — `react/no-unescaped-entities`
+- `components/document-table-viewer.tsx:94:6` — warning `react-hooks/exhaustive-deps` (`withAuth`)
+- `lib/query-cache.ts:21:48, 22:46, 45:63, 130:23, 160:21` — `@typescript-eslint/no-explicit-any`
+- `lib/query-cache.ts:96:3` — `react-hooks/refs`
+- `lib/query-cache.ts:182:7` — `react-hooks/set-state-in-effect`
+- `lib/query-cache.ts:206:18` — warning `@typescript-eslint/no-unused-vars` (`err`)
+
+### Environment Limitations Observed
+
+- `docker`: not installed / not on `PATH`
+- `supabase` CLI: not installed / not on `PATH`
+- `ffmpeg`: not installed / not on `PATH`
+- `gitleaks`, `semgrep`, `trivy`: not installed / not on `PATH`
+- `redis-server.exe`: present at `C:\Program Files\Redis\redis-server.exe`, fails to run (`Illegal System DLL Relocation`)
+
+## Completed Items
+
+- [x] Phase 0.1 / 0.2 Baseline recorded
