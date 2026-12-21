@@ -16,7 +16,7 @@ from app.schemas.detection import (
     BoundingBox,
     HumanActivityInfo,
 )
-from app.services.inference import detect_animals, analyze_image
+from app.services.inference import analyze_image, detect_animals, get_model_info
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -61,6 +61,7 @@ async def detect(file: UploadFile = File(...)) -> DetectResponse:
             max_confidence=result["max_confidence"],
             boxes=boxes,
             human_activity=ha_info,
+            model_info=get_model_info(),
         )
     except HTTPException:
         raise
@@ -123,6 +124,7 @@ async def analyze(file: UploadFile = File(...)) -> AnalyzeResponse:
             human_activity=ha_info,
             classification=cls_info,
             inference_time_ms=result.get("inference_time_ms", 0.0),
+            model_info=result.get("model_info") or get_model_info(),
         )
     except HTTPException:
         raise

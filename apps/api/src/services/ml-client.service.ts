@@ -44,17 +44,31 @@ export interface HumanActivityInfo {
   boxes?: DetectionBox[];
 }
 
+export interface ModelProvenanceInfo {
+  detector: {
+    name: string;
+    version: string;
+    weights_sha256?: string | null;
+  };
+  classifier: {
+    name: string;
+    version: string;
+  };
+}
+
 export interface DetectionResult {
   animal_detected: boolean;
   max_confidence: number;
   boxes: DetectionBox[];
   human_activity?: HumanActivityInfo;
+  model_info?: ModelProvenanceInfo | null;
 }
 
 export interface ClassificationResult {
   species: string;
   confidence: number;
   top5: Array<{ label: string; confidence: number }>;
+  model_info?: ModelProvenanceInfo | null;
 }
 
 export interface AnalyzeResult {
@@ -64,6 +78,7 @@ export interface AnalyzeResult {
   human_activity?: HumanActivityInfo;
   classification?: ClassificationResult | null;
   inference_time_ms: number;
+  model_info?: ModelProvenanceInfo | null;
 }
 
 class CircuitBreaker {

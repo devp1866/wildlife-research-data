@@ -63,6 +63,7 @@ export async function streamCamtrapDpPackage(
       metadata,
       status,
       notes,
+      verified_at,
       created_at,
       species ( id, common_name, scientific_name, conservation_status, is_sensitive )
     `)
@@ -155,6 +156,8 @@ export async function streamCamtrapDpPackage(
     'taxonRank',
     'count',
     'classificationMethod',
+    'classifiedBy',
+    'classificationTimestamp',
     'classificationConfidence',
     'isIndependent',
     'iucnStatus',
@@ -236,6 +239,23 @@ export async function streamCamtrapDpPackage(
     const isIndependent = seq.is_independent !== undefined ? Boolean(seq.is_independent) : true;
     const conf = cls.confidence != null ? Number(cls.confidence).toFixed(2) : (det.max_confidence ? Number(det.max_confidence).toFixed(2) : '1.00');
 
+    const modelProv = meta.model_provenance as
+      | { detector?: { name?: string; version?: string }; classifier?: { name?: string; version?: string } }
+      | undefined;
+    const classifiedBy =
+      s.status === 'verified'
+        ? (meta.verified_by_name ? String(meta.verified_by_name) : 'human-reviewer')
+        : modelProv
+          ? `${modelProv.detector?.name || 'MegaDetector'} ${modelProv.detector?.version || ''} + ${modelProv.classifier?.name || 'SpeciesNet'} ${modelProv.classifier?.version || ''}`.trim()
+          : 'machine';
+    const classificationTimestamp = formatIsoWithOffset(
+      (s as { verified_at?: string | null }).verified_at ||
+        (meta.classified_at as string | undefined) ||
+        s.timestamp ||
+        s.created_at,
+      rowTimezone
+    );
+
     observationRows.push([
       escapeCsv(s.id),
       escapeCsv(s.camera_id || 'unassigned'),
@@ -248,6 +268,8 @@ export async function streamCamtrapDpPackage(
       'species',
       escapeCsv(count),
       s.status === 'verified' ? 'human' : 'machine',
+      escapeCsv(classifiedBy),
+      escapeCsv(classificationTimestamp),
       escapeCsv(conf),
       escapeCsv(isIndependent),
       escapeCsv(sp?.conservation_status || ''),
@@ -344,6 +366,8 @@ export async function streamCamtrapDpPackage(
             { name: 'taxonRank', type: 'string' },
             { name: 'count', type: 'integer' },
             { name: 'classificationMethod', type: 'string' },
+            { name: 'classifiedBy', type: 'string' },
+            { name: 'classificationTimestamp', type: 'datetime' },
             { name: 'classificationConfidence', type: 'number' },
             { name: 'isIndependent', type: 'boolean' },
             { name: 'iucnStatus', type: 'string' },

@@ -19,10 +19,14 @@ SpeciesNet API contract (v5.x):
   - filepath arg is used only for logging — we pass a placeholder string
 """
 
+import hashlib
+import importlib.metadata
 import io
 import logging
+import os
 import time
-from typing import TYPE_CHECKING, Optional
+from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 import torch
@@ -52,6 +56,60 @@ _CATEGORY_VEHICLE = 2
 # MegaDetector V6 
 
 _megadetector_model = None  # Singleton — loaded once on first call
+_DETECTOR_NAME = "MDV6-yolov10-e"
+_cached_model_info: dict | None = None
+
+
+def _pkg_version(name: str) -> str:
+    try:
+        return importlib.metadata.version(name)
+    except importlib.metadata.PackageNotFoundError:
+        return "unknown"
+
+
+def _compute_weights_sha256(model_obj: object | None = None) -> str | None:
+    """Computes SHA-256 of cached MegaDetector weight file if located on disk."""
+    explicit_path = os.environ.get("MEGADETECTOR_WEIGHTS_PATH", "").strip()
+    candidates: list[Path] = []
+    if explicit_path:
+        candidates.append(Path(explicit_path))
+
+    # Try common cache locations if model exposes a path attribute
+    if model_obj is not None:
+        for attr in ("model_path", "weights_path", "ckpt_path"):
+            val = getattr(model_obj, attr, None)
+            if isinstance(val, (str, Path)):
+                candidates.append(Path(val))
+
+    for p in candidates:
+        if p.is_file():
+            h = hashlib.sha256()
+            with p.open("rb") as fh:
+                for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+                    h.update(chunk)
+            return h.hexdigest()
+    return None
+
+
+def get_model_info(force_refresh: bool = False) -> dict:
+    """Returns detector & classifier version + weights hash provenance."""
+    global _cached_model_info
+    if _cached_model_info is not None and not force_refresh:
+        return _cached_model_info
+
+    info = {
+        "detector": {
+            "name": f"MegaDetector/{_DETECTOR_NAME}",
+            "version": _pkg_version("PytorchWildlife"),
+            "weights_sha256": _compute_weights_sha256(_megadetector_model),
+        },
+        "classifier": {
+            "name": "SpeciesNet",
+            "version": _pkg_version("speciesnet"),
+        },
+    }
+    _cached_model_info = info
+    return info
 
 
 def _load_megadetector():
@@ -373,5 +431,6 @@ def analyze_image(image_bytes: bytes) -> dict:
             "boxes": detection_result["boxes"],
             "human_activity": detection_result.get("human_activity"),
             "classification": classification_result,
-            "inference_time_ms": elapsed_ms,
-        }
+        "inference_time_ms": elapsed_ms,
+        "model_info": get_model_info(),
+    }

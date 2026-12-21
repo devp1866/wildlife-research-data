@@ -20,7 +20,7 @@ from typing import Optional
 from starlette.concurrency import run_in_threadpool
 
 from app.schemas.detection import ClassifyResponse
-from app.services.inference import classify_species
+from app.services.inference import classify_species, get_model_info
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -66,6 +66,7 @@ async def classify(
             species=result["species"],
             confidence=result["confidence"],
             top5=result["top5"],
+            model_info=get_model_info(),
         )
     except HTTPException:
         raise

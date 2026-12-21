@@ -104,7 +104,8 @@ export async function processDetectJob(job: Job<DetectSpeciesJobData>): Promise<
     );
     const triageStatus = daylight.isDaylight ? 'routine_staff' : 'unverified';
 
-    const modelProvenance = (analysis as { model_info?: unknown }).model_info ?? undefined;
+    const modelProvenance = analysis.model_info ?? undefined;
+    const classifiedAt = new Date().toISOString();
 
     if (!analysis.animal_detected) {
       if (analysis.human_activity?.detected) {
@@ -220,6 +221,7 @@ export async function processDetectJob(job: Job<DetectSpeciesJobData>): Promise<
         top5: classification.top5,
       },
       ...(modelProvenance ? { model_provenance: modelProvenance } : {}),
+      classified_at: classifiedAt,
       original_filename: originalFilename,
       empty_frame_policy: emptyFramePolicy,
       confidence_threshold: CONFIDENCE_THRESHOLD,
