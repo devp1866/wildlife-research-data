@@ -44,14 +44,7 @@ jobs:
           node-version: '22'
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
-      - name: Install web dependencies
-        run: |
-          if ! out=$(npm ci --workspaces=false 2>&1); then
-            echo "$out"
-            err_tail=$(printf '%s\n' "$out" | tail -n 30 | tr '\r\n' ' ')
-            echo "::error::npm ci failed: $err_tail"
-            exit 1
-          fi
+      - run: npm ci --workspaces=false
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run test
