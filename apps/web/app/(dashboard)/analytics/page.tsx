@@ -60,16 +60,11 @@ export default function AnalyticsPage() {
   const [cameras, setCameras] = useState<Camera[]>([]);
   const [activeCamera, setActiveCamera] = useState<string>('all');
   const [activeLocationStatus, setActiveLocationStatus] = useState<string>('all');
-  const [visibleSpecies, setVisibleSpecies] = useState<string[]>([]);
-
-  useEffect(() => {
-    if (stats?.topSpecies) {
-      setVisibleSpecies(stats.topSpecies);
-    }
-  }, [stats?.topSpecies]);
+  const [hiddenSpecies, setHiddenSpecies] = useState<string[]>([]);
+  const visibleSpecies = (stats?.topSpecies ?? []).filter(sp => !hiddenSpecies.includes(sp));
 
   const toggleSpecies = (sp: string) => {
-    setVisibleSpecies(prev => 
+    setHiddenSpecies(prev =>
       prev.includes(sp) ? prev.filter(s => s !== sp) : [...prev, sp]
     );
   };

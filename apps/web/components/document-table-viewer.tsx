@@ -91,7 +91,7 @@ export function DocumentTableViewer({ url, filename, fileType, withAuth = false,
     };
 
     load();
-  }, [url, isCSV, isExcel, isViewable]);
+  }, [url, isCSV, isExcel, isViewable, withAuth]);
 
   if (!isViewable) {
     return (

@@ -39,7 +39,6 @@ import {
   Flame,
   Search,
   ShieldAlert,
-  ShieldCheck,
 } from "lucide-react";
 import { LazyImage } from "@/components/lazy-image";
 import { IUCNBadge, HumanActivityBadge } from "@/components/ui/iucn-badge";
@@ -524,7 +523,7 @@ export default function MapView() {
       if (!projectId || !currentBbox) return;
 
       const cacheKey = `map:${projectId}:${currentBbox}:${JSON.stringify(currentFilters)}`;
-      const cached = getQueryCache<any>(cacheKey);
+      const cached = getQueryCache<{ data: MapSightingPoint[]; noLocationCount: number }>(cacheKey);
       if (cached) {
         setPoints(cached.data);
         setNoLocationCount(cached.noLocationCount);

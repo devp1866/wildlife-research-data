@@ -55,7 +55,13 @@ export default function SecuritySettingsPage() {
   };
 
   useEffect(() => {
-    loadMFAStatus();
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) void loadMFAStatus();
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const handleEnroll = async () => {

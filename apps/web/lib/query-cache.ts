@@ -18,8 +18,8 @@ interface CacheEntry<T> {
   inFlightPromise?: Promise<T>;
 }
 
-const memoryCache = new Map<string, CacheEntry<any>>();
-const listeners = new Map<string, Set<(data: any) => void>>();
+const memoryCache = new Map<string, CacheEntry<unknown>>();
+const listeners = new Map<string, Set<(data: unknown) => void>>();
 
 export interface QueryCacheOptions {
   ttlMs?: number; // Time in ms before cached data is considered stale (default: 60,000ms = 1min)
@@ -42,7 +42,10 @@ export function setQueryCache<T>(
   updater: T | ((prev: T | undefined) => T)
 ): T {
   const current = memoryCache.get(key)?.data as T | undefined;
-  const newData = typeof updater === 'function' ? (updater as any)(current) : updater;
+  const newData =
+    typeof updater === 'function'
+      ? (updater as (prev: T | undefined) => T)(current)
+      : updater;
 
   memoryCache.set(key, {
     data: newData,
@@ -86,14 +89,16 @@ export function useQueryCache<T>(
   const { ttlMs = 60_000, enabled = true } = options;
 
   // Initialize immediately from memory cache if available (0ms instant render)
-  const cachedEntry = key ? memoryCache.get(key) : undefined;
+  const cachedEntry = key ? (memoryCache.get(key) as CacheEntry<T> | undefined) : undefined;
   const [data, setData] = useState<T | undefined>(() => cachedEntry?.data);
   const [isLoading, setIsLoading] = useState<boolean>(() => !cachedEntry && enabled && !!key);
   const [isRevalidating, setIsRevalidating] = useState<boolean>(false);
   const [error, setError] = useState<Error | null>(null);
 
   const fetcherRef = useRef(fetcher);
-  fetcherRef.current = fetcher;
+  useEffect(() => {
+    fetcherRef.current = fetcher;
+  });
 
   // Subscribe to external cache mutations (e.g. optimistic updates from other components)
   useEffect(() => {
@@ -103,8 +108,8 @@ export function useQueryCache<T>(
       listeners.set(key, new Set());
     }
     const subs = listeners.get(key)!;
-    const handleUpdate = (newData: T) => {
-      setData(newData);
+    const handleUpdate = (newData: unknown) => {
+      setData(newData as T);
     };
     subs.add(handleUpdate);
 
@@ -119,7 +124,7 @@ export function useQueryCache<T>(
     async (isBackground: boolean) => {
       if (!key || !enabled) return;
 
-      const entry = memoryCache.get(key);
+      const entry = memoryCache.get(key) as CacheEntry<T> | undefined;
 
       // Deduplicate in-flight requests for the exact same key
       if (entry?.inFlightPromise) {
@@ -127,8 +132,8 @@ export function useQueryCache<T>(
           const res = await entry.inFlightPromise;
           setData(res);
           return res;
-        } catch (err: any) {
-          setError(err);
+        } catch (err: unknown) {
+          setError(err instanceof Error ? err : new Error(String(err)));
           throw err;
         }
       }
@@ -157,8 +162,8 @@ export function useQueryCache<T>(
         setData(result);
         setError(null);
         return result;
-      } catch (err: any) {
-        setError(err);
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err : new Error(String(err)));
         throw err;
       } finally {
         const updated = memoryCache.get(key);
@@ -175,19 +180,27 @@ export function useQueryCache<T>(
   useEffect(() => {
     if (!key || !enabled) return;
 
-    const entry = memoryCache.get(key);
+    let cancelled = false;
+    const entry = memoryCache.get(key) as CacheEntry<T> | undefined;
     const isStale = !entry || Date.now() - entry.timestamp > ttlMs;
 
-    if (entry?.data !== undefined) {
-      setData(entry.data);
-      if (isStale) {
-        // Stale-While-Revalidate: serve cached data immediately, revalidate silently
-        executeQuery(true).catch(() => {});
+    queueMicrotask(() => {
+      if (cancelled) return;
+      if (entry?.data !== undefined) {
+        setData(entry.data);
+        if (isStale) {
+          // Stale-While-Revalidate: serve cached data immediately, revalidate silently
+          executeQuery(true).catch(() => {});
+        }
+      } else {
+        // Cold fetch
+        executeQuery(false).catch(() => {});
       }
-    } else {
-      // Cold fetch
-      executeQuery(false).catch(() => {});
-    }
+    });
+
+    return () => {
+      cancelled = true;
+    };
   }, [key, enabled, ttlMs, executeQuery]);
 
   // Optimistic mutation helper for the current query
@@ -203,7 +216,7 @@ export function useQueryCache<T>(
       if (shouldRevalidate) {
         try {
           await executeQuery(true);
-        } catch (err) {
+        } catch {
           // Revert on revalidation error if previous existed
           if (cachedEntry?.data) {
             setQueryCache(key, cachedEntry.data);

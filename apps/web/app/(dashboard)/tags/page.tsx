@@ -252,7 +252,7 @@ export default function TagsPage() {
             </AlertDialogTitle>
             <AlertDialogDescription className="text-sm text-muted-foreground space-y-2">
               <span>
-                You are about to delete the tag <strong className="text-foreground">"{tagToDelete?.tag.name}"</strong>.
+                You are about to delete the tag <strong className="text-foreground">&ldquo;{tagToDelete?.tag.name}&rdquo;</strong>.
               </span>
               {tagToDelete && tagToDelete.sightingCount > 0 && (
                 <span className="block mt-1 text-warning font-medium">

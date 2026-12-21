@@ -59,8 +59,8 @@ export default function MyProjectsPage() {
             const res = await api.get(`/projects/${p.id}/members`);
             return {
               ...p,
-              description: (p as any).description || null,
-              created_at: (p as any).created_at || '',
+              description: (p as { description?: string | null }).description || null,
+              created_at: (p as { created_at?: string }).created_at || '',
               memberCount: Array.isArray(res.data) ? res.data.length : 0,
             } as ProjectWithMeta;
           } catch {
@@ -75,7 +75,13 @@ export default function MyProjectsPage() {
   }, [projects]);
 
   useEffect(() => {
-    loadMeta();
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) void loadMeta();
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [loadMeta]);
 
   const handleLeave = async () => {

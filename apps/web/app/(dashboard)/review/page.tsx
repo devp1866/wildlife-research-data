@@ -253,8 +253,9 @@ function AutoVerifyModal({
   useEffect(() => {
     if (!isOpen || !projectId) return;
     let cancelled = false;
-    setDryRunLoading(true);
     const timer = setTimeout(async () => {
+      if (cancelled) return;
+      setDryRunLoading(true);
       try {
         const res = await autoVerifySightings(projectId, threshold / 100, undefined, true);
         if (!cancelled) {
@@ -371,7 +372,7 @@ export default function ReviewPage() {
     return true;
   });
   const [error, setError] = useState<string | null>(null);
-  const [processing, setProcessing] = useState<Record<string, boolean>>({});
+  const [processing] = useState<Record<string, boolean>>({});
   const [focusedIndex, setFocusedIndex] = useState<number>(0);
   const [showHelp, setShowHelp] = useState(false);
   const [showAutoVerify, setShowAutoVerify] = useState(false);
@@ -409,7 +410,13 @@ export default function ReviewPage() {
   }, [projectId, sort]);
 
   useEffect(() => {
-    loadData();
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) void loadData();
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [loadData]);
 
   const handleConfirm = useCallback(async (sighting: Sighting) => {
