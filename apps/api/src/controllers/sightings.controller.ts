@@ -17,6 +17,7 @@ import {
   redactPointForContext,
 } from '../services/location-privacy.service';
 import { sanitizeMediaBuffer } from '../services/media-sanitizer.service';
+import { publishProjectEvent } from '../services/events.service';
 import {
   assertResourceInProject,
   assertValidUuid,
@@ -406,6 +407,12 @@ export const uploadMedia = async (req: AuthenticatedRequest, res: Response, next
       originalFilename: safeOriginalName,
     });
 
+    void publishProjectEvent(projectId, {
+      type: 'sighting.created',
+      sightingId: sighting.id,
+      status: sighting.status,
+    });
+
     res.status(201).json({ data: sighting });
   } catch (error) {
     next(error);
@@ -496,6 +503,11 @@ export const createManualSighting = async (req: AuthenticatedRequest, res: Respo
       ? (await supabase.from('species').select('id, conservation_status, is_sensitive').eq('id', sighting.species_id).maybeSingle()).data
       : null;
     const redactedCreated = redactPointForContext(sighting.location, sighting.id, spForCheck, privacyCtx);
+    void publishProjectEvent(projectId, {
+      type: 'sighting.created',
+      sightingId: sighting.id,
+      status: sighting.status,
+    });
     res.status(201).json({
       data: {
         ...sighting,
@@ -666,6 +678,13 @@ export const verifySighting = async (req: AuthenticatedRequest, res: Response, n
     }
 
     const privacyCtx = await loadProjectPrivacyContext(req.user?.id, projectId, req.userRole);
+    if (verifiedResult) {
+      void publishProjectEvent(projectId, {
+        type: 'sighting.status_changed',
+        sightingId,
+        status: 'verified',
+      });
+    }
     const redactedVerified = verifiedResult
       ? redactPointForContext(verifiedResult.location, verifiedResult.id, verifiedResult.species, privacyCtx)
       : null;
@@ -924,6 +943,11 @@ export const updateSighting = async (req: AuthenticatedRequest, res: Response, n
 
     const updatedRow = data?.[0];
     if (updatedRow) {
+      void publishProjectEvent(projectId, {
+        type: 'sighting.updated',
+        sightingId,
+        status: updatedRow.status,
+      });
       const privacyCtx = await loadProjectPrivacyContext(req.user?.id, projectId, req.userRole);
       const spForCheck = updatedRow.species_id
         ? (await supabase.from('species').select('id, conservation_status, is_sensitive').eq('id', updatedRow.species_id).maybeSingle()).data
@@ -969,6 +993,11 @@ export const deleteSighting = async (req: AuthenticatedRequest, res: Response, n
       .eq('project_id', projectId);
 
     if (error) throw error;
+
+    void publishProjectEvent(projectId, {
+      type: 'sighting.deleted',
+      sightingId,
+    });
 
     // 3. Delete original and thumbnail from S3 if no other sightings share them
     if (sighting?.s3_object_key) {
@@ -1328,6 +1357,12 @@ export const rescanSighting = async (req: AuthenticatedRequest, res: Response, n
       .eq('id', sightingId);
 
     if (updateError) throw updateError;
+
+    void publishProjectEvent(projectId, {
+      type: 'sighting.status_changed',
+      sightingId: sighting.id,
+      status: 'unprocessed',
+    });
 
     // Requeue
     const metadata = (sighting.metadata as Record<string, unknown>) || {};

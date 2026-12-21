@@ -29,6 +29,9 @@ import * as invitesController from '../controllers/invites.controller';
 import * as membersController from '../controllers/members.controller';
 import * as sequenceController from '../controllers/sequence.controller';
 import * as taxonomyController from '../controllers/taxonomy.controller';
+import { handleProjectEventsSse } from '../services/events.service';
+
+router.get('/events', requireMembership(), handleProjectEventsSse);
 
 router.put('/', requirePermission('project.edit_settings'), projectsController.updateProject);
 router.delete('/', requirePermission('project.delete'), projectsController.deleteProject);

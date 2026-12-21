@@ -27,6 +27,7 @@ import { getObjectBuffer, deleteObject } from '../services/storage.service';
 import { analyzeImage } from '../services/ml-client.service';
 import { detectQueue } from '../services/queue.service';
 import { getOrCreateSpecies } from '../services/taxonomy.service';
+import { publishProjectEvent } from '../services/events.service';
 
 export interface DetectSpeciesJobData {
   sightingId: string;
@@ -58,6 +59,12 @@ async function processJob(job: Job<DetectSpeciesJobData>): Promise<void> {
     console.log(`[Worker] Sighting ${sightingId} is already processing or not found. Skipping.`);
     return;
   }
+
+  void publishProjectEvent(projectId, {
+    type: 'sighting.status_changed',
+    sightingId,
+    status: 'processing',
+  });
 
   try {
     // ── Step 2: Fetch image from S3 ───────────────────────────────────────────
@@ -100,6 +107,11 @@ async function processJob(job: Job<DetectSpeciesJobData>): Promise<void> {
           .from('sightings')
           .update({ status: 'needs_review', metadata })
           .eq('id', sightingId);
+        void publishProjectEvent(projectId, {
+          type: 'sighting.status_changed',
+          sightingId,
+          status: 'needs_review',
+        });
         console.log(`[Worker] Sighting ${sightingId} saved as human_activity (triage=${triageStatus}).`);
         return;
       }
@@ -110,6 +122,10 @@ async function processJob(job: Job<DetectSpeciesJobData>): Promise<void> {
         console.log(`[Worker] Policy=discard, removing sighting ${sightingId} and S3 object`);
         await deleteObject(s3ObjectKey);
         await supabase.from('sightings').delete().eq('id', sightingId);
+        void publishProjectEvent(projectId, {
+          type: 'sighting.deleted',
+          sightingId,
+        });
         console.log(`[Worker] Sighting ${sightingId} discarded per empty-frame policy.`);
       } else {
         // Keep — mark as 'empty', leave sighting fully intact
@@ -128,6 +144,11 @@ async function processJob(job: Job<DetectSpeciesJobData>): Promise<void> {
           .from('sightings')
           .update({ status: 'empty', metadata })
           .eq('id', sightingId);
+        void publishProjectEvent(projectId, {
+          type: 'sighting.status_changed',
+          sightingId,
+          status: 'empty',
+        });
         console.log(`[Worker] Sighting ${sightingId} marked as empty (keep policy).`);
       }
       return;
@@ -194,6 +215,12 @@ async function processJob(job: Job<DetectSpeciesJobData>): Promise<void> {
       })
       .eq('id', sightingId);
 
+    void publishProjectEvent(projectId, {
+      type: 'sighting.status_changed',
+      sightingId,
+      status: finalStatus,
+    });
+
     console.log(`[Worker] Sighting ${sightingId} → status=${finalStatus}`);
   } catch (err) {
     // ── ML failure: mark as ml_failed — NEVER lose the sighting ──────────────
@@ -210,6 +237,11 @@ async function processJob(job: Job<DetectSpeciesJobData>): Promise<void> {
         },
       })
       .eq('id', sightingId);
+    void publishProjectEvent(projectId, {
+      type: 'sighting.status_changed',
+      sightingId,
+      status: 'ml_failed',
+    });
   }
 }
 

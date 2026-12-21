@@ -1,0 +1,188 @@
+/**
+ * events.service.ts
+ *
+ * Authenticated Server-Sent Events (SSE) fan-out backed by Redis pub/sub.
+ * Replaces direct browser Supabase `postgres_changes` subscriptions so raw
+ * database rows (including sensitive coordinates) NEVER leave the API.
+ *
+ * Events contain ONLY `{ type, sightingId, status }`. Clients refetch
+ * full sighting records through normal RBAC/redaction HTTP endpoints.
+ */
+
+import { EventEmitter } from 'node:events';
+import { Response } from 'express';
+import Redis from 'ioredis';
+import { AuthenticatedRequest } from '../middleware/auth.middleware';
+import { redisClient } from './queue.service';
+
+export type ProjectEventType =
+  | 'sighting.created'
+  | 'sighting.updated'
+  | 'sighting.deleted'
+  | 'sighting.status_changed';
+
+export interface ProjectEventPayload {
+  type: ProjectEventType;
+  sightingId: string;
+  status?: string;
+}
+
+const CHANNEL_PREFIX = 'wrd:project-events:';
+const HEARTBEAT_INTERVAL_MS = 25_000;
+
+const localBus = new EventEmitter();
+localBus.setMaxListeners(0);
+
+let subscriber: Redis | null = null;
+const channelRefCounts = new Map<string, number>();
+
+function channelForProject(projectId: string): string {
+  return `${CHANNEL_PREFIX}${projectId}`;
+}
+
+function getSubscriber(): Redis {
+  if (!subscriber) {
+    const redisUrl = process.env.REDIS_URL || 'redis://localhost:6379';
+    subscriber = new Redis(redisUrl, {
+      maxRetriesPerRequest: null,
+      lazyConnect: true,
+    });
+    subscriber.on('error', (err) => {
+      console.warn('[Events] Redis subscriber warning:', err.message);
+    });
+    subscriber.on('message', (channel: string, message: string) => {
+      localBus.emit(channel, message);
+    });
+  }
+  return subscriber;
+}
+
+/**
+ * Strips any unexpected fields so only `{ type, sightingId, status }` can ever
+ * be broadcast over pub/sub or SSE.
+ */
+export function sanitizeEventPayload(event: ProjectEventPayload): ProjectEventPayload {
+  const safe: ProjectEventPayload = {
+    type: event.type,
+    sightingId: String(event.sightingId),
+  };
+  if (typeof event.status === 'string' && event.status.length > 0) {
+    safe.status = event.status;
+  }
+  return safe;
+}
+
+/**
+ * Publishes a minimal invalidation event for a project to Redis pub/sub.
+ * Non-fatal if Redis is temporarily unavailable.
+ */
+export async function publishProjectEvent(
+  projectId: string,
+  event: ProjectEventPayload
+): Promise<void> {
+  if (!projectId || !event.sightingId) return;
+  const payload = JSON.stringify(sanitizeEventPayload(event));
+  const channel = channelForProject(projectId);
+  try {
+    await redisClient.publish(channel, payload);
+  } catch (err) {
+    console.warn('[Events] Failed to publish project event:', err instanceof Error ? err.message : String(err));
+  }
+}
+
+async function retainChannel(channel: string): Promise<void> {
+  const count = channelRefCounts.get(channel) || 0;
+  channelRefCounts.set(channel, count + 1);
+  if (count === 0) {
+    try {
+      const sub = getSubscriber();
+      await Promise.race([
+        sub.subscribe(channel),
+        new Promise<void>((resolve) => setTimeout(resolve, 2000)),
+      ]);
+    } catch (err) {
+      console.warn('[Events] Subscribe error:', err instanceof Error ? err.message : String(err));
+    }
+  }
+}
+
+async function releaseChannel(channel: string): Promise<void> {
+  const count = channelRefCounts.get(channel) || 0;
+  if (count <= 1) {
+    channelRefCounts.delete(channel);
+    if (subscriber) {
+      try {
+        await subscriber.unsubscribe(channel);
+      } catch {
+        // Non-fatal during shutdown/disconnect
+      }
+    }
+  } else {
+    channelRefCounts.set(channel, count - 1);
+  }
+}
+
+export async function closeEventsSubscriber(): Promise<void> {
+  channelRefCounts.clear();
+  if (subscriber) {
+    const s = subscriber;
+    subscriber = null;
+    try {
+      await s.quit();
+    } catch {
+      s.disconnect();
+    }
+  }
+}
+
+/**
+ * GET /api/projects/:projectId/events
+ * Authenticated SSE stream delivering minimal sighting change notifications.
+ */
+export const handleProjectEventsSse = async (
+  req: AuthenticatedRequest,
+  res: Response
+): Promise<void> => {
+  const { projectId } = req.params;
+  const channel = channelForProject(projectId);
+
+  res.status(200);
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  if (typeof res.flushHeaders === 'function') {
+    res.flushHeaders();
+  }
+
+  // Send initial connected frame
+  res.write(`event: connected\ndata: ${JSON.stringify({ ok: true })}\n\n`);
+
+  const onMessage = (raw: string) => {
+    try {
+      const parsed = JSON.parse(raw) as ProjectEventPayload;
+      const safe = sanitizeEventPayload(parsed);
+      res.write(`event: sighting\ndata: ${JSON.stringify(safe)}\n\n`);
+    } catch {
+      // Ignore malformed messages
+    }
+  };
+
+  localBus.on(channel, onMessage);
+  await retainChannel(channel);
+
+  const heartbeat = setInterval(() => {
+    if (!res.writableEnded) {
+      res.write(': keepalive\n\n');
+    }
+  }, HEARTBEAT_INTERVAL_MS);
+
+  const cleanup = () => {
+    clearInterval(heartbeat);
+    localBus.off(channel, onMessage);
+    void releaseChannel(channel);
+  };
+
+  req.on('close', cleanup);
+  res.on('close', cleanup);
+};

@@ -35,7 +35,7 @@ import { toast } from 'sonner';
 import { IUCNBadge, HumanActivityBadge } from "@/components/ui/iucn-badge";
 import { triageHumanActivity } from "../../../lib/api";
 import { Users, ShieldAlert, Thermometer } from "lucide-react";
-import { supabase } from "@/lib/supabase-client";
+import { subscribeProjectEvents } from "@/lib/project-events";
 import { getQueryCache, setQueryCache, invalidateQueryCache } from "@/lib/query-cache";
 
 interface FolderItem {
@@ -566,59 +566,49 @@ export default function ExplorerPage() {
       .finally(() => setLoadingMore(false));
   }, [projectId, activeFolder, activeTags, activeStatus, activeSort, activeCamera, activeLocationStatus, activeConfidence, loadingMore, hasMore, sightingsOffset]);
 
-  // Supabase Realtime WebSocket subscription for live card updates (0ms latency, zero polling)
+  // Authenticated SSE subscription for live sighting updates (events contain only {type, sightingId, status})
+  // Client always refetches full records through RBAC/redaction HTTP endpoints.
   useEffect(() => {
     if (!projectId) return;
 
-    const channel = supabase
-      .channel(`realtime:sightings:${projectId}`)
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'sightings',
-          filter: `project_id=eq.${projectId}`,
-        },
-        (payload) => {
-          if (payload.eventType === 'UPDATE') {
-            const updated = payload.new as unknown as Partial<SightingItem>;
-            setSightings(prev => {
-              const next = prev.map(s => {
-                if (s.id !== updated.id) return s;
-                return {
-                  ...s,
-                  ...updated,
-                  species: updated.species !== undefined ? updated.species : s.species,
-                  metadata: (updated.metadata || s.metadata) as SightingItem['metadata'],
-                  mediaUrl: s.mediaUrl,
-                  thumbnailUrl: s.thumbnailUrl,
-                };
-              });
-              setQueryCache(`sightings:${projectId}:root`, next);
-              return next;
-            });
-          } else if (payload.eventType === 'INSERT') {
-            const inserted = payload.new as unknown as SightingItem;
-            setSightings(prev => {
-              if (prev.some(s => s.id === inserted.id)) return prev;
-              const next = [inserted, ...prev];
-              setQueryCache(`sightings:${projectId}:root`, next);
-              return next;
-            });
-          } else if (payload.eventType === 'DELETE') {
-            const oldId = (payload.old as { id?: string })?.id;
-            if (oldId) {
-              setSightings(prev => {
-                const next = prev.filter(s => s.id !== oldId);
-                setQueryCache(`sightings:${projectId}:root`, next);
-                return next;
-              });
-            }
-          }
-        }
-      )
-      .subscribe();
+    const unsubscribe = subscribeProjectEvents(projectId, (evt) => {
+      if (evt.type === 'sighting.deleted') {
+        setSightings(prev => {
+          const next = prev.filter(s => s.id !== evt.sightingId);
+          setQueryCache(`sightings:${projectId}:root`, next);
+          return next;
+        });
+        return;
+      }
+
+      if (evt.type === 'sighting.created') {
+        refreshSightings();
+        return;
+      }
+
+      fetchMapSightingDetail(projectId, evt.sightingId)
+        .then(detail => {
+          if (!detail) return;
+          setSightings(prev => {
+            const exists = prev.some(s => s.id === evt.sightingId);
+            const next = exists
+              ? prev.map(s => (s.id === evt.sightingId
+                ? {
+                    ...s,
+                    ...detail,
+                    species: detail.species || s.species,
+                    metadata: detail.metadata || s.metadata,
+                    mediaUrl: detail.mediaUrl || s.mediaUrl,
+                    thumbnailUrl: s.thumbnailUrl || detail.mediaUrl,
+                  }
+                : s))
+              : prev;
+            setQueryCache(`sightings:${projectId}:root`, next);
+            return next;
+          });
+        })
+        .catch(() => refreshSightings());
+    });
 
     const handleSightingUpdated = (e: Event) => {
       const custom = e as CustomEvent<{ id: string }>;
@@ -646,7 +636,7 @@ export default function ExplorerPage() {
     window.addEventListener('refresh-sightings', refreshSightings);
 
     return () => {
-      supabase.removeChannel(channel);
+      unsubscribe();
       window.removeEventListener('sighting-updated', handleSightingUpdated);
       window.removeEventListener('refresh-sightings', refreshSightings);
     };

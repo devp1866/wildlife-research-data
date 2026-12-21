@@ -9,7 +9,7 @@ import type { PointFeature } from "supercluster";
 import { useSightingSelection } from "@/contexts/SightingSelectionContext";
 import "leaflet/dist/leaflet.css";
 import { useProject } from "@/contexts/ProjectContext";
-import { supabase } from "@/lib/supabase-client";
+import { subscribeProjectEvents } from "@/lib/project-events";
 import {
   fetchMapSightings,
   exportMapGeoJSON,
@@ -580,29 +580,16 @@ export default function MapView() {
     setClusterListPoints(points);
   }, []);
 
-  // Supabase Realtime subscription — triggers viewport refetch on relevant changes
+  // Authenticated SSE subscription — triggers viewport refetch via RBAC/redaction API on changes
   useEffect(() => {
     if (!activeProjectId) return;
 
-    const channel = supabase
-      .channel(`map-sightings-${activeProjectId}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "sightings",
-          filter: `project_id=eq.${activeProjectId}`,
-        },
-        () => {
-          // Refetch current viewport — no fine-grained patching (Architecture.md §3.6)
-          fetchPoints(bboxRef.current, filtersRef.current);
-        }
-      )
-      .subscribe();
+    const unsubscribe = subscribeProjectEvents(activeProjectId, () => {
+      fetchPoints(bboxRef.current, filtersRef.current);
+    });
 
     return () => {
-      supabase.removeChannel(channel);
+      unsubscribe();
     };
   }, [activeProjectId, fetchPoints]);
 
