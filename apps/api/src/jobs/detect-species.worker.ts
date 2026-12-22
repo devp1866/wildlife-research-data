@@ -30,6 +30,7 @@ import {
 import { processIngestJob } from './ingest-media.worker';
 import { getOrCreateSpecies } from '../services/taxonomy.service';
 import { publishProjectEvent } from '../services/events.service';
+import { orphanedJobsTotal } from '../services/observability.service';
 import { parseLocationPoint } from '../services/location-privacy.service';
 import { classifyDayNight, resolveEffectiveTimezone } from '../utils/time';
 
@@ -60,7 +61,24 @@ export async function processDetectJob(job: Job<DetectSpeciesJobData>): Promise<
     .single();
 
   if (updateError || !claimedSighting) {
-    logger.info(`[Worker] Sighting ${sightingId} is already processing or not found. Skipping.`);
+    const { data: existsRow } = await supabase
+      .from('sightings')
+      .select('id, status')
+      .eq('id', sightingId)
+      .maybeSingle();
+
+    if (!existsRow) {
+      orphanedJobsTotal.inc({ queue: DETECT_QUEUE_NAME });
+      logger.warn(
+        { jobId: job.id, sightingId, queue: DETECT_QUEUE_NAME },
+        '[Worker] Sighting not found (orphaned job); completing without retry.'
+      );
+      return;
+    }
+
+    logger.info(
+      `[Worker] Sighting ${sightingId} is already processing (status=${existsRow.status}). Skipping.`
+    );
     return;
   }
 

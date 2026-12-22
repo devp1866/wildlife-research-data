@@ -11,6 +11,7 @@ const deletedKeys: string[] = [];
 const updatedSightings: any[] = [];
 const enqueuedDetect: any[] = [];
 const enqueuedIngest: any[] = [];
+let mockSightingExists = true;
 
 vi.mock('../../services/storage.service', () => ({
   MAX_UPLOAD_BYTES: 50 * 1024 * 1024,
@@ -43,6 +44,7 @@ vi.mock('../../services/storage.service', () => ({
 }));
 
 vi.mock('../../services/queue.service', () => ({
+  INGEST_QUEUE_NAME: 'ingest-media',
   enqueueDetectJob: vi.fn(async (data: any) => enqueuedDetect.push(data)),
   enqueueIngestJob: vi.fn(async (data: any) => enqueuedIngest.push(data)),
 }));
@@ -62,6 +64,12 @@ vi.mock('../../db/supabase', () => ({
         return {
           select: () => ({
             eq: () => ({
+              eq: () => ({
+                maybeSingle: async () => ({
+                  data: mockSightingExists ? { id: SIGHTING_ID } : null,
+                  error: null,
+                }),
+              }),
               not: () => ({
                 neq: () => ({
                   limit: async () => ({ data: [], error: null }),
@@ -109,6 +117,8 @@ import {
   confirmSightingUpload,
   requestSightingUploadUrl,
 } from '../../controllers/sightings.controller';
+import { orphanedJobsTotal } from '../../services/observability.service';
+import { logger } from '../../utils/logger';
 
 function mockRes() {
   const res: any = {
@@ -133,6 +143,7 @@ describe('direct-to-S3 presigned upload & ingest worker', () => {
     updatedSightings.length = 0;
     enqueuedDetect.length = 0;
     enqueuedIngest.length = 0;
+    mockSightingExists = true;
   });
 
   it('rejects disallowed MIME types and issues scoped staging presigned POST for valid types', async () => {
@@ -219,5 +230,36 @@ describe('direct-to-S3 presigned upload & ingest worker', () => {
     expect(s3Store.has(finalKey)).toBe(true);
     expect(await findLocationExifTags(s3Store.get(finalKey)!)).toEqual([]);
     expect(updatedSightings[0].media_sha256).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it('completes orphaned ingest jobs cleanly without throwing, warns once, deletes staging object, and increments metric', async () => {
+    mockSightingExists = false;
+    const stagingKey = `projects/${PROJECT_ID}/staging/orphan.jpg`;
+    s3Store.set(stagingKey, Buffer.from('orphan'));
+    const warnSpy = vi.spyOn(logger, 'warn');
+    const before = await orphanedJobsTotal.get();
+    const beforeVal = before.values.find((v) => v.labels.queue === 'ingest-media')?.value ?? 0;
+
+    await expect(
+      processIngestJob({
+        id: 'orphan-ingest-1',
+        data: {
+          sightingId: 'missing-sighting-id',
+          stagingObjectKey: stagingKey,
+          projectId: PROJECT_ID,
+          mimeType: 'image/jpeg',
+          originalFilename: 'orphan.jpg',
+          emptyFramePolicy: 'keep',
+        },
+      } as any)
+    ).resolves.toBeUndefined();
+
+    expect(deletedKeys).toContain(stagingKey);
+    expect(enqueuedDetect).toHaveLength(0);
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+    const after = await orphanedJobsTotal.get();
+    const afterVal = after.values.find((v) => v.labels.queue === 'ingest-media')?.value ?? 0;
+    expect(afterVal).toBe(beforeVal + 1);
+    warnSpy.mockRestore();
   });
 });

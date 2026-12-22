@@ -28,9 +28,14 @@ import { parseMediaExif } from '../utils/exif';
 import { parseWkbPoint } from '../utils/geo';
 import { SAFE_MEDIA_EXT, validateMagicBytes } from '../utils/security';
 import { resolveEffectiveTimezone } from '../utils/time';
-import { enqueueDetectJob, type IngestMediaJobData } from '../services/queue.service';
+import {
+  enqueueDetectJob,
+  INGEST_QUEUE_NAME,
+  type IngestMediaJobData,
+} from '../services/queue.service';
 import { assignRealtimeSequence } from '../services/sequence.service';
 import { publishProjectEvent } from '../services/events.service';
+import { orphanedJobsTotal } from '../services/observability.service';
 
 export async function processIngestJob(job: Job<IngestMediaJobData>): Promise<void> {
   const {
@@ -48,6 +53,25 @@ export async function processIngestJob(job: Job<IngestMediaJobData>): Promise<vo
   // Enforce staging prefix isolation
   if (!stagingObjectKey.startsWith(`projects/${projectId}/staging/`)) {
     throw new Error(`Invalid staging object key scope: ${stagingObjectKey}`);
+  }
+
+  // Queue hygiene: if the sighting was deleted (e.g., data wipe), clean up staging
+  // object best-effort, warn once, increment metric, and complete without retry.
+  const { data: sightingRow, error: lookupError } = await supabase
+    .from('sightings')
+    .select('id')
+    .eq('id', sightingId)
+    .eq('project_id', projectId)
+    .maybeSingle();
+
+  if (!lookupError && !sightingRow) {
+    await deleteObject(stagingObjectKey).catch(() => {});
+    orphanedJobsTotal.inc({ queue: INGEST_QUEUE_NAME });
+    logger.warn(
+      { jobId: job.id, sightingId, projectId, queue: INGEST_QUEUE_NAME },
+      '[IngestWorker] Sighting not found (orphaned job); completing without retry.'
+    );
+    return;
   }
 
   const rawBuffer = await getObjectBuffer(stagingObjectKey);

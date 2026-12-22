@@ -15,6 +15,13 @@ export const httpRequestsTotal = new client.Counter({
   registers: [metricsRegistry],
 });
 
+export const orphanedJobsTotal = new client.Counter({
+  name: 'wildlife_worker_orphaned_jobs_total',
+  help: 'Total BullMQ worker jobs completed without retry because the referenced sighting row no longer exists',
+  labelNames: ['queue'] as const,
+  registers: [metricsRegistry],
+});
+
 const PROBE_TIMEOUT_MS = 2500;
 
 async function withTimeout<T>(promise: Promise<T>, label: string): Promise<T> {

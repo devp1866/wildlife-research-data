@@ -50,6 +50,10 @@ vi.mock('../../db/supabase', () => ({
                 filters.push((r) => String(r[col] || '') < String(val));
                 return chain;
               },
+              maybeSingle: async () => {
+                const found = [...sightingsStore.values()].find((r) => filters.every((f) => f(r))) ?? null;
+                return { data: found ? { ...found } : null, error: null };
+              },
               then: (resolve: any) => {
                 const rows = [...sightingsStore.values()].filter((r) => filters.every((f) => f(r)));
                 return resolve({ data: rows.map((r) => ({ ...r })), error: null });
@@ -114,6 +118,7 @@ vi.mock('../../services/events.service', () => ({
 vi.mock('../../services/queue.service', () => ({
   bullConnection: {},
   DETECT_QUEUE_NAME: 'detect-species',
+  INGEST_QUEUE_NAME: 'ingest-media',
   SWEEPER_QUEUE_NAME: 'maintenance-sweeper',
   MAX_DETECT_ATTEMPTS: 5,
   enqueueDetectJob: vi.fn(async (data: any, opts?: any) => {
@@ -128,6 +133,8 @@ import {
   sweepStuckSightings,
 } from '../detect-species.worker';
 import { CACHE_TTL_MS } from '../../middleware/auth.middleware';
+import { orphanedJobsTotal } from '../../services/observability.service';
+import { logger } from '../../utils/logger';
 
 describe('worker reliability (BullMQ retry + sweeper + auth cache TTL)', () => {
   beforeEach(() => {
@@ -240,5 +247,34 @@ describe('worker reliability (BullMQ retry + sweeper + auth cache TTL)', () => {
     expect(sightingsStore.get('active-1').status).toBe('processing');
     expect(enqueuedJobs).toHaveLength(1);
     expect(enqueuedJobs[0].data.sightingId).toBe('stuck-1');
+  });
+
+  it('completes orphaned detect jobs cleanly without throwing, warns once, and increments metric', async () => {
+    const warnSpy = vi.spyOn(logger, 'warn');
+    const before = await orphanedJobsTotal.get();
+    const beforeVal = before.values.find((v) => v.labels.queue === 'detect-species')?.value ?? 0;
+
+    await expect(
+      processDetectJob({
+        id: 'orphan-detect-1',
+        data: {
+          sightingId: 'deleted-sighting-id',
+          s3ObjectKey: 'projects/proj-1/gone.jpg',
+          projectId: 'proj-1',
+          emptyFramePolicy: 'keep',
+          mimeType: 'image/jpeg',
+          originalFilename: 'gone.jpg',
+        },
+        opts: { attempts: 5 },
+        attemptsMade: 0,
+      } as any)
+    ).resolves.toBeUndefined();
+
+    expect(mlMockFn).not.toHaveBeenCalled();
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+    const after = await orphanedJobsTotal.get();
+    const afterVal = after.values.find((v) => v.labels.queue === 'detect-species')?.value ?? 0;
+    expect(afterVal).toBe(beforeVal + 1);
+    warnSpy.mockRestore();
   });
 });
