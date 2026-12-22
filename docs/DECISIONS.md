@@ -32,13 +32,17 @@
 - **Decision:** Migrated `upload-dialog.tsx` to presigned direct-to-S3 POST uploads (`POST /sightings/upload-url` → S3 POST → `POST /sightings/confirm` → `ingest-media` worker). The old multipart `/sightings/upload` endpoint returns `410 Gone` unless `ENABLE_LEGACY_MULTIPART_UPLOAD=true`. Upgraded `multer` from `1.4.5-lts.1` to `2.5.0` for `documents/upload` (not yet migrated to presigned POST).
 
 ## DEC-008: Temporary Risk Acceptance — Pillow `CVE-2026-137940`
-- **Advisory:** `CVE-2026-137940` (CWE-190 integer overflow in `src/_imagingmath.c` `DIV_I`/`MOD_I` when dividing `INT32_MIN` by `-1` on mode `I` images such as crafted TIFFs; Medium severity DoS crash; fixed in Pillow `13.1.0`, not yet published on PyPI as of 2026-12-22 where latest is `13.0.0`).
+- **Advisory:** `CVE-2026-137940` (alias `GHSA-rr9w-vmjp-9cg9`; CWE-190 integer overflow in `src/_imagingmath.c` `DIV_I`/`MOD_I` when dividing `INT32_MIN` by `-1` on mode `I` images such as crafted TIFFs; Medium severity DoS crash, CVSS 5.7).
+- **Advisory URLs:**
+  - https://nvd.nist.gov/vuln/detail/CVE-2026-137940
+  - https://github.com/advisories/GHSA-rr9w-vmjp-9cg9
+- **Verification (`pip-audit -r apps/ml-service/requirements.txt --format json` on 2026-12-22):** Confirmed `pillow==13.0.0` matches `CVE-2026-137940` with alias `GHSA-rr9w-vmjp-9cg9` and `fix_versions: []` (fix `13.1.0` not yet published on PyPI).
 - **Impact Analysis for `apps/ml-service`:**
   - `apps/ml-service` never calls `PIL.ImageMath` (`DIV_I`/`MOD_I`).
   - `inference.py` enforces `ALLOWED_PIL_FORMATS = ("JPEG", "PNG", "WEBP")` (rejecting TIFF) and `Image.MAX_IMAGE_PIXELS = 100_000_000`.
   - Every image is magic-byte-checked and decoded/re-encoded via `sharp` inside `api`/`worker` before reaching `ml-service`.
   - `ml-service` publishes zero host ports and requires `ML_SERVICE_API_KEY`.
-- **Decision:** Temporarily accept risk while pinned to `Pillow==13.0.0` (latest available). Do **not** hide the advisory from `pip-audit` raw reporting without referencing this decision.
+- **Decision:** Temporarily accept risk while pinned to `Pillow==13.0.0` (latest available). Do **not** hide the advisory from `pip-audit` raw reporting without referencing this decision. Automated monthly reminder workflow: `.github/workflows/pillow-cve-check.yml`.
 - **Review Date:** `2027-01-22` — upgrade to `Pillow>=13.1.0` immediately once published on PyPI.
 
 
