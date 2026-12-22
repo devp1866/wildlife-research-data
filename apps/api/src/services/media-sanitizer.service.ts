@@ -15,6 +15,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import exifr from 'exifr';
 import sharp from 'sharp';
+import { APIError } from '../middleware/error.middleware';
 
 const execFileAsync = promisify(execFile);
 
@@ -22,8 +23,7 @@ export interface SanitizedMediaResult {
   buffer: Buffer;
   stripped: boolean;
   verified: boolean;
-  method: 'sharp-rotate-reencode' | 'ffmpeg-map-metadata' | 'ffmpeg-unavailable';
-  limitationNote?: string;
+  method: 'sharp-rotate-reencode' | 'ffmpeg-map-metadata';
 }
 
 const LOCATION_TAG_PATTERN =
@@ -40,6 +40,10 @@ export async function isFfmpegAvailable(): Promise<boolean> {
     ffmpegAvailableCache = false;
   }
   return ffmpegAvailableCache;
+}
+
+export function resetFfmpegAvailabilityCache(): void {
+  ffmpegAvailableCache = null;
 }
 
 /**
@@ -116,16 +120,13 @@ export async function sanitizeMediaBuffer(
     const hasFfmpeg = await isFfmpegAvailable();
     if (!hasFfmpeg) {
       logger.warn(
-        '[MediaSanitizer] ffmpeg not available; MP4 container metadata could not be stripped.'
+        '[MediaSanitizer] ffmpeg not available; rejecting MP4 upload instead of storing unsanitized video.'
       );
-      return {
-        buffer,
-        stripped: false,
-        verified: false,
-        method: 'ffmpeg-unavailable',
-        limitationNote:
-          'ffmpeg is not installed on this server; MP4 container metadata (including any embedded GPS atoms) was not stripped.',
-      };
+      throw new APIError(
+        'MP4 uploads are rejected because ffmpeg is unavailable to strip embedded GPS/container metadata.',
+        'VIDEO_SANITIZATION_UNAVAILABLE',
+        415
+      );
     }
 
     const id = crypto.randomUUID();

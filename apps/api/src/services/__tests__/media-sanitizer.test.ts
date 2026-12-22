@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import sharp from 'sharp';
 import { parseMediaExif } from '../../utils/exif';
-import { findLocationExifTags, sanitizeMediaBuffer } from '../media-sanitizer.service';
+import { findLocationExifTags, isFfmpegAvailable, sanitizeMediaBuffer } from '../media-sanitizer.service';
 
 /**
  * Builds a minimal valid JPEG containing real TIFF/EXIF GPS IFD tags
@@ -185,7 +185,7 @@ vi.mock('../../db/supabase', () => ({
   },
 }));
 
-import { uploadMedia } from '../../controllers/sightings.controller';
+import { requestSightingUploadUrl, uploadMedia } from '../../controllers/sightings.controller';
 
 describe('media-sanitizer.service & uploadMedia GPS stripping', () => {
   beforeEach(() => {
@@ -268,14 +268,36 @@ describe('media-sanitizer.service & uploadMedia GPS stripping', () => {
     await expect(sanitizeMediaBuffer(png, 'image/gif')).rejects.toThrow(/Unsupported MIME/);
   });
 
-  it('documents MP4 limitation honestly instead of silently claiming metadata was stripped', async () => {
+  it('rejects MP4 uploads with HTTP 415 when ffmpeg is unavailable instead of storing unsanitized video', async () => {
     const fakeMp4 = Buffer.from([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d]);
-    const result = await sanitizeMediaBuffer(fakeMp4, 'video/mp4');
-    // On hosts without ffmpeg, stripped must be false with an explicit limitation note
-    if (result.method === 'ffmpeg-unavailable') {
-      expect(result.stripped).toBe(false);
-      expect(result.verified).toBe(false);
-      expect(result.limitationNote).toMatch(/ffmpeg/i);
+    const hasFfmpeg = await isFfmpegAvailable();
+    if (!hasFfmpeg) {
+      await expect(sanitizeMediaBuffer(fakeMp4, 'video/mp4')).rejects.toMatchObject({
+        statusCode: 415,
+        code: 'VIDEO_SANITIZATION_UNAVAILABLE',
+      });
+
+      const req: any = {
+        params: { projectId: '10000000-0000-4000-8000-000000000001' },
+        body: { filename: 'trap.mp4', mime_type: 'video/mp4', file_size: 1024 },
+      };
+      const res: any = {
+        statusCode: 200,
+        body: null,
+        status(code: number) {
+          this.statusCode = code;
+          return this;
+        },
+        json(payload: any) {
+          this.body = payload;
+          return this;
+        },
+      };
+      const next = vi.fn();
+      await requestSightingUploadUrl(req, res, next);
+      expect(next).not.toHaveBeenCalled();
+      expect(res.statusCode).toBe(415);
+      expect(res.body?.error?.code).toBe('VIDEO_SANITIZATION_UNAVAILABLE');
     }
   });
 });

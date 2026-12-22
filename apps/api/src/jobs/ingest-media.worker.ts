@@ -23,6 +23,7 @@ import {
   uploadObject,
 } from '../services/storage.service';
 import { sanitizeMediaBuffer } from '../services/media-sanitizer.service';
+import { APIError } from '../middleware/error.middleware';
 import { parseMediaExif } from '../utils/exif';
 import { parseWkbPoint } from '../utils/geo';
 import { SAFE_MEDIA_EXT, validateMagicBytes } from '../utils/security';
@@ -105,8 +106,30 @@ export async function processIngestJob(job: Job<IngestMediaJobData>): Promise<vo
   const exifData = await parseMediaExif(rawBuffer, effectiveTimezone);
   const captureTimestamp = exifData.captureTimestamp || new Date().toISOString();
 
-  // 2. Sanitize media bytes
-  const sanitized = await sanitizeMediaBuffer(rawBuffer, mimeType);
+  // 2. Sanitize media bytes (fail closed if MP4 cannot be stripped)
+  let sanitized: Awaited<ReturnType<typeof sanitizeMediaBuffer>>;
+  try {
+    sanitized = await sanitizeMediaBuffer(rawBuffer, mimeType);
+  } catch (err) {
+    if (err instanceof APIError && err.code === 'VIDEO_SANITIZATION_UNAVAILABLE') {
+      await deleteObject(stagingObjectKey).catch(() => {});
+      await supabase
+        .from('sightings')
+        .update({
+          status: 'ml_failed',
+          metadata: {
+            original_filename: originalFilename,
+            ingest_error: err.message,
+            ingest_error_code: err.code,
+          },
+        })
+        .eq('id', sightingId)
+        .eq('project_id', projectId);
+      void publishProjectEvent(projectId, { type: 'sighting.status_changed', sightingId, status: 'ml_failed' });
+      return;
+    }
+    throw err;
+  }
   const rawHash = crypto.createHash('sha256').update(rawBuffer).digest('hex');
   const mediaSha256 = crypto.createHash('sha256').update(sanitized.buffer).digest('hex');
 
@@ -197,7 +220,6 @@ export async function processIngestJob(job: Job<IngestMediaJobData>): Promise<vo
       stripped: sanitized.stripped,
       verified: sanitized.verified,
       method: sanitized.method,
-      ...(sanitized.limitationNote ? { limitation_note: sanitized.limitationNote } : {}),
     },
     capture_time: {
       utc: captureTimestamp,

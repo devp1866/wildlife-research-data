@@ -156,7 +156,6 @@ export const uploadMedia = async (req: AuthenticatedRequest, res: Response, next
         stripped: sanitizedMedia.stripped,
         verified: sanitizedMedia.verified,
         method: sanitizedMedia.method,
-        ...(sanitizedMedia.limitationNote ? { limitation_note: sanitizedMedia.limitationNote } : {}),
       },
       capture_time: {
         utc: captureTimestamp,

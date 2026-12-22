@@ -17,7 +17,7 @@ import {
   loadProjectPrivacyContext,
   redactPointForContext,
 } from '../../services/location-privacy.service';
-import { sanitizeMediaBuffer } from '../../services/media-sanitizer.service';
+import { isFfmpegAvailable, sanitizeMediaBuffer } from '../../services/media-sanitizer.service';
 import { publishProjectEvent } from '../../services/events.service';
 import { resolveEffectiveTimezone } from '../../utils/time';
 import {
@@ -48,6 +48,16 @@ export const requestSightingUploadUrl = async (
         error: {
           code: 'INVALID_FILE_TYPE',
           message: 'Invalid file type. Only JPEG, PNG, WEBP, and MP4 are allowed.',
+        },
+      });
+    }
+
+    if (mime_type === 'video/mp4' && !(await isFfmpegAvailable())) {
+      return res.status(415).json({
+        error: {
+          code: 'VIDEO_SANITIZATION_UNAVAILABLE',
+          message:
+            'MP4 uploads are rejected because ffmpeg is unavailable to strip embedded GPS/container metadata.',
         },
       });
     }
@@ -129,6 +139,16 @@ export const confirmSightingUpload = async (
         error: {
           code: 'INVALID_FILE_TYPE',
           message: 'Invalid file type. Only JPEG, PNG, WEBP, and MP4 are allowed.',
+        },
+      });
+    }
+
+    if (mime_type === 'video/mp4' && !(await isFfmpegAvailable())) {
+      return res.status(415).json({
+        error: {
+          code: 'VIDEO_SANITIZATION_UNAVAILABLE',
+          message:
+            'MP4 uploads are rejected because ffmpeg is unavailable to strip embedded GPS/container metadata.',
         },
       });
     }

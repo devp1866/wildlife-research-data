@@ -13,6 +13,8 @@ FROM node:22-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 
+RUN apk add --no-cache ffmpeg
+
 # Install only production deps
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
