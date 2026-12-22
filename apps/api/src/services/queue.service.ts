@@ -133,7 +133,7 @@ export async function enqueueDetectJob(
 export async function enqueueIngestJob(data: IngestMediaJobData): Promise<void> {
   await ingestQueue.add('ingest-media', data, {
     ...DEFAULT_DETECT_JOB_OPTIONS,
-    jobId: `ingest:${data.sightingId}`,
+    jobId: `ingest-${data.sightingId}`,
   });
 }
 
