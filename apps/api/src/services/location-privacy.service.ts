@@ -441,26 +441,60 @@ export function redactCameraLocationForContext(
 }
 
 /**
- * Fetches IDs of cameras in a project that have recorded at least one sensitive species sighting.
+ * Fetches IDs of cameras in a project that have recorded at least one sensitive
+ * species sighting using the trigger-maintained `cameras.has_sensitive_species`
+ * column instead of scanning the entire sightings table.
+ *
+ * When per-project overrides are configured, performs targeted filtered queries
+ * only for the overridden species IDs.
  */
 export async function getSensitiveCameraIds(
   projectId: string,
   overrides: SensitiveSpeciesOverrides
 ): Promise<Set<string>> {
-  const { data: sightings } = await supabase
-    .from('sightings')
-    .select('camera_id, species_id, species ( id, conservation_status, is_sensitive )')
+  const { data: flaggedCameras } = await supabase
+    .from('cameras')
+    .select('id')
     .eq('project_id', projectId)
-    .not('camera_id', 'is', null);
+    .eq('has_sensitive_species', true);
 
-  const sensitiveCameras = new Set<string>();
-  for (const s of sightings || []) {
-    if (!s.camera_id) continue;
-    const sp = s.species as SpeciesSensitivityInput | null;
-    if (isSpeciesSensitive({ ...sp, id: sp?.id || s.species_id }, overrides)) {
-      sensitiveCameras.add(s.camera_id);
+  const sensitiveCameras = new Set<string>(
+    (flaggedCameras || []).map((c: { id: string }) => c.id).filter(Boolean)
+  );
+
+  // Per-project override inclusions (targeted query on overridden IDs only)
+  if (overrides.include_species_ids.length > 0) {
+    const { data: included } = await supabase
+      .from('sightings')
+      .select('camera_id')
+      .eq('project_id', projectId)
+      .not('camera_id', 'is', null)
+      .in('species_id', overrides.include_species_ids);
+
+    for (const row of included || []) {
+      if (row.camera_id) sensitiveCameras.add(row.camera_id);
     }
   }
+
+  // Per-project override exclusions: re-check only currently flagged cameras
+  if (overrides.exclude_species_ids.length > 0 && sensitiveCameras.size > 0) {
+    const flaggedIds = Array.from(sensitiveCameras);
+    const { data: camSightings } = await supabase
+      .from('sightings')
+      .select('camera_id, species_id, species ( id, conservation_status, is_sensitive )')
+      .eq('project_id', projectId)
+      .in('camera_id', flaggedIds);
+
+    sensitiveCameras.clear();
+    for (const s of camSightings || []) {
+      if (!s.camera_id) continue;
+      const sp = s.species as SpeciesSensitivityInput | null;
+      if (isSpeciesSensitive({ ...sp, id: sp?.id || s.species_id }, overrides)) {
+        sensitiveCameras.add(s.camera_id);
+      }
+    }
+  }
+
   return sensitiveCameras;
 }
 

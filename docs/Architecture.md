@@ -241,7 +241,7 @@ Deny-by-default: an unrecognized or future permission key not yet added to any r
 
 ## 4. Database Schema Summary
 
-Full schema lives in migration files (`apps/api/src/db/migrations/`), not duplicated here to avoid drift. Summary of core tables:
+Full schema lives in migration files (`supabase/migrations/`), not duplicated here to avoid drift. Summary of core tables:
 
 - `organizations` — top-level tenant boundary
 - `users` — linked to Supabase Auth

@@ -40,11 +40,11 @@ Phase 8 (Production Hardening & UI/UX Polish) is now complete. The web platform 
   - Replaced duplicate `ProjectProvider`+`Sidebar` wrapping on info/legal/support pages with a unified adaptive header (`components/conditional-dashboard-wrapper.tsx`), relocated `/support` out of `(dashboard)` to `app/support/page.tsx`, and synced `robots.ts`, `public/robots.txt`, and `sitemap.ts`.
   - Consolidated Supabase auth session lookups (`lib/supabase-client.ts` `getSyncSession` / `getCachedSession`), removed redundant boot waterfalls & RLS-blocked client queries in `ProjectContext.tsx`, added synchronous session fast-path in `AuthGuard`, upgraded `/dashboard` to cache-first via `query-cache.ts`, and ensured `LogoutButton` clears query cache & `wildlife_*` storage keys.
 - **Database Hardening, Clean Reset & S3 Orphan Prevention:**
-  - Moved PostGIS setup into the `extensions` schema in `002_core_crud.sql`, hardened `delete_folder_cascade_rpc` (`SET search_path = public, pg_temp`, `service_role`-only `EXECUTE`) in `007_phase7_concurrency.sql`, made enums/indexes idempotent across `001`–`012`, and added consolidated `apps/api/src/db/reset_database.sql` + `apps/api/src/db/fresh_setup.sql`.
+  - Moved PostGIS setup into the `extensions` schema in `002_core_crud.sql`, hardened `delete_folder_cascade_rpc` (`SET search_path = public, pg_temp`, `service_role`-only `EXECUTE`) in `007_phase7_concurrency.sql`, and made enums/indexes idempotent across `001`–`012` (all migrations now live exclusively in `supabase/migrations/`; legacy `apps/api/src/db/reset_database.sql` and `fresh_setup.sql` were removed).
   - Updated `folders.controller.ts` (`deleteFolder`) to batch-delete both original S3 objects and thumbnails cleanly after cascade delete, and updated `storage.service.ts` to invalidate `s3:presigned:*:inline` Redis cache entries on deletion.
 
 ## Known Issues
-- For a clean Supabase setup/reset, run `apps/api/src/db/reset_database.sql` followed by `apps/api/src/db/fresh_setup.sql` in the Supabase SQL Editor (or run hardened migrations `001`–`015` in order).
+- For a clean local Supabase setup/reset, run `supabase start && supabase db reset` using `supabase/migrations/` (the single source of truth).
 - UploadDialog uses sequential XHR uploads for accurate per-file progress tracking.
 
 ## Next Steps

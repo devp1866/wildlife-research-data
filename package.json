@@ -10,6 +10,12 @@
   "engines": {
     "node": ">=22.12.0"
   },
+  "overrides": {
+    "unzipper": "^0.12.5",
+    "braces": "^3.0.3",
+    "micromatch": "^4.0.8",
+    "fast-glob": "^3.3.3"
+  },
   "scripts": {
     "dev": "npm run dev --workspace=@wildlife/api",
     "dev:api": "npm run dev --workspace=@wildlife/api",

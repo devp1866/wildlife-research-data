@@ -31,11 +31,35 @@ export interface ProjectEventPayload {
 const CHANNEL_PREFIX = 'wrd:project-events:';
 const HEARTBEAT_INTERVAL_MS = 25_000;
 
+function parsePositiveIntEnv(name: string, fallback: number): number {
+  const raw = process.env[name];
+  if (!raw) return fallback;
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= 1 ? n : fallback;
+}
+
+export function getMaxSsePerUser(): number {
+  return parsePositiveIntEnv('SSE_MAX_CONNECTIONS_PER_USER', 5);
+}
+
+export function getMaxSsePerProject(): number {
+  return parsePositiveIntEnv('SSE_MAX_CONNECTIONS_PER_PROJECT', 100);
+}
+
 const localBus = new EventEmitter();
 localBus.setMaxListeners(0);
 
 let subscriber: Redis | null = null;
 const channelRefCounts = new Map<string, number>();
+const userConnectionCounts = new Map<string, number>();
+const projectConnectionCounts = new Map<string, number>();
+
+export function getActiveSseCounts(): { users: Record<string, number>; projects: Record<string, number> } {
+  return {
+    users: Object.fromEntries(userConnectionCounts),
+    projects: Object.fromEntries(projectConnectionCounts),
+  };
+}
 
 function channelForProject(projectId: string): string {
   return `${CHANNEL_PREFIX}${projectId}`;
@@ -145,7 +169,33 @@ export const handleProjectEventsSse = async (
   res: Response
 ): Promise<void> => {
   const { projectId } = req.params;
+  const userId = req.user?.id || 'anonymous';
   const channel = channelForProject(projectId);
+
+  const currentUserCount = userConnectionCounts.get(userId) || 0;
+  if (currentUserCount >= getMaxSsePerUser()) {
+    res.status(429).json({
+      error: {
+        code: 'SSE_USER_LIMIT_EXCEEDED',
+        message: 'Too many concurrent live-event streams open for this user.',
+      },
+    });
+    return;
+  }
+
+  const currentProjectCount = projectConnectionCounts.get(projectId) || 0;
+  if (currentProjectCount >= getMaxSsePerProject()) {
+    res.status(429).json({
+      error: {
+        code: 'SSE_PROJECT_LIMIT_EXCEEDED',
+        message: 'Too many concurrent live-event streams open for this project.',
+      },
+    });
+    return;
+  }
+
+  userConnectionCounts.set(userId, currentUserCount + 1);
+  projectConnectionCounts.set(projectId, currentProjectCount + 1);
 
   res.status(200);
   res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
@@ -178,10 +228,21 @@ export const handleProjectEventsSse = async (
     }
   }, HEARTBEAT_INTERVAL_MS);
 
+  let cleaned = false;
   const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
     clearInterval(heartbeat);
     localBus.off(channel, onMessage);
     void releaseChannel(channel);
+
+    const nextUserCount = (userConnectionCounts.get(userId) || 1) - 1;
+    if (nextUserCount <= 0) userConnectionCounts.delete(userId);
+    else userConnectionCounts.set(userId, nextUserCount);
+
+    const nextProjCount = (projectConnectionCounts.get(projectId) || 1) - 1;
+    if (nextProjCount <= 0) projectConnectionCounts.delete(projectId);
+    else projectConnectionCounts.set(projectId, nextProjCount);
   };
 
   req.on('close', cleanup);

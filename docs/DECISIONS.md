@@ -17,7 +17,7 @@
 - **Decision:** For MP4 uploads, if `ffmpeg` is available on `PATH`, run `ffmpeg -i ... -map_metadata -1 -c copy` via safe `execFile` (no shell interpolation); if `ffmpeg` is not installed (as in this host), log a clear warning, set `metadata.media_metadata_stripped = false`, `metadata.media_sanitization_note`, and document the limitation prominently.
 
 ## DEC-004: Database Layout & Existing Migrations
-- **Decision:** Never modify existing migrations in `apps/api/src/db/migrations/`. All new Phase 1–3 schema changes are additive, idempotent SQL migrations. In Phase 3.6, establish `supabase/migrations/` with timestamped migrations (resolving duplicate `007` ordering) while preserving upgrade compatibility from the legacy `fresh_setup.sql`.
+- **Decision:** All database schema migrations live exclusively in timestamped `supabase/migrations/` (resolving duplicate `007` ordering). Legacy `apps/api/src/db/migrations/` and `apps/api/src/db/reset_database.sql` were deleted (historical copies remain in git history at commit `a8a3706`).
 
 ## DEC-005: Append-Only Audit Logs & GDPR Erasure Compatibility
 - **Decision:** Drop foreign keys on both `sighting_audit_logs.sighting_id` and `sighting_audit_logs.user_id`, and omit storing `user_email` in `sighting_audit_logs`.

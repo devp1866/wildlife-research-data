@@ -297,7 +297,7 @@ describe('audit chain and signed provenance certificates', () => {
   it('migration SQL enforces append-only triggers, advisory lock chaining, removes sighting cascade, and restricts purge to RPC', () => {
     const sqlPath = path.resolve(
       __dirname,
-      '../../db/migrations/018_audit_chain_and_certificates.sql'
+      '../../../../../supabase/migrations/20260101001800_audit_chain_and_certificates.sql'
     );
     const sql = fs.readFileSync(sqlPath, 'utf8');
     expect(sql).toMatch(/pg_advisory_xact_lock/);

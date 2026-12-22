@@ -18,7 +18,7 @@ vi.mock('../queue.service', () => ({
   },
 }));
 
-import { handleProjectEventsSse, sanitizeEventPayload } from '../events.service';
+import { getActiveSseCounts, handleProjectEventsSse, sanitizeEventPayload } from '../events.service';
 
 describe('events.service', () => {
   it('strips location and extraneous fields from SSE event payloads', () => {
@@ -64,5 +64,70 @@ describe('events.service', () => {
     expect(chunks[0]).toContain('event: connected');
 
     req.emit('close');
+    res.emit('close');
+    expect(getActiveSseCounts().users).toEqual({});
+    expect(getActiveSseCounts().projects).toEqual({});
+  });
+
+  it('caps concurrent SSE connections per user (default 5) and per project', async () => {
+    const prevProjMax = process.env.SSE_MAX_CONNECTIONS_PER_PROJECT;
+    const projectId = '10000000-0000-4000-8000-000000000099';
+    const makePair = (userId: string) => {
+      const req = new EventEmitter() as any;
+      req.params = { projectId };
+      req.user = { id: userId };
+      const res = new EventEmitter() as any;
+      res.writableEnded = false;
+      res.statusCode = 0;
+      res.jsonBody = null;
+      res.status = vi.fn((code: number) => {
+        res.statusCode = code;
+        return res;
+      });
+      res.json = vi.fn((body: unknown) => {
+        res.jsonBody = body;
+        return res;
+      });
+      res.setHeader = vi.fn();
+      res.flushHeaders = vi.fn();
+      res.write = vi.fn();
+      return { req, res };
+    };
+
+    const userPairs = Array.from({ length: 6 }, () => makePair('user-cap'));
+    for (let i = 0; i < 5; i++) {
+      await handleProjectEventsSse(userPairs[i].req, userPairs[i].res);
+      expect(userPairs[i].res.statusCode).toBe(200);
+    }
+    await handleProjectEventsSse(userPairs[5].req, userPairs[5].res);
+    expect(userPairs[5].res.statusCode).toBe(429);
+    expect(userPairs[5].res.jsonBody?.error?.code).toBe('SSE_USER_LIMIT_EXCEEDED');
+
+    // Closing one frees a slot
+    userPairs[0].req.emit('close');
+    const retry = makePair('user-cap');
+    await handleProjectEventsSse(retry.req, retry.res);
+    expect(retry.res.statusCode).toBe(200);
+
+    // Cleanup user-cap connections and test project cap
+    for (let i = 1; i < 5; i++) userPairs[i].req.emit('close');
+    retry.req.emit('close');
+
+    process.env.SSE_MAX_CONNECTIONS_PER_PROJECT = '2';
+    try {
+      const p1 = makePair('u1');
+      const p2 = makePair('u2');
+      const p3 = makePair('u3');
+      await handleProjectEventsSse(p1.req, p1.res);
+      await handleProjectEventsSse(p2.req, p2.res);
+      await handleProjectEventsSse(p3.req, p3.res);
+      expect(p3.res.statusCode).toBe(429);
+      expect(p3.res.jsonBody?.error?.code).toBe('SSE_PROJECT_LIMIT_EXCEEDED');
+      p1.req.emit('close');
+      p2.req.emit('close');
+    } finally {
+      if (prevProjMax === undefined) delete process.env.SSE_MAX_CONNECTIONS_PER_PROJECT;
+      else process.env.SSE_MAX_CONNECTIONS_PER_PROJECT = prevProjMax;
+    }
   });
 });
