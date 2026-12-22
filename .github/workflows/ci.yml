@@ -103,11 +103,33 @@ jobs:
       - uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb # v1.7.3
         with:
           version: latest
-      - name: Start local Supabase and apply migrations
+      - name: Start local Supabase
         run: |
-          supabase start
-          supabase db reset
-          supabase test db
+          if ! out=$(supabase start 2>&1); then
+            echo "$out"
+            err_tail=$(printf '%s\n' "$out" | tail -n 30 | tr '\r\n' ' ')
+            echo "::error::supabase start failed: $err_tail"
+            exit 1
+          fi
+          echo "$out"
+      - name: Apply migrations from empty DB (supabase db reset)
+        run: |
+          if ! out=$(supabase db reset 2>&1); then
+            echo "$out"
+            err_tail=$(printf '%s\n' "$out" | tail -n 30 | tr '\r\n' ' ')
+            echo "::error::supabase db reset failed: $err_tail"
+            exit 1
+          fi
+          echo "$out"
+      - name: Run pgTAP DB tests (supabase test db)
+        run: |
+          if ! out=$(supabase test db 2>&1); then
+            echo "$out"
+            err_tail=$(printf '%s\n' "$out" | tail -n 30 | tr '\r\n' ' ')
+            echo "::error::supabase test db failed: $err_tail"
+            exit 1
+          fi
+          echo "$out"
       - name: Prepare .env from running Supabase + ephemeral test keys
         run: |
           supabase status -o env > /tmp/supabase.env
@@ -164,9 +186,16 @@ jobs:
           docker compose exec -T ml-service curl -fsS http://127.0.0.1:8000/health
       - name: Dump logs on failure
         if: failure()
-        run: docker compose logs --tail=80
+        run: |
+          if [ -f .env ]; then
+            docker compose logs --tail=80 || true
+          else
+            echo "Skipping docker compose logs (.env not yet created)"
+          fi
       - name: Tear down stack and Supabase
         if: always()
         run: |
-          docker compose down -v || true
+          if [ -f .env ]; then
+            docker compose down -v || true
+          fi
           supabase stop --no-backup || true
