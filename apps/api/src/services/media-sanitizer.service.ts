@@ -28,18 +28,69 @@ export interface SanitizedMediaResult {
 
 const LOCATION_TAG_PATTERN =
   /^(latitude|longitude|gps|location|sublocation|city|state|province|country|geosettings|geodata)/i;
+const MP4_LOCATION_TAG_PATTERN = /(location|gps|xyz|iso6709|geo)/i;
+
+export interface MediaToolRunner {
+  execFile: (
+    file: string,
+    args: string[],
+    options: { timeout: number }
+  ) => Promise<{ stdout: string; stderr: string }>;
+}
+
+const defaultToolRunner: MediaToolRunner = {
+  execFile: async (file, args, options) => {
+    const res = await execFileAsync(file, args, options);
+    return { stdout: String(res.stdout ?? ''), stderr: String(res.stderr ?? '') };
+  },
+};
+
+let activeToolRunner: MediaToolRunner = defaultToolRunner;
+
+export function setMediaToolRunnerForTests(runner: MediaToolRunner | null): void {
+  activeToolRunner = runner ?? defaultToolRunner;
+}
 
 let ffmpegAvailableCache: boolean | null = null;
 
 export async function isFfmpegAvailable(): Promise<boolean> {
   if (ffmpegAvailableCache !== null) return ffmpegAvailableCache;
   try {
-    await execFileAsync('ffmpeg', ['-version'], { timeout: 3000 });
+    await activeToolRunner.execFile('ffmpeg', ['-version'], { timeout: 3000 });
     ffmpegAvailableCache = true;
   } catch {
     ffmpegAvailableCache = false;
   }
   return ffmpegAvailableCache;
+}
+
+/**
+ * Extracts any format or stream tag names from `ffprobe -of json` output that
+ * match location/gps/xyz/ISO6709/geo (case-insensitive).
+ */
+export function findMp4LocationTagsFromFfprobeJson(stdout: string): string[] {
+  const parsed = JSON.parse(stdout) as {
+    format?: { tags?: Record<string, unknown> };
+    streams?: Array<{ tags?: Record<string, unknown> }>;
+  };
+
+  const found: string[] = [];
+  const collectTags = (tags: Record<string, unknown> | undefined) => {
+    if (!tags || typeof tags !== 'object') return;
+    for (const key of Object.keys(tags)) {
+      if (MP4_LOCATION_TAG_PATTERN.test(key)) {
+        found.push(key);
+      }
+    }
+  };
+
+  collectTags(parsed?.format?.tags);
+  if (Array.isArray(parsed?.streams)) {
+    for (const stream of parsed.streams) {
+      collectTags(stream?.tags);
+    }
+  }
+  return found;
 }
 
 export function resetFfmpegAvailabilityCache(): void {
@@ -81,9 +132,10 @@ export async function findLocationExifTags(buffer: Buffer): Promise<string[]> {
  * - Images (JPEG/PNG/WebP): auto-orients via `sharp.rotate()` and re-encodes
  *   without `.withMetadata()`, dropping EXIF/GPS/XMP/IPTC. Verifies via `exifr`
  *   that zero GPS/location tags remain (throws fail-closed otherwise).
- * - MP4: strips container metadata via `ffmpeg -map_metadata -1 -c copy` if
- *   `ffmpeg` is installed; otherwise explicitly marks `stripped: false` with a
- *   documented limitation note (never silently ignores it).
+ * - MP4: strips container and video/audio stream metadata via `ffmpeg` and
+ *   post-verifies via `ffprobe -show_entries format_tags:stream_tags -of json`;
+ *   rejects with HTTP 415 (`VIDEO_SANITIZATION_UNAVAILABLE`) if `ffmpeg`/`ffprobe`
+ *   is unavailable or any location/gps/xyz/ISO6709/geo tag remains.
  */
 export async function sanitizeMediaBuffer(
   buffer: Buffer,
@@ -134,11 +186,59 @@ export async function sanitizeMediaBuffer(
     const outPath = path.join(os.tmpdir(), `wrd-out-${id}.mp4`);
     try {
       await fs.writeFile(inPath, buffer);
-      await execFileAsync(
+      await activeToolRunner.execFile(
         'ffmpeg',
-        ['-y', '-i', inPath, '-map_metadata', '-1', '-c', 'copy', '-movflags', '+faststart', outPath],
+        [
+          '-y',
+          '-i',
+          inPath,
+          '-map_metadata',
+          '-1',
+          '-map_metadata:s:v',
+          '-1',
+          '-map_metadata:s:a',
+          '-1',
+          '-c',
+          'copy',
+          '-movflags',
+          '+faststart',
+          outPath,
+        ],
         { timeout: 60_000 }
       );
+
+      let remainingTags: string[];
+      try {
+        const probe = await activeToolRunner.execFile(
+          'ffprobe',
+          ['-v', 'error', '-show_entries', 'format_tags:stream_tags', '-of', 'json', outPath],
+          { timeout: 15_000 }
+        );
+        remainingTags = findMp4LocationTagsFromFfprobeJson(probe.stdout);
+      } catch (probeErr) {
+        logger.warn(
+          { err: probeErr instanceof Error ? probeErr.message : String(probeErr) },
+          '[MediaSanitizer] ffprobe verification failed; rejecting MP4 upload.'
+        );
+        throw new APIError(
+          'MP4 upload rejected because metadata removal could not be verified with ffprobe.',
+          'VIDEO_SANITIZATION_UNAVAILABLE',
+          415
+        );
+      }
+
+      if (remainingTags.length > 0) {
+        logger.warn(
+          { remainingTags },
+          '[MediaSanitizer] MP4 still contains location metadata tags after ffmpeg strip; rejecting.'
+        );
+        throw new APIError(
+          `MP4 upload rejected: location metadata tags remain after stripping (${remainingTags.join(', ')}).`,
+          'VIDEO_SANITIZATION_UNAVAILABLE',
+          415
+        );
+      }
+
       const cleaned = await fs.readFile(outPath);
       return {
         buffer: cleaned,

@@ -1,7 +1,15 @@
+import fs from 'node:fs/promises';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import sharp from 'sharp';
 import { parseMediaExif } from '../../utils/exif';
-import { findLocationExifTags, isFfmpegAvailable, sanitizeMediaBuffer } from '../media-sanitizer.service';
+import {
+  findLocationExifTags,
+  findMp4LocationTagsFromFfprobeJson,
+  isFfmpegAvailable,
+  resetFfmpegAvailabilityCache,
+  sanitizeMediaBuffer,
+  setMediaToolRunnerForTests,
+} from '../media-sanitizer.service';
 
 /**
  * Builds a minimal valid JPEG containing real TIFF/EXIF GPS IFD tags
@@ -298,6 +306,81 @@ describe('media-sanitizer.service & uploadMedia GPS stripping', () => {
       expect(next).not.toHaveBeenCalled();
       expect(res.statusCode).toBe(415);
       expect(res.body?.error?.code).toBe('VIDEO_SANITIZATION_UNAVAILABLE');
+    }
+  });
+
+  it('passes stream metadata strip flags to ffmpeg and rejects MP4 with 415 if ffprobe finds location tags', async () => {
+    const fakeMp4 = Buffer.from([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d]);
+    const calls: Array<{ file: string; args: string[] }> = [];
+    let probeOutput = JSON.stringify({
+      format: { tags: { 'com.apple.quicktime.location.ISO6709': '+22.3364+077.2651/' } },
+      streams: [],
+    });
+
+    resetFfmpegAvailabilityCache();
+    setMediaToolRunnerForTests({
+      execFile: async (file, args) => {
+        calls.push({ file, args });
+        if (file === 'ffmpeg' && args[0] === '-version') {
+          return { stdout: 'ffmpeg version mock', stderr: '' };
+        }
+        if (file === 'ffmpeg') {
+          const outPath = args[args.length - 1];
+          await fs.writeFile(outPath, fakeMp4);
+          return { stdout: '', stderr: '' };
+        }
+        if (file === 'ffprobe') {
+          return { stdout: probeOutput, stderr: '' };
+        }
+        throw new Error(`Unexpected binary: ${file}`);
+      },
+    });
+
+    try {
+      // 1. Format-level ISO6709 / location tag must reject with 415
+      await expect(sanitizeMediaBuffer(fakeMp4, 'video/mp4')).rejects.toMatchObject({
+        statusCode: 415,
+        code: 'VIDEO_SANITIZATION_UNAVAILABLE',
+      });
+
+      const ffmpegStripCall = calls.find((c) => c.file === 'ffmpeg' && c.args.includes('-map_metadata'));
+      expect(ffmpegStripCall?.args).toEqual(
+        expect.arrayContaining(['-map_metadata', '-1', '-map_metadata:s:v', '-1', '-map_metadata:s:a', '-1'])
+      );
+      const ffprobeCall = calls.find((c) => c.file === 'ffprobe');
+      expect(ffprobeCall?.args).toEqual(
+        expect.arrayContaining(['-show_entries', 'format_tags:stream_tags', '-of', 'json'])
+      );
+
+      // 2. Stream-level GPS/xyz tag must also reject with 415
+      probeOutput = JSON.stringify({
+        format: { tags: { major_brand: 'isom' } },
+        streams: [{ tags: { '©xyz': '+22.3364+077.2651/' } }],
+      });
+      await expect(sanitizeMediaBuffer(fakeMp4, 'video/mp4')).rejects.toMatchObject({
+        statusCode: 415,
+        code: 'VIDEO_SANITIZATION_UNAVAILABLE',
+      });
+
+      // 3. Clean ffprobe output passes verification
+      probeOutput = JSON.stringify({
+        format: { tags: { major_brand: 'isom' } },
+        streams: [{ tags: { language: 'und' } }],
+      });
+      const ok = await sanitizeMediaBuffer(fakeMp4, 'video/mp4');
+      expect(ok.stripped).toBe(true);
+      expect(ok.verified).toBe(true);
+      expect(ok.method).toBe('ffmpeg-map-metadata');
+
+      // Direct tag matcher covers gps/location/xyz/ISO6709/geo
+      expect(
+        findMp4LocationTagsFromFfprobeJson(
+          JSON.stringify({ format: { tags: { gps_coords: '1,2', geo_tag: 'x', clean_tag: 'y' } } })
+        )
+      ).toEqual(['gps_coords', 'geo_tag']);
+    } finally {
+      setMediaToolRunnerForTests(null);
+      resetFfmpegAvailabilityCache();
     }
   });
 });
