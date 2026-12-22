@@ -45,6 +45,14 @@ const baseSchema = z.object({
     .refine((v) => v === undefined || /^https?:\/\//.test(v), {
       message: 'S3_ENDPOINT must start with http:// or https://',
     }),
+  S3_PUBLIC_ENDPOINT: z
+    .string()
+    .optional()
+    .transform((v) => (v && v.trim() ? v.trim() : undefined))
+    .refine((v) => v === undefined || /^https?:\/\//.test(v), {
+      message: 'S3_PUBLIC_ENDPOINT must start with http:// or https://',
+    })
+    .default('http://localhost:9000'),
   S3_FORCE_PATH_STYLE: boolFlag,
 
   REDIS_URL: z

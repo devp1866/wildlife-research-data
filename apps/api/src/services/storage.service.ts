@@ -17,6 +17,9 @@ dotenv.config();
  * (e.g. local MinIO).
  */
 const s3Endpoint = process.env.S3_ENDPOINT?.trim() || undefined;
+const s3PublicEndpoint =
+  process.env.S3_PUBLIC_ENDPOINT?.trim() ||
+  (s3Endpoint ? 'http://localhost:9000' : undefined);
 const forcePathStyle =
   process.env.S3_FORCE_PATH_STYLE === 'true' || Boolean(s3Endpoint);
 
@@ -35,6 +38,23 @@ export const s3Client = new S3Client({
   maxAttempts: 4,
   retryMode: 'adaptive',
 });
+
+/**
+ * Separate S3 client used ONLY for browser-facing presigned POST URLs when a
+ * custom S3 endpoint (e.g. Docker-internal http://minio:9000) is configured so
+ * the browser receives S3_PUBLIC_ENDPOINT (e.g. http://localhost:9000).
+ */
+const presignPostClient =
+  s3PublicEndpoint && s3PublicEndpoint !== s3Endpoint && s3Endpoint
+    ? new S3Client({
+        region: process.env.AWS_REGION || 'us-east-1',
+        endpoint: s3PublicEndpoint,
+        forcePathStyle: true,
+        ...(staticCredentials ? { credentials: staticCredentials } : {}),
+        maxAttempts: 4,
+        retryMode: 'adaptive',
+      })
+    : s3Client;
 
 export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024; // 50 MB
 
@@ -61,7 +81,7 @@ export async function createMediaPresignedPost(
     throw new Error(`Unsupported MIME type for presigned upload: ${mimeType}`);
   }
 
-  return createPresignedPost(s3Client, {
+  return createPresignedPost(presignPostClient, {
     Bucket: BUCKET_NAME,
     Key: key,
     Conditions: [

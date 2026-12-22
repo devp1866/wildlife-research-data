@@ -27,6 +27,40 @@
 
 *(For local development with MinIO or dev API, set `AllowedOrigins` to `["http://localhost:3000"]`.)*
 
+### Local MinIO CORS & Public Endpoint Setup
+
+- Server-side S3 calls inside Docker Compose use `S3_ENDPOINT=http://minio:9000`.
+- Browser direct presigned POST uploads cannot resolve `minio:9000`, so the API uses `S3_PUBLIC_ENDPOINT=http://localhost:9000` (default) **exclusively** for presigned POST URLs returned to clients. Leave `S3_ENDPOINT` empty in AWS production so standard virtual-hosted AWS endpoints are used.
+- `docker-compose.yml` sets `MINIO_API_CORS_ALLOW_ORIGIN=${ALLOWED_ORIGINS:-http://localhost:3000}` on the `minio` service so browser POST uploads succeed immediately. For a standalone MinIO instance, start it with `MINIO_API_CORS_ALLOW_ORIGIN="http://localhost:3000"` (or comma-separated origins).
+
+### Running Locally With `supabase start` + `docker compose up --build`
+
+1. Start local Supabase first:
+   ```bash
+   supabase start
+   supabase db reset
+   ```
+   Copy the printed `anon key` and `service_role key` into `.env`.
+2. In `.env`, keep server-side URLs pointing to the host and browser URLs pointing to `localhost`:
+   ```env
+   SUPABASE_URL=http://host.docker.internal:54321
+   NEXT_PUBLIC_SUPABASE_URL=http://localhost:54321
+   NEXT_PUBLIC_API_URL=http://localhost:3001/api
+   S3_ENDPOINT=http://minio:9000
+   S3_PUBLIC_ENDPOINT=http://localhost:9000
+   ```
+   `docker-compose.yml` configures `extra_hosts: ["host.docker.internal:host-gateway"]` on both `api` and `worker` so this works on Linux as well as Docker Desktop.
+3. Start the full stack:
+   ```bash
+   docker compose up --build --wait
+   ```
+
+### ML Service Egress & Model Weights Strategy
+
+- `ml-service` publishes **no host ports** and is never exposed via the reverse proxy.
+- In `docker-compose.yml`, `ml-service` attaches to the `frontend` network solely for outbound HTTPS egress to download MegaDetector V6 and SpeciesNet weights on first use into the persistent named volume `ml_weights` (`/home/mluser/.cache`), keeping container images small and CI builds fast.
+- For air-gapped production deployments without egress, pre-populate and bake the weights into the image at build time (or preload the `ml_weights` volume before disconnecting egress) and remove `ml-service` from the `frontend` network.
+
 4. **IAM Role Policy (least privilege — no static keys in AWS production):**
    Grant `s3:PutObject`, `s3:GetObject`, `s3:DeleteObject`, `s3:ListBucket` scoped exclusively to your bucket ARN and `arn:aws:s3:::<bucket>/*`.
 
