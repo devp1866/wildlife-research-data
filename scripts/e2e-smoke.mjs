@@ -323,14 +323,33 @@ async function run() {
 
 async function cleanup() {
   if (projectId) {
-    await admin.rpc('delete_project_cascade_rpc', { p_project_id: projectId }).catch(() => {});
+    try {
+      await admin.rpc('delete_project_cascade_rpc', { p_project_id: projectId });
+    } catch (err) {
+      console.warn('Cleanup delete_project_cascade_rpc warning:', err?.message || err);
+    }
   }
-  if (viewerId) await admin.auth.admin.deleteUser(viewerId).catch(() => {});
-  if (researcherId) await admin.auth.admin.deleteUser(researcherId).catch(() => {});
+  if (viewerId) {
+    try {
+      await admin.auth.admin.deleteUser(viewerId);
+    } catch (err) {
+      console.warn('Cleanup viewer deleteUser warning:', err?.message || err);
+    }
+  }
+  if (researcherId) {
+    try {
+      await admin.auth.admin.deleteUser(researcherId);
+    } catch (err) {
+      console.warn('Cleanup researcher deleteUser warning:', err?.message || err);
+    }
+  }
 }
 
 try {
   await run();
+} catch (err) {
+  console.error('E2E smoke error:', err?.stack || err);
+  process.exitCode = 1;
 } finally {
   await cleanup();
 }
