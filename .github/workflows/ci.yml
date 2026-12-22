@@ -211,7 +211,13 @@ jobs:
           SUPABASE_URL: ${{ env.SMOKE_SUPABASE_URL }}
         run: |
           chmod +x scripts/smoke.sh
-          ./scripts/smoke.sh
+          if ! out=$(./scripts/smoke.sh 2>&1); then
+            echo "$out"
+            err_tail=$(printf '%s\n' "$out" | tail -n 35 | tr '\r\n' ' ')
+            echo "::error::smoke.sh failed: $err_tail"
+            exit 1
+          fi
+          echo "$out"
           docker compose exec -T ml-service curl -fsS http://127.0.0.1:8000/health
       - name: Dump logs on failure
         if: failure()
