@@ -1,6 +1,7 @@
 import { logger } from '../utils/logger';
 import { supabase } from '../db/supabase';
 import { sanitizePostgrestValue } from '../utils/security';
+import { isSpeciesSensitive } from './location-privacy.service';
 
 export interface ResolvedTaxonomy {
   scientificName: string;
@@ -209,6 +210,7 @@ export async function getOrCreateSpecies(commonName: string): Promise<{
   common_name: string;
   scientific_name: string;
   conservation_status: string | null;
+  is_sensitive?: boolean;
 }> {
   const trimmed = commonName.trim();
   if (!trimmed || trimmed === 'unknown' || trimmed === 'blank') {
@@ -223,7 +225,7 @@ export async function getOrCreateSpecies(commonName: string): Promise<{
   // 1. Search existing record by common name or scientific name
   const { data: existing } = await supabase
     .from('species')
-    .select('id, common_name, scientific_name, conservation_status')
+    .select('id, common_name, scientific_name, conservation_status, is_sensitive')
     .or(`common_name.ilike.${safeQuery},scientific_name.ilike.${safeQuery}`)
     .maybeSingle();
 
@@ -236,13 +238,19 @@ export async function getOrCreateSpecies(commonName: string): Promise<{
     if (isPlaceholder) {
       resolveTaxonomy(existing.common_name).then(async (resolved) => {
         try {
+          const nextStatus = resolved.iucnCategory || existing.conservation_status;
+          const updatePayload: Record<string, unknown> = {
+            scientific_name: resolved.canonicalName || existing.scientific_name,
+            conservation_status: nextStatus,
+            updated_at: new Date().toISOString(),
+          };
+          // Never automatically flip is_sensitive from true back to false
+          if (isSpeciesSensitive({ conservation_status: nextStatus })) {
+            updatePayload.is_sensitive = true;
+          }
           await supabase
             .from('species')
-            .update({
-              scientific_name: resolved.canonicalName || existing.scientific_name,
-              conservation_status: resolved.iucnCategory || existing.conservation_status,
-              updated_at: new Date().toISOString(),
-            })
+            .update(updatePayload)
             .eq('id', existing.id);
           logger.info(`[TaxonomyService] Enriched existing species ${existing.common_name} -> ${resolved.canonicalName} (${resolved.iucnCategory})`);
         } catch (e) {
@@ -256,6 +264,8 @@ export async function getOrCreateSpecies(commonName: string): Promise<{
 
   // 2. Resolve taxonomy via GBIF
   const resolved = await resolveTaxonomy(trimmed);
+  const resolvedStatus = resolved.iucnCategory || null;
+  const resolvedSensitive = isSpeciesSensitive({ conservation_status: resolvedStatus });
 
   // 3. Insert new enriched species record
   const { data: inserted, error } = await supabase
@@ -263,16 +273,17 @@ export async function getOrCreateSpecies(commonName: string): Promise<{
     .insert({
       common_name: trimmed.toLowerCase(),
       scientific_name: resolved.canonicalName,
-      conservation_status: resolved.iucnCategory || null,
+      conservation_status: resolvedStatus,
+      is_sensitive: resolvedSensitive,
     })
-    .select('id, common_name, scientific_name, conservation_status')
+    .select('id, common_name, scientific_name, conservation_status, is_sensitive')
     .single();
 
   if (error || !inserted) {
     // Check if concurrent insert happened
     const { data: retry } = await supabase
       .from('species')
-      .select('id, common_name, scientific_name, conservation_status')
+      .select('id, common_name, scientific_name, conservation_status, is_sensitive')
       .ilike('common_name', trimmed)
       .maybeSingle();
 
@@ -293,7 +304,7 @@ export async function batchResolveDatabaseSpecies(): Promise<{
 }> {
   const { data: speciesList, error } = await supabase
     .from('species')
-    .select('id, common_name, scientific_name, conservation_status');
+    .select('id, common_name, scientific_name, conservation_status, is_sensitive');
 
   if (error || !speciesList) return { scanned: 0, enriched: 0 };
 
@@ -308,13 +319,18 @@ export async function batchResolveDatabaseSpecies(): Promise<{
       try {
         const resolved = await resolveTaxonomy(sp.common_name);
         if (resolved.canonicalName || resolved.iucnCategory) {
+          const nextStatus = resolved.iucnCategory || sp.conservation_status;
+          const updatePayload: Record<string, unknown> = {
+            scientific_name: resolved.canonicalName || sp.scientific_name,
+            conservation_status: nextStatus,
+            updated_at: new Date().toISOString(),
+          };
+          if (isSpeciesSensitive({ conservation_status: nextStatus })) {
+            updatePayload.is_sensitive = true;
+          }
           await supabase
             .from('species')
-            .update({
-              scientific_name: resolved.canonicalName || sp.scientific_name,
-              conservation_status: resolved.iucnCategory || sp.conservation_status,
-              updated_at: new Date().toISOString(),
-            })
+            .update(updatePayload)
             .eq('id', sp.id);
           enrichedCount++;
         }
