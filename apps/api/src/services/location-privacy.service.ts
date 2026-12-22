@@ -348,29 +348,58 @@ export async function loadProjectPrivacyContext(
 }
 
 /**
+ * Derives a secret, deterministic per-project grid origin offset in [0, gridDeg)
+ * using HMAC-SHA256 keyed with OBFUSCATION_SECRET over `grid-offset:<projectId>`
+ * so camera-less cell boundaries are never public multiples of gridDeg.
+ */
+export function deriveGridOffset(
+  projectId: string,
+  gridDeg: number,
+  secret?: string
+): [number, number] {
+  if (!projectId || !projectId.trim()) {
+    throw new Error('projectId is required to derive a per-project grid offset');
+  }
+  const key = secret !== undefined ? secret : getObfuscationSecret();
+  if (Buffer.byteLength(key, 'utf8') < MIN_SECRET_BYTES) {
+    throw new Error(`Obfuscation secret must be at least ${MIN_SECRET_BYTES} bytes`);
+  }
+  const digest = crypto
+    .createHmac('sha256', key)
+    .update(`grid-offset:${projectId.trim()}`, 'utf8')
+    .digest();
+  const offsetLat = (digest.readUInt32BE(0) / 0x100000000) * gridDeg;
+  const offsetLng = (digest.readUInt32BE(4) / 0x100000000) * gridDeg;
+  return [offsetLat, offsetLng];
+}
+
+/**
  * Computes a stable per-place HMAC seed so multiple sightings at the same
- * camera or within the same coarse grid cell share one offset vector,
- * defeating N-sample centroid/averaging attacks even under GPS jitter.
+ * camera or within the same secret-offset coarse grid cell share one offset
+ * vector, defeating N-sample centroid/averaging attacks even under GPS jitter.
  */
 export function getPlaceFuzzSeed(
   lat: number,
   lng: number,
   cameraId?: string | null,
-  gridDeg?: number
+  gridDeg?: number,
+  projectId?: string | null,
+  secret?: string
 ): string {
   if (cameraId && cameraId.trim().length > 0) {
     return `place:${cameraId.trim()}`;
   }
   const g = gridDeg ?? parseGridDegConfig();
-  const cellLat = Math.floor(lat / g);
-  const cellLng = Math.floor(lng / g);
+  const [offsetLat, offsetLng] = deriveGridOffset(projectId || '', g, secret);
+  const cellLat = Math.floor((lat - offsetLat) / g);
+  const cellLng = Math.floor((lng - offsetLng) / g);
   return `cell:${cellLat},${cellLng}`;
 }
 
 /**
  * Redacts a raw point coordinate using a stable per-place seed (camera_id when
- * present, otherwise coarse grid cell `cell:<i>,<j>`) if the caller lacks
- * `view_precise_location` AND the associated species is sensitive.
+ * present, otherwise secret-offset coarse grid cell `cell:<i>,<j>`) if the caller
+ * lacks `view_precise_location` AND the associated species is sensitive.
  */
 export function redactPointForContext(
   rawLocation: unknown,
@@ -391,7 +420,7 @@ export function redactPointForContext(
 
   const [lng, lat] = parsed.coordinates;
   if (!ctx.canViewPreciseLocation && isSpeciesSensitive(species, ctx.overrides)) {
-    const seed = getPlaceFuzzSeed(lat, lng, cameraId, ctx.gridDeg);
+    const seed = getPlaceFuzzSeed(lat, lng, cameraId, ctx.gridDeg, ctx.projectId);
     const [fuzzedLat, fuzzedLng] = fuzzCoordinates(lat, lng, seed, {
       minRadiusM: ctx.minRadiusM,
       maxRadiusM: ctx.maxRadiusM,

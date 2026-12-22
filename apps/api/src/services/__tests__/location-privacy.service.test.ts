@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import {
   assertObfuscationConfig,
   coarsenBoundingBox,
+  deriveGridOffset,
   expandBoundingBoxForRedaction,
   fuzzCoordinates,
   getPlaceFuzzSeed,
@@ -150,14 +151,44 @@ describe('location-privacy.service', () => {
     expect(camRedacted.location).toEqual(redacted.location);
     expect(haversineDistanceMeters(ORIG_LAT, ORIG_LNG, camRedacted.lat!, camRedacted.lng!)).toBeGreaterThanOrEqual(2000);
 
-    // Without camera_id, snaps to coarse grid cell:i,j (default 0.05 deg)
-    expect(getPlaceFuzzSeed(ORIG_LAT, ORIG_LNG, null)).toBe(
-      `cell:${Math.floor(ORIG_LAT / 0.05)},${Math.floor(ORIG_LNG / 0.05)}`
+    // Without camera_id, snaps to secret-offset coarse grid cell:i,j (default 0.05 deg)
+    const [offLat, offLng] = deriveGridOffset('p1', 0.05, SECRET_A);
+    expect(getPlaceFuzzSeed(ORIG_LAT, ORIG_LNG, null, 0.05, 'p1', SECRET_A)).toBe(
+      `cell:${Math.floor((ORIG_LAT - offLat) / 0.05)},${Math.floor((ORIG_LNG - offLng) / 0.05)}`
     );
     const unlinkedA = redactPointForContext(rawPoint, null, tiger, restrictedCtx);
     const unlinkedB = redactPointForContext(rawPoint, undefined, tiger, restrictedCtx);
     expect(unlinkedA.location).toEqual(unlinkedB.location);
     expect(haversineDistanceMeters(ORIG_LAT, ORIG_LNG, unlinkedA.lat!, unlinkedA.lng!)).toBeGreaterThanOrEqual(2000);
+  });
+
+  it('uses a secret per-project grid offset so edges are not multiples of G and differ across projects', () => {
+    const g = 0.05;
+    const [offLatA, offLngA] = deriveGridOffset('proj-alpha', g, SECRET_A);
+    const [offLatB, offLngB] = deriveGridOffset('proj-beta', g, SECRET_A);
+    const [offLatOtherSecret, offLngOtherSecret] = deriveGridOffset('proj-alpha', g, SECRET_B);
+
+    // Deterministic for same project + secret
+    expect(deriveGridOffset('proj-alpha', g, SECRET_A)).toEqual([offLatA, offLngA]);
+    // Offsets lie strictly inside [0, G) and are not public multiples of G
+    expect(offLatA).toBeGreaterThan(0);
+    expect(offLatA).toBeLessThan(g);
+    expect(offLngA).toBeGreaterThan(0);
+    expect(offLngA).toBeLessThan(g);
+    // Distinct across projects and secrets
+    expect([offLatA, offLngA]).not.toEqual([offLatB, offLngB]);
+    expect([offLatA, offLngA]).not.toEqual([offLatOtherSecret, offLngOtherSecret]);
+
+    // Find a coordinate right across project A's shifted boundary (not a multiple of g)
+    const boundaryLat = 22.3 + offLatA;
+    const seedBelow = getPlaceFuzzSeed(boundaryLat - 0.0001, 77.26, null, g, 'proj-alpha', SECRET_A);
+    const seedAbove = getPlaceFuzzSeed(boundaryLat + 0.0001, 77.26, null, g, 'proj-alpha', SECRET_A);
+    expect(seedBelow).not.toBe(seedAbove);
+
+    // In project B, those two closely-spaced points don't cross project B's edge
+    const seedB1 = getPlaceFuzzSeed(boundaryLat - 0.0001, 77.26, null, g, 'proj-beta', SECRET_A);
+    const seedB2 = getPlaceFuzzSeed(boundaryLat + 0.0001, 77.26, null, g, 'proj-beta', SECRET_A);
+    expect(seedB1).toBe(seedB2);
   });
 
   it('snaps camera-less sightings with 10m/30m Gaussian jitter to one grid cell and defeats averaging attacks', () => {
@@ -171,16 +202,25 @@ describe('location-privacy.service', () => {
       gridDeg: 0.05,
     };
     const tiger = { id: 'sp-tiger', conservation_status: 'EN', is_sensitive: true };
-    // Center of a 0.05-deg grid cell (22.30..22.35, 77.25..77.30)
-    const centerLat = 22.325;
-    const centerLng = 77.275;
+    const [offLat, offLng] = deriveGridOffset('p1', 0.05, SECRET_A);
+    // Pick the interior center of a shifted cell so 10-30m jitter stays inside one cell
+    const cellLatBase = 22.3 + offLat;
+    const cellLngBase = 77.25 + offLng;
+    const centerLat = cellLatBase + 0.025;
+    const centerLng = cellLngBase + 0.025;
 
-    // Two distinct points in the same cell share the exact same seed and offset vector
-    const p1 = redactPointForContext({ type: 'Point', coordinates: [77.261, 22.312] }, null, tiger, restrictedCtx);
-    const p2 = redactPointForContext({ type: 'Point', coordinates: [77.289, 22.338] }, null, tiger, restrictedCtx);
-    expect(getPlaceFuzzSeed(22.312, 77.261, null, 0.05)).toBe(getPlaceFuzzSeed(22.338, 77.289, null, 0.05));
-    expect(p1.lat! - 22.312).toBeCloseTo(p2.lat! - 22.338, 4);
-    expect(p1.lng! - 77.261).toBeCloseTo(p2.lng! - 77.289, 4);
+    // Two distinct points in the same offset cell share the exact same seed and offset vector
+    const pt1Lat = cellLatBase + 0.01;
+    const pt1Lng = cellLngBase + 0.01;
+    const pt2Lat = cellLatBase + 0.04;
+    const pt2Lng = cellLngBase + 0.04;
+    const p1 = redactPointForContext({ type: 'Point', coordinates: [pt1Lng, pt1Lat] }, null, tiger, restrictedCtx);
+    const p2 = redactPointForContext({ type: 'Point', coordinates: [pt2Lng, pt2Lat] }, null, tiger, restrictedCtx);
+    expect(getPlaceFuzzSeed(pt1Lat, pt1Lng, null, 0.05, 'p1', SECRET_A)).toBe(
+      getPlaceFuzzSeed(pt2Lat, pt2Lng, null, 0.05, 'p1', SECRET_A)
+    );
+    expect(p1.lat! - pt1Lat).toBeCloseTo(p2.lat! - pt2Lat, 4);
+    expect(p1.lng! - pt1Lng).toBeCloseTo(p2.lng! - pt2Lng, 4);
 
     // Deterministic LCG + Box-Muller Gaussian PRNG
     let seed = 42;
@@ -208,9 +248,11 @@ describe('location-privacy.service', () => {
       expect(haversineDistanceMeters(centerLat, centerLng, meanLat, meanLng)).toBeGreaterThanOrEqual(2000);
     }
 
-    // Custom OBFUSCATION_GRID_DEG changes grid cell deterministically
-    expect(getPlaceFuzzSeed(22.325, 77.275, null, 0.1)).toBe('cell:223,772');
-    expect(getPlaceFuzzSeed(22.325, 77.275, null, 0.1)).toBe('cell:223,772');
+    // Custom OBFUSCATION_GRID_DEG stays deterministic for same project & secret
+    const s1 = getPlaceFuzzSeed(22.325, 77.275, null, 0.1, 'p1', SECRET_A);
+    const s2 = getPlaceFuzzSeed(22.325, 77.275, null, 0.1, 'p1', SECRET_A);
+    expect(s1).toBe(s2);
+    expect(s1).toMatch(/^cell:-?\d+,-?\d+$/);
   });
 
   it('defeats averaging attacks: 1,000 sightings at one camera share one point and mean stays >= minRadius from truth', () => {
