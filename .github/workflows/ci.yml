@@ -105,6 +105,7 @@ jobs:
         run: |
           supabase start
           supabase db reset
+          supabase test db
       - name: Prepare .env from running Supabase + ephemeral test keys
         run: |
           supabase status -o env > /tmp/supabase.env
