@@ -121,6 +121,24 @@ jobs:
             exit 1
           fi
           echo "$out"
+      - name: Verify schema & security invariants (scripts/verify-schema.sql)
+        run: |
+          supabase status -o env > /tmp/sb_verify.env
+          DB_URL=$(grep '^DB_URL=' /tmp/sb_verify.env | cut -d= -f2- | tr -d '"')
+          if [ -z "$DB_URL" ]; then
+            DB_URL="postgresql://postgres:postgres@127.0.0.1:54322/postgres"
+          fi
+          OUT=$(psql "$DB_URL" -v ON_ERROR_STOP=1 -At -F '|' -f scripts/verify-schema.sql)
+          echo "$OUT"
+          if [ -z "$OUT" ]; then
+            echo "::error::verify-schema.sql returned zero rows"
+            exit 1
+          fi
+          FAILS=$(printf '%s\n' "$OUT" | awk -F'|' '$2 != "PASS" { print }')
+          if [ -n "$FAILS" ]; then
+            echo "::error::verify-schema.sql reported non-PASS checks: $(printf '%s' "$FAILS" | tr '\n' ' ')"
+            exit 1
+          fi
       - name: Run pgTAP DB tests (supabase test db)
         run: |
           if ! out=$(supabase test db 2>&1); then
