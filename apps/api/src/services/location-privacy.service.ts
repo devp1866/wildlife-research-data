@@ -21,6 +21,7 @@ export const PRECISE_LOCATION_PERMISSION = 'view_precise_location' as const;
 const EARTH_RADIUS_M = 6_371_008.8;
 const DEFAULT_MIN_RADIUS_M = 2000;
 const DEFAULT_MAX_RADIUS_M = 5000;
+const DEFAULT_GRID_DEG = 0.05;
 const MIN_SECRET_BYTES = 32;
 const SENSITIVE_STATUSES = new Set(['CR', 'EN', 'VU']);
 
@@ -43,6 +44,7 @@ export interface ProjectPrivacyContext {
   overrides: SensitiveSpeciesOverrides;
   minRadiusM: number;
   maxRadiusM: number;
+  gridDeg?: number;
 }
 
 export interface FuzzOptions {
@@ -91,12 +93,24 @@ function parseRadiusConfig(): { minRadiusM: number; maxRadiusM: number } {
   return { minRadiusM, maxRadiusM };
 }
 
+function parseGridDegConfig(): number {
+  const raw = process.env.OBFUSCATION_GRID_DEG;
+  const gridDeg = raw !== undefined && raw !== '' ? Number(raw) : DEFAULT_GRID_DEG;
+  if (!Number.isFinite(gridDeg) || gridDeg < 0.005 || gridDeg > 1.0) {
+    throw new Error(
+      'Invalid OBFUSCATION_GRID_DEG configuration (expected finite number between 0.005 and 1.0).'
+    );
+  }
+  return gridDeg;
+}
+
 /**
  * Validates obfuscation configuration at startup.
  * In production, refuses to start unless OBFUSCATION_SECRET is set and >= 32 bytes.
  */
 export function assertObfuscationConfig(): void {
   parseRadiusConfig();
+  parseGridDegConfig();
   const isProd = process.env.NODE_ENV === 'production';
   const secret = process.env.OBFUSCATION_SECRET || '';
   if (isProd) {
@@ -301,6 +315,7 @@ export async function loadProjectPrivacyContext(
   fallbackRole?: string
 ): Promise<ProjectPrivacyContext> {
   const { minRadiusM, maxRadiusM } = parseRadiusConfig();
+  const gridDeg = parseGridDegConfig();
 
   const [permData, projectRes] = await Promise.all([
     userId ? resolveAllPermissions(userId, projectId) : Promise.resolve(null),
@@ -328,28 +343,33 @@ export async function loadProjectPrivacyContext(
     overrides: normalizeSensitiveOverrides(projectRes.data?.sensitive_species_overrides),
     minRadiusM,
     maxRadiusM,
+    gridDeg,
   };
 }
 
 /**
  * Computes a stable per-place HMAC seed so multiple sightings at the same
- * camera or coordinate grid cell map to the exact same fuzzed location,
- * defeating N-sample centroid/averaging attacks.
+ * camera or within the same coarse grid cell share one offset vector,
+ * defeating N-sample centroid/averaging attacks even under GPS jitter.
  */
 export function getPlaceFuzzSeed(
   lat: number,
   lng: number,
-  cameraId?: string | null
+  cameraId?: string | null,
+  gridDeg?: number
 ): string {
   if (cameraId && cameraId.trim().length > 0) {
     return `place:${cameraId.trim()}`;
   }
-  return `place:${lat.toFixed(4)},${lng.toFixed(4)}`;
+  const g = gridDeg ?? parseGridDegConfig();
+  const cellLat = Math.floor(lat / g);
+  const cellLng = Math.floor(lng / g);
+  return `cell:${cellLat},${cellLng}`;
 }
 
 /**
  * Redacts a raw point coordinate using a stable per-place seed (camera_id when
- * present, otherwise rounded true coordinates) if the caller lacks
+ * present, otherwise coarse grid cell `cell:<i>,<j>`) if the caller lacks
  * `view_precise_location` AND the associated species is sensitive.
  */
 export function redactPointForContext(
@@ -371,7 +391,7 @@ export function redactPointForContext(
 
   const [lng, lat] = parsed.coordinates;
   if (!ctx.canViewPreciseLocation && isSpeciesSensitive(species, ctx.overrides)) {
-    const seed = getPlaceFuzzSeed(lat, lng, cameraId);
+    const seed = getPlaceFuzzSeed(lat, lng, cameraId, ctx.gridDeg);
     const [fuzzedLat, fuzzedLng] = fuzzCoordinates(lat, lng, seed, {
       minRadiusM: ctx.minRadiusM,
       maxRadiusM: ctx.maxRadiusM,

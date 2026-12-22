@@ -25,6 +25,7 @@ describe('location-privacy.service', () => {
     process.env = { ...originalEnv };
     delete process.env.OBFUSCATION_MIN_RADIUS_M;
     delete process.env.OBFUSCATION_MAX_RADIUS_M;
+    delete process.env.OBFUSCATION_GRID_DEG;
   });
 
   afterEach(() => {
@@ -149,12 +150,67 @@ describe('location-privacy.service', () => {
     expect(camRedacted.location).toEqual(redacted.location);
     expect(haversineDistanceMeters(ORIG_LAT, ORIG_LNG, camRedacted.lat!, camRedacted.lng!)).toBeGreaterThanOrEqual(2000);
 
-    // Without camera_id, uses rounded coordinate seed place:lat,lng so identical spots share one point
-    expect(getPlaceFuzzSeed(ORIG_LAT, ORIG_LNG, null)).toBe(`place:${ORIG_LAT.toFixed(4)},${ORIG_LNG.toFixed(4)}`);
+    // Without camera_id, snaps to coarse grid cell:i,j (default 0.05 deg)
+    expect(getPlaceFuzzSeed(ORIG_LAT, ORIG_LNG, null)).toBe(
+      `cell:${Math.floor(ORIG_LAT / 0.05)},${Math.floor(ORIG_LNG / 0.05)}`
+    );
     const unlinkedA = redactPointForContext(rawPoint, null, tiger, restrictedCtx);
     const unlinkedB = redactPointForContext(rawPoint, undefined, tiger, restrictedCtx);
     expect(unlinkedA.location).toEqual(unlinkedB.location);
     expect(haversineDistanceMeters(ORIG_LAT, ORIG_LNG, unlinkedA.lat!, unlinkedA.lng!)).toBeGreaterThanOrEqual(2000);
+  });
+
+  it('snaps camera-less sightings with 10m/30m Gaussian jitter to one grid cell and defeats averaging attacks', () => {
+    process.env.OBFUSCATION_SECRET = SECRET_A;
+    const restrictedCtx: ProjectPrivacyContext = {
+      projectId: 'p1',
+      canViewPreciseLocation: false,
+      overrides: { include_species_ids: [], exclude_species_ids: [] },
+      minRadiusM: 2000,
+      maxRadiusM: 5000,
+      gridDeg: 0.05,
+    };
+    const tiger = { id: 'sp-tiger', conservation_status: 'EN', is_sensitive: true };
+    // Center of a 0.05-deg grid cell (22.30..22.35, 77.25..77.30)
+    const centerLat = 22.325;
+    const centerLng = 77.275;
+
+    // Two distinct points in the same cell share the exact same seed and offset vector
+    const p1 = redactPointForContext({ type: 'Point', coordinates: [77.261, 22.312] }, null, tiger, restrictedCtx);
+    const p2 = redactPointForContext({ type: 'Point', coordinates: [77.289, 22.338] }, null, tiger, restrictedCtx);
+    expect(getPlaceFuzzSeed(22.312, 77.261, null, 0.05)).toBe(getPlaceFuzzSeed(22.338, 77.289, null, 0.05));
+    expect(p1.lat! - 22.312).toBeCloseTo(p2.lat! - 22.338, 4);
+    expect(p1.lng! - 77.261).toBeCloseTo(p2.lng! - 77.289, 4);
+
+    // Deterministic LCG + Box-Muller Gaussian PRNG
+    let seed = 42;
+    const rand = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return (seed + 1) / 4294967297;
+    };
+    const gaussian = () => Math.sqrt(-2 * Math.log(rand())) * Math.cos(2 * Math.PI * rand());
+
+    for (const sigmaM of [10, 30]) {
+      const mPerDegLat = 111_320;
+      const mPerDegLng = mPerDegLat * Math.cos((centerLat * Math.PI) / 180);
+      let sumLat = 0;
+      let sumLng = 0;
+      const count = 1000;
+      for (let i = 0; i < count; i++) {
+        const jLat = centerLat + (gaussian() * sigmaM) / mPerDegLat;
+        const jLng = centerLng + (gaussian() * sigmaM) / mPerDegLng;
+        const r = redactPointForContext({ type: 'Point', coordinates: [jLng, jLat] }, null, tiger, restrictedCtx);
+        sumLat += r.lat!;
+        sumLng += r.lng!;
+      }
+      const meanLat = sumLat / count;
+      const meanLng = sumLng / count;
+      expect(haversineDistanceMeters(centerLat, centerLng, meanLat, meanLng)).toBeGreaterThanOrEqual(2000);
+    }
+
+    // Custom OBFUSCATION_GRID_DEG changes grid cell deterministically
+    expect(getPlaceFuzzSeed(22.325, 77.275, null, 0.1)).toBe('cell:223,772');
+    expect(getPlaceFuzzSeed(22.325, 77.275, null, 0.1)).toBe('cell:223,772');
   });
 
   it('defeats averaging attacks: 1,000 sightings at one camera share one point and mean stays >= minRadius from truth', () => {

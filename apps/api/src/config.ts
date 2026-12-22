@@ -75,6 +75,7 @@ const baseSchema = z.object({
   OBFUSCATION_SECRET: z.string().optional().default(''),
   OBFUSCATION_MIN_RADIUS_M: z.coerce.number().finite().min(100).max(50000).default(2000),
   OBFUSCATION_MAX_RADIUS_M: z.coerce.number().finite().min(100).max(50000).default(5000),
+  OBFUSCATION_GRID_DEG: z.coerce.number().finite().min(0.005).max(1.0).default(0.05),
 
   CERT_SIGNING_PRIVATE_KEY: z.string().optional().default(''),
   CERT_SIGNING_KEY_ID: z.string().optional().default(''),
