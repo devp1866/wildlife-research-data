@@ -6,8 +6,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 
-const require = createRequire(import.meta.url);
-const sharp = require(path.resolve(process.cwd(), 'apps/api/node_modules/sharp'));
+const require = createRequire(path.resolve(process.cwd(), 'apps/api/package.json'));
+const sharp = require('sharp');
 
 const outDir = path.resolve(process.cwd(), 'demo-samples');
 fs.mkdirSync(outDir, { recursive: true });

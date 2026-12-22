@@ -20,9 +20,9 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 
-const require = createRequire(import.meta.url);
-const { createClient } = require(path.resolve(process.cwd(), 'apps/api/node_modules/@supabase/supabase-js'));
-const exifr = require(path.resolve(process.cwd(), 'apps/api/node_modules/exifr'));
+const require = createRequire(path.resolve(process.cwd(), 'apps/api/package.json'));
+const { createClient } = require('@supabase/supabase-js');
+const exifr = require('exifr');
 
 const API_URL = (process.env.API_URL || 'http://127.0.0.1:3001').replace(/\/$/, '');
 const SUPABASE_URL = process.env.SUPABASE_URL || 'http://127.0.0.1:54321';

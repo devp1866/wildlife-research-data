@@ -67,8 +67,10 @@ jobs:
       - run: ruff check app tests
       - run: pytest
       # speciesnet (including latest 5.0.6) caps setuptools<82, blocking upgrade to 83+/84.1+.
-      # Ignore only those two setuptools advisories; keep pip-audit blocking on everything else.
-      - run: pip-audit -r requirements.txt --ignore-vuln PYSEC-2026-3447 --ignore-vuln GHSA-xmj3-9gf7-h52w
+      # Pillow 13.0.0 CVE-2026-137940 has no fix on PyPI yet (13.1.0 pending); formally
+      # risk-accepted under DEC-008 in docs/DECISIONS.md (review date 2027-01-22).
+      # Keep pip-audit strictly blocking on every other vulnerability.
+      - run: pip-audit -r requirements.txt --ignore-vuln PYSEC-2026-3447 --ignore-vuln GHSA-xmj3-9gf7-h52w --ignore-vuln CVE-2026-137940
 
   docker-build:
     name: Docker Compose Build Check

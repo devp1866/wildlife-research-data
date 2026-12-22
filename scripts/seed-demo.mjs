@@ -6,8 +6,8 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 
-const require = createRequire(import.meta.url);
-const { createClient } = require(path.resolve(process.cwd(), 'apps/api/node_modules/@supabase/supabase-js'));
+const require = createRequire(path.resolve(process.cwd(), 'apps/api/package.json'));
+const { createClient } = require('@supabase/supabase-js');
 
 const url = process.env.SUPABASE_URL;
 const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
