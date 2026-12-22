@@ -165,7 +165,7 @@ export const exportSightings = async (req: AuthenticatedRequest, res: Response, 
 
       for (const sighting of sightingsData) {
         const metadata = (sighting.metadata as Record<string, any>) || {};
-        const redacted = redactPointForContext(sighting.location, sighting.id, sighting.species, privacyCtx);
+        const redacted = redactPointForContext(sighting.location, sighting.camera_id, sighting.species, privacyCtx);
         const latStr = redacted.lat !== null ? redacted.lat.toFixed(6) : '';
         const lngStr = redacted.lng !== null ? redacted.lng.toFixed(6) : '';
         const uncertaintyStr = redacted.location
@@ -221,7 +221,7 @@ export const exportSightings = async (req: AuthenticatedRequest, res: Response, 
     // ── 2. GeoJSON FeatureCollection (GIS / QGIS / ArcGIS Standard) ──
     if (format === 'geojson') {
       const features = sightingsData.map(s => {
-        const redacted = redactPointForContext(s.location, s.id, s.species, privacyCtx);
+        const redacted = redactPointForContext(s.location, s.camera_id, s.species, privacyCtx);
         const coords = redacted.location?.coordinates ?? null;
         const isObfuscated = redacted.isObfuscated;
         const meta = (s.metadata as Record<string, any>) || {};
@@ -289,7 +289,7 @@ export const exportSightings = async (req: AuthenticatedRequest, res: Response, 
 
       const placemarks = sightingsData
         .map(s => {
-          const redacted = redactPointForContext(s.location, s.id, s.species, privacyCtx);
+          const redacted = redactPointForContext(s.location, s.camera_id, s.species, privacyCtx);
           if (redacted.lat === null || redacted.lng === null) return null;
           const speciesName = s.species?.common_name || s.status;
           const meta = (s.metadata as Record<string, any>) || {};
@@ -437,7 +437,7 @@ export const exportSightings = async (req: AuthenticatedRequest, res: Response, 
         
       const cameraName = sighting.cameras?.name || '';
       const cameraIsDemo = sighting.cameras?.is_demo ? ' [Demo]' : '';
-      const redacted = redactPointForContext(sighting.location, sighting.id, sighting.species, privacyCtx);
+      const redacted = redactPointForContext(sighting.location, sighting.camera_id, sighting.species, privacyCtx);
       const coordinates = redacted.lat !== null && redacted.lng !== null
         ? `${redacted.lat.toFixed(6)}, ${redacted.lng.toFixed(6)}${redacted.isObfuscated ? ' [Protected]' : ''}`
         : '';

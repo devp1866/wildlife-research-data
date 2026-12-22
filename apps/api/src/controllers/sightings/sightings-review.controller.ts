@@ -100,7 +100,7 @@ export const verifySighting = async (req: AuthenticatedRequest, res: Response, n
       query = query.eq('version', version);
     }
 
-    const { data, error } = await query.select('*, species ( id, common_name, scientific_name, conservation_status )');
+    const { data, error } = await query.select('*, species ( id, common_name, scientific_name, conservation_status, is_sensitive )');
 
     if (error) throw error;
 
@@ -146,7 +146,7 @@ export const verifySighting = async (req: AuthenticatedRequest, res: Response, n
       });
     }
     const redactedVerified = verifiedResult
-      ? redactPointForContext(verifiedResult.location, verifiedResult.id, verifiedResult.species, privacyCtx)
+      ? redactPointForContext(verifiedResult.location, verifiedResult.camera_id, verifiedResult.species, privacyCtx)
       : null;
     res.json({
       data: verifiedResult
@@ -357,7 +357,7 @@ export const updateSighting = async (req: AuthenticatedRequest, res: Response, n
       const spForCheck = updatedRow.species_id
         ? (await supabase.from('species').select('id, conservation_status, is_sensitive').eq('id', updatedRow.species_id).maybeSingle()).data
         : null;
-      const redactedUpdated = redactPointForContext(updatedRow.location, updatedRow.id, spForCheck, privacyCtx);
+      const redactedUpdated = redactPointForContext(updatedRow.location, updatedRow.camera_id, spForCheck, privacyCtx);
       return res.json({
         data: {
           ...updatedRow,

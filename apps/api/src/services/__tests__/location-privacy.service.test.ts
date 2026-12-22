@@ -4,6 +4,7 @@ import {
   coarsenBoundingBox,
   expandBoundingBoxForRedaction,
   fuzzCoordinates,
+  getPlaceFuzzSeed,
   haversineDistanceMeters,
   isSpeciesSensitive,
   redactCameraLocationForContext,
@@ -129,23 +130,63 @@ describe('location-privacy.service', () => {
     const tiger = { id: 'sp-tiger', conservation_status: 'EN', is_sensitive: true };
     const deer = { id: 'sp-deer', conservation_status: 'LC', is_sensitive: false };
 
-    const redacted = redactPointForContext(rawPoint, SIGHTING_ID, tiger, restrictedCtx);
+    const redacted = redactPointForContext(rawPoint, 'cam-1', tiger, restrictedCtx);
     expect(redacted.isObfuscated).toBe(true);
     expect(redacted.uncertaintyMeters).toBe(5000);
     expect(haversineDistanceMeters(ORIG_LAT, ORIG_LNG, redacted.lat!, redacted.lng!)).toBeGreaterThanOrEqual(2000);
 
-    const allowed = redactPointForContext(rawPoint, SIGHTING_ID, tiger, privilegedCtx);
+    const allowed = redactPointForContext(rawPoint, 'cam-1', tiger, privilegedCtx);
     expect(allowed.isObfuscated).toBe(false);
     expect(allowed.lat).toBe(ORIG_LAT);
     expect(allowed.lng).toBe(ORIG_LNG);
 
-    const nonSensitive = redactPointForContext(rawPoint, SIGHTING_ID, deer, restrictedCtx);
+    const nonSensitive = redactPointForContext(rawPoint, 'cam-1', deer, restrictedCtx);
     expect(nonSensitive.isObfuscated).toBe(false);
     expect(nonSensitive.lat).toBe(ORIG_LAT);
 
     const camRedacted = redactCameraLocationForContext(rawPoint, 'cam-1', new Set(['cam-1']), restrictedCtx);
     expect(camRedacted.isObfuscated).toBe(true);
+    expect(camRedacted.location).toEqual(redacted.location);
     expect(haversineDistanceMeters(ORIG_LAT, ORIG_LNG, camRedacted.lat!, camRedacted.lng!)).toBeGreaterThanOrEqual(2000);
+
+    // Without camera_id, uses rounded coordinate seed place:lat,lng so identical spots share one point
+    expect(getPlaceFuzzSeed(ORIG_LAT, ORIG_LNG, null)).toBe(`place:${ORIG_LAT.toFixed(4)},${ORIG_LNG.toFixed(4)}`);
+    const unlinkedA = redactPointForContext(rawPoint, null, tiger, restrictedCtx);
+    const unlinkedB = redactPointForContext(rawPoint, undefined, tiger, restrictedCtx);
+    expect(unlinkedA.location).toEqual(unlinkedB.location);
+    expect(haversineDistanceMeters(ORIG_LAT, ORIG_LNG, unlinkedA.lat!, unlinkedA.lng!)).toBeGreaterThanOrEqual(2000);
+  });
+
+  it('defeats averaging attacks: 1,000 sightings at one camera share one point and mean stays >= minRadius from truth', () => {
+    process.env.OBFUSCATION_SECRET = SECRET_A;
+    const restrictedCtx: ProjectPrivacyContext = {
+      projectId: 'p1',
+      canViewPreciseLocation: false,
+      overrides: { include_species_ids: [], exclude_species_ids: [] },
+      minRadiusM: 2000,
+      maxRadiusM: 5000,
+    };
+    const rawPoint = { type: 'Point', coordinates: [ORIG_LNG, ORIG_LAT] };
+    const tiger = { id: 'sp-tiger', conservation_status: 'EN', is_sensitive: true };
+    const cameraId = 'cam-averaging-test';
+
+    const points: Array<[number, number]> = [];
+    for (let i = 0; i < 1000; i++) {
+      // Simulate 1,000 distinct sighting IDs all recorded by the same camera
+      const res = redactPointForContext(rawPoint, cameraId, tiger, restrictedCtx);
+      points.push([res.lat!, res.lng!]);
+    }
+
+    const uniquePoints = new Set(points.map(([la, ln]) => `${la},${ln}`));
+    expect(uniquePoints.size).toBe(1);
+
+    const meanLat = points.reduce((sum, p) => sum + p[0], 0) / points.length;
+    const meanLng = points.reduce((sum, p) => sum + p[1], 0) / points.length;
+    expect(haversineDistanceMeters(ORIG_LAT, ORIG_LNG, meanLat, meanLng)).toBeGreaterThanOrEqual(2000);
+
+    // Camera marker shares the exact same fuzzed coordinates as its sightings
+    const camRedacted = redactCameraLocationForContext(rawPoint, cameraId, new Set([cameraId]), restrictedCtx);
+    expect([camRedacted.lat, camRedacted.lng]).toEqual(points[0]);
   });
 
   it('expands bbox for restricted queries and coarsens certificate bounding boxes', () => {

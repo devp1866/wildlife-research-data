@@ -287,7 +287,7 @@ export const createManualSighting = async (req: AuthenticatedRequest, res: Respo
     const spForCheck = sighting.species_id
       ? (await supabase.from('species').select('id, conservation_status, is_sensitive').eq('id', sighting.species_id).maybeSingle()).data
       : null;
-    const redactedCreated = redactPointForContext(sighting.location, sighting.id, spForCheck, privacyCtx);
+    const redactedCreated = redactPointForContext(sighting.location, sighting.camera_id, spForCheck, privacyCtx);
     void publishProjectEvent(projectId, {
       type: 'sighting.created',
       sightingId: sighting.id,
@@ -345,7 +345,7 @@ export const copySighting = async (req: AuthenticatedRequest, res: Response, nex
     const spForCheck = copy.species_id
       ? (await supabase.from('species').select('id, conservation_status, is_sensitive').eq('id', copy.species_id).maybeSingle()).data
       : null;
-    const redactedCopy = redactPointForContext(copy.location, copy.id, spForCheck, privacyCtx);
+    const redactedCopy = redactPointForContext(copy.location, copy.camera_id, spForCheck, privacyCtx);
     res.status(201).json({
       data: {
         ...copy,

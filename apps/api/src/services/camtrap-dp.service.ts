@@ -194,7 +194,7 @@ export async function streamCamtrapDpPackage(
 
     const spWithId = { ...sp, id: sp?.id || s.species_id };
     if (s.location) {
-      const redacted = redactPointForContext(s.location, s.id, spWithId, privacyCtx);
+      const redacted = redactPointForContext(s.location, s.camera_id, spWithId, privacyCtx);
       lat = redacted.lat;
       lng = redacted.lng;
       isObfuscated = redacted.isObfuscated;

@@ -53,6 +53,7 @@ export const getMapSightings = async (req: AuthenticatedRequest, res: Response, 
       .from('sightings')
       .select(`
         id,
+        camera_id,
         status,
         s3_object_key,
         timestamp,
@@ -132,7 +133,7 @@ export const getMapSightings = async (req: AuthenticatedRequest, res: Response, 
     const points = (sightings || []).map((s: Record<string, unknown>) => {
       const meta = s.metadata as Record<string, unknown> | null;
       const speciesInfo = s.species as { id?: string; common_name?: string; conservation_status?: string; is_sensitive?: boolean | null } | null;
-      const redacted = redactPointForContext(s.location, s.id as string, speciesInfo, privacyCtx);
+      const redacted = redactPointForContext(s.location, s.camera_id as string | null, speciesInfo, privacyCtx);
 
       return {
         id: s.id,
@@ -191,7 +192,7 @@ export const getMapSightingDetail = async (req: AuthenticatedRequest, res: Respo
 
     const privacyCtx = await loadProjectPrivacyContext(req.user?.id, projectId, req.userRole);
     const speciesInfo = sighting.species as { id?: string; conservation_status?: string | null; is_sensitive?: boolean | null } | null;
-    const redactedSighting = redactPointForContext(sighting.location, sighting.id, speciesInfo, privacyCtx);
+    const redactedSighting = redactPointForContext(sighting.location, sighting.camera_id, speciesInfo, privacyCtx);
 
     let camLoc = sighting.cameras?.location ? parseWkbPoint(sighting.cameras.location) || sighting.cameras.location : null;
     let isObfuscated = redactedSighting.isObfuscated;
@@ -240,6 +241,7 @@ export const exportMapGeoJSON = async (req: AuthenticatedRequest, res: Response,
       .from('sightings')
       .select(`
         id,
+        camera_id,
         status,
         s3_object_key,
         timestamp,
@@ -307,7 +309,7 @@ export const exportMapGeoJSON = async (req: AuthenticatedRequest, res: Response,
       const meta = s.metadata as Record<string, unknown> | null;
       const speciesInfo = s.species as { id?: string; common_name?: string; scientific_name?: string; conservation_status?: string | null; is_sensitive?: boolean | null } | null;
       const cameraInfo = s.cameras as { name?: string; is_demo?: boolean } | null;
-      const redacted = redactPointForContext(s.location, s.id as string, speciesInfo, privacyCtx);
+      const redacted = redactPointForContext(s.location, s.camera_id as string | null, speciesInfo, privacyCtx);
 
       return {
         type: 'Feature',

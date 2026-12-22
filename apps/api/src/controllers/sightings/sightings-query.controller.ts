@@ -148,7 +148,7 @@ export const getSightings = async (req: AuthenticatedRequest, res: Response, nex
 
       const redacted = redactPointForContext(
         rest.location,
-        s.id,
+        rest.camera_id,
         s.species,
         privacyCtx
       );
@@ -225,7 +225,7 @@ export const getNeedsReviewSightings = async (req: AuthenticatedRequest, res: Re
             mediaUrl = await getPresignedDownloadUrl(s.s3_object_key);
           } catch { /* skip failed URLs */ }
         }
-        const redacted = redactPointForContext(s.location, s.id, s.species, privacyCtx);
+        const redacted = redactPointForContext(s.location, s.camera_id, s.species, privacyCtx);
         const redactedCamera =
           redacted.isObfuscated && s.cameras && 'location' in s.cameras
             ? { ...s.cameras, location: redacted.location }

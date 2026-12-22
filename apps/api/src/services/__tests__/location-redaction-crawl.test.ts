@@ -1,7 +1,39 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import zlib from 'node:zlib';
 import express from 'express';
 import request from 'supertest';
 import ExcelJS from 'exceljs';
+
+function readZipEntries(zipBuf: Buffer): Record<string, string> {
+  const entries: Record<string, string> = {};
+  let offset = 0;
+  while (offset + 30 <= zipBuf.length) {
+    const sig = zipBuf.readUInt32LE(offset);
+    if (sig !== 0x04034b50) break;
+    const method = zipBuf.readUInt16LE(offset + 8);
+    const compSize = zipBuf.readUInt32LE(offset + 18);
+    const nameLen = zipBuf.readUInt16LE(offset + 26);
+    const extraLen = zipBuf.readUInt16LE(offset + 28);
+    const name = zipBuf.subarray(offset + 30, offset + 30 + nameLen).toString('utf8');
+    const dataStart = offset + 30 + nameLen + extraLen;
+    if (compSize > 0) {
+      const slice = zipBuf.subarray(dataStart, dataStart + compSize);
+      entries[name] = method === 8 ? zlib.inflateRawSync(slice).toString('utf8') : slice.toString('utf8');
+      offset = dataStart + compSize;
+    } else {
+      // Data descriptor (bit 3) — scan for next local header or central directory
+      const nextLocal = zipBuf.indexOf(Buffer.from([0x50, 0x4b, 0x03, 0x04]), dataStart);
+      const nextCd = zipBuf.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]), dataStart);
+      const boundary = [nextLocal, nextCd].filter((i) => i !== -1).sort((a, b) => a - b)[0];
+      const ddOffset = zipBuf.lastIndexOf(Buffer.from([0x50, 0x4b, 0x07, 0x08]), boundary);
+      const end = ddOffset !== -1 ? ddOffset : boundary - 12;
+      const slice = zipBuf.subarray(dataStart, end);
+      entries[name] = method === 8 ? zlib.inflateRawSync(slice).toString('utf8') : slice.toString('utf8');
+      offset = boundary;
+    }
+  }
+  return entries;
+}
 
 const PROJECT_ID = '10000000-0000-4000-8000-000000000001';
 const CAMERA_ID = '20000000-0000-4000-8000-000000000002';
@@ -316,6 +348,31 @@ describe('(e) Location redaction crawl across all GET routes', () => {
     expect(zipRes.status).toBe(200);
     // Check raw/uncompressed markers (and verify deflated zip bytes don't contain plaintext either)
     assertNoExactSecretCoords((zipRes.body as Buffer).toString('latin1'), `${base}/sightings/export?format=camtrap-dp`);
+
+    // (d) Verify camera marker, map, export, Camtrap DP, and certificate outputs all agree on one fuzzed place point
+    const camRes = await request(app).get(`${base}/cameras`);
+    const mapListRes = await request(app).get(`${base}/map/sightings?bbox=77.0,22.0,78.0,23.0`);
+    const mapDetailRes = await request(app).get(`${base}/map/sightings/${SENSITIVE_SIGHTING_ID}`);
+    const mapGeoRes = await request(app).get(`${base}/map/sightings/geojson-export?bbox=77.0,22.0,78.0,23.0`);
+    const exportGeoRes = await request(app).get(`${base}/sightings/export?format=geojson`);
+    const certRes = await request(app).get(`${base}/provenance-certificate`);
+
+    const camCoords = camRes.body.data[0].location.coordinates;
+    const mapPoint = mapListRes.body.data.find((p: { id: string }) => p.id === SENSITIVE_SIGHTING_ID);
+    expect([mapPoint.lng, mapPoint.lat]).toEqual(camCoords);
+    expect(mapDetailRes.body.data.location.coordinates).toEqual(camCoords);
+    expect(mapDetailRes.body.data.cameras.location.coordinates).toEqual(camCoords);
+    const mapGeoFeat = mapGeoRes.body.features.find((f: { properties: { id: string } }) => f.properties.id === SENSITIVE_SIGHTING_ID);
+    expect(mapGeoFeat.geometry.coordinates).toEqual(camCoords);
+    const exportGeoFeat = exportGeoRes.body.features.find((f: { properties: { id: string } }) => f.properties.id === SENSITIVE_SIGHTING_ID);
+    expect(exportGeoFeat.geometry.coordinates).toEqual(camCoords);
+
+    const zipEntries = readZipEntries(zipRes.body as Buffer);
+    expect(zipEntries['deployments.csv']).toContain(`${camCoords[1].toFixed(6)},${camCoords[0].toFixed(6)}`);
+    expect(zipEntries['observations.csv']).toContain(`${camCoords[1].toFixed(6)},${camCoords[0].toFixed(6)}`);
+
+    expect(certRes.body.data.project.bounding_box_generalized).toBe(true);
+    assertNoExactSecretCoords(JSON.stringify(certRes.body.data.project.bounding_box), `${base}/provenance-certificate bbox`);
   });
 
   it('still returns exact coordinates to a researcher with view_precise_location', async () => {

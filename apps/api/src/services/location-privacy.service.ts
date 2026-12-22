@@ -332,12 +332,29 @@ export async function loadProjectPrivacyContext(
 }
 
 /**
- * Redacts a raw point coordinate for a given entityId if the caller lacks
+ * Computes a stable per-place HMAC seed so multiple sightings at the same
+ * camera or coordinate grid cell map to the exact same fuzzed location,
+ * defeating N-sample centroid/averaging attacks.
+ */
+export function getPlaceFuzzSeed(
+  lat: number,
+  lng: number,
+  cameraId?: string | null
+): string {
+  if (cameraId && cameraId.trim().length > 0) {
+    return `place:${cameraId.trim()}`;
+  }
+  return `place:${lat.toFixed(4)},${lng.toFixed(4)}`;
+}
+
+/**
+ * Redacts a raw point coordinate using a stable per-place seed (camera_id when
+ * present, otherwise rounded true coordinates) if the caller lacks
  * `view_precise_location` AND the associated species is sensitive.
  */
 export function redactPointForContext(
   rawLocation: unknown,
-  entityId: string,
+  cameraId: string | null | undefined,
   species: SpeciesSensitivityInput | null | undefined,
   ctx: ProjectPrivacyContext
 ): RedactedLocationResult {
@@ -354,7 +371,8 @@ export function redactPointForContext(
 
   const [lng, lat] = parsed.coordinates;
   if (!ctx.canViewPreciseLocation && isSpeciesSensitive(species, ctx.overrides)) {
-    const [fuzzedLat, fuzzedLng] = fuzzCoordinates(lat, lng, entityId, {
+    const seed = getPlaceFuzzSeed(lat, lng, cameraId);
+    const [fuzzedLat, fuzzedLng] = fuzzCoordinates(lat, lng, seed, {
       minRadiusM: ctx.minRadiusM,
       maxRadiusM: ctx.maxRadiusM,
     });
@@ -399,7 +417,8 @@ export function redactCameraLocationForContext(
 
   const [lng, lat] = parsed.coordinates;
   if (!ctx.canViewPreciseLocation && sensitiveCameraIds.has(cameraId)) {
-    const [fuzzedLat, fuzzedLng] = fuzzCoordinates(lat, lng, `camera:${cameraId}`, {
+    const seed = getPlaceFuzzSeed(lat, lng, cameraId);
+    const [fuzzedLat, fuzzedLng] = fuzzCoordinates(lat, lng, seed, {
       minRadiusM: ctx.minRadiusM,
       maxRadiusM: ctx.maxRadiusM,
     });
