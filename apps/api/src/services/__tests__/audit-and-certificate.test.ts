@@ -25,6 +25,7 @@ let LIVE_SIGHTING_STATE = {
   },
 };
 let MOCK_CHAIN_VALID = true;
+let MOCK_CERT_INSERT_ERROR: { message: string } | null = null;
 
 vi.mock('../../db/supabase', () => ({
   supabase: {
@@ -103,6 +104,9 @@ vi.mock('../../db/supabase', () => ({
       if (table === 'provenance_certificates') {
         return {
           insert: async (row: any) => {
+            if (MOCK_CERT_INSERT_ERROR) {
+              return { error: MOCK_CERT_INSERT_ERROR };
+            }
             CERT_STORE.set(row.id, row);
             return { error: null };
           },
@@ -274,6 +278,20 @@ describe('audit chain and signed provenance certificates', () => {
     const h1 = computeAuditRowHashLocal(base);
     const h1Tampered = computeAuditRowHashLocal({ ...base, new_state: { status: 'empty' } });
     expect(h1Tampered).not.toBe(h1);
+  });
+
+  it('throws 500 APIError and does not store or return a certificate when DB insert fails', async () => {
+    MOCK_CERT_INSERT_ERROR = { message: 'db write failed' };
+    CERT_STORE.clear();
+    try {
+      await expect(generateProjectProvenanceCertificate(PROJECT_ID, 'user-1')).rejects.toMatchObject({
+        statusCode: 500,
+        code: 'CERTIFICATE_PERSIST_FAILED',
+      });
+      expect(CERT_STORE.size).toBe(0);
+    } finally {
+      MOCK_CERT_INSERT_ERROR = null;
+    }
   });
 
   it('migration SQL enforces append-only triggers, advisory lock chaining, removes sighting cascade, and restricts purge to RPC', () => {

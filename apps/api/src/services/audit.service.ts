@@ -1,4 +1,5 @@
 import { logger } from '../utils/logger';
+import { APIError } from '../middleware/error.middleware';
 import crypto from 'node:crypto';
 import canonicalize from 'canonicalize';
 import { supabase } from '../db/supabase';
@@ -622,8 +623,8 @@ export async function generateProjectProvenanceCertificate(
   // 7. Canonicalize (RFC 8785) and sign with Ed25519
   const signed = signCanonicalPayload(payload);
 
-  // 8. Persist certificate row
-  await supabase.from('provenance_certificates').insert({
+  // 8. Persist certificate row — fail closed so an unpersisted certificate is never returned
+  const { error: persistError } = await supabase.from('provenance_certificates').insert({
     id: certificateId,
     project_id: project.id,
     issued_by: issuedBy || null,
@@ -633,6 +634,14 @@ export async function generateProjectProvenanceCertificate(
     signature: signed.signatureBase64,
     key_id: signed.keyId,
   });
+
+  if (persistError) {
+    logger.error(
+      { err: persistError, projectId: project.id, certificateId },
+      '[Audit] Failed to persist provenance certificate'
+    );
+    throw new APIError('Failed to persist provenance certificate', 'CERTIFICATE_PERSIST_FAILED', 500);
+  }
 
   return {
     certificate_id: certificateId,
