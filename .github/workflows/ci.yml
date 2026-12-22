@@ -187,17 +187,28 @@ jobs:
             });
             fs.writeFileSync(".env", lines.join("\n") + "\n");
             fs.appendFileSync(process.env.GITHUB_ENV, [
-              "SUPABASE_URL=" + publicSbUrl,
+              "SMOKE_SUPABASE_URL=" + publicSbUrl,
               "SUPABASE_ANON_KEY=" + (sbEnv.ANON_KEY || ""),
               "SUPABASE_SERVICE_ROLE_KEY=" + (sbEnv.SERVICE_ROLE_KEY || ""),
               "DB_URL=" + (sbEnv.DB_URL || "postgresql://postgres:postgres@127.0.0.1:54322/postgres"),
             ].join("\n") + "\n");
           '
       - name: Start stack with docker compose up --build -d --wait
-        run: docker compose up --build -d --wait --wait-timeout 240
+        run: |
+          if ! out=$(docker compose up --build -d --wait --wait-timeout 240 2>&1); then
+            echo "$out"
+            ps_out=$(docker compose ps -a 2>&1 || true)
+            echo "$ps_out"
+            err_tail=$(printf '%s\n%s\n' "$out" "$ps_out" | tail -n 40 | tr '\r\n' ' ')
+            echo "::error::docker compose up failed: $err_tail"
+            exit 1
+          fi
+          echo "$out"
       - name: Generate GPS-tagged sample images
         run: node scripts/generate-sample-images.mjs
       - name: Run full smoke & E2E checks (/ready required)
+        env:
+          SUPABASE_URL: ${{ env.SMOKE_SUPABASE_URL }}
         run: |
           chmod +x scripts/smoke.sh
           ./scripts/smoke.sh
@@ -206,7 +217,10 @@ jobs:
         if: failure()
         run: |
           if [ -f .env ]; then
+            docker compose ps -a || true
             docker compose logs --tail=80 || true
+            log_tail=$(docker compose logs --tail=40 2>&1 | tail -n 40 | tr '\r\n' ' ' || true)
+            echo "::error::compose-e2e logs tail: $log_tail"
           else
             echo "Skipping docker compose logs (.env not yet created)"
           fi
