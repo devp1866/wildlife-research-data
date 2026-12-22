@@ -64,7 +64,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
-          python-version: '3.12'
+          python-version: '3.11'
       - run: |
           python -m pip install --upgrade pip
           pip install --no-cache-dir torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytorch.org/whl/cpu
@@ -91,3 +91,57 @@ jobs:
           cp .env.example .env
           sed -i 's/<supabase-anon-key>/placeholder/g; s/<supabase-service-role-key>/placeholder/g; s/<random-32-byte-hex-secret>/0123456789abcdef0123456789abcdef/g' .env
           docker compose config -q
+
+  compose-smoke:
+    name: Docker Compose Runtime Smoke Test
+    runs-on: ubuntu-latest
+    needs: [docker-build]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+      - name: Prepare placeholder .env with ephemeral test keys
+        run: |
+          node -e '
+            const fs = require("fs");
+            const crypto = require("crypto");
+            const certPem = crypto.generateKeyPairSync("ed25519").privateKey.export({ type: "pkcs8", format: "pem" }).toString();
+            const overrides = {
+              SUPABASE_URL: "https://placeholder.supabase.co",
+              NEXT_PUBLIC_SUPABASE_URL: "https://placeholder.supabase.co",
+              NEXT_PUBLIC_SUPABASE_ANON_KEY: "placeholder-anon-key",
+              SUPABASE_SERVICE_ROLE_KEY: "placeholder-service-role-key",
+              OBFUSCATION_SECRET: crypto.randomBytes(32).toString("hex"),
+              ML_SERVICE_API_KEY: crypto.randomBytes(32).toString("hex"),
+              CERT_SIGNING_PRIVATE_KEY: JSON.stringify(certPem),
+              AWS_ACCESS_KEY_ID: "minioadmin",
+              AWS_SECRET_ACCESS_KEY: "minioadmin-change-me",
+            };
+            const lines = fs.readFileSync(".env.example", "utf8").split(/\r?\n/).map((line) => {
+              const idx = line.indexOf("=");
+              if (idx > 0) {
+                const key = line.slice(0, idx);
+                if (Object.prototype.hasOwnProperty.call(overrides, key)) {
+                  return key + "=" + overrides[key];
+                }
+              }
+              return line;
+            });
+            fs.writeFileSync(".env", lines.join("\n") + "\n");
+          '
+      - name: Start stack with docker compose up --build -d --wait
+        run: docker compose up --build -d --wait --wait-timeout 240
+      - name: Run smoke checks
+        env:
+          SKIP_READY_CHECK: "1"
+        run: |
+          chmod +x scripts/smoke.sh
+          ./scripts/smoke.sh
+          docker compose exec -T ml-service curl -fsS http://127.0.0.1:8000/health
+      - name: Dump logs on failure
+        if: failure()
+        run: docker compose logs --tail=80
+      - name: Tear down stack
+        if: always()
+        run: docker compose down -v
