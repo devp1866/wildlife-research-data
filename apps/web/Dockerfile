@@ -1,6 +1,6 @@
 # Multi-stage non-root Dockerfile for apps/web (Next.js standalone)
 # Build from repository root: docker build -f apps/web/Dockerfile .
-FROM node:22-alpine AS builder
+FROM node:26-alpine AS builder
 WORKDIR /app
 
 COPY package.json package-lock.json ./
@@ -22,7 +22,7 @@ ENV NEXT_TELEMETRY_DISABLED=1
 
 RUN npm run build --workspace=web
 
-FROM node:22-alpine AS runner
+FROM node:26-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
