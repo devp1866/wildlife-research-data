@@ -31,4 +31,14 @@
 ## DEC-007: Legacy Multipart Upload Endpoint & Multer Upgrade
 - **Decision:** Migrated `upload-dialog.tsx` to presigned direct-to-S3 POST uploads (`POST /sightings/upload-url` → S3 POST → `POST /sightings/confirm` → `ingest-media` worker). The old multipart `/sightings/upload` endpoint returns `410 Gone` unless `ENABLE_LEGACY_MULTIPART_UPLOAD=true`. Upgraded `multer` from `1.4.5-lts.1` to `2.5.0` for `documents/upload` (not yet migrated to presigned POST).
 
+## DEC-008: Temporary Risk Acceptance — Pillow `CVE-2026-137940`
+- **Advisory:** `CVE-2026-137940` (CWE-190 integer overflow in `src/_imagingmath.c` `DIV_I`/`MOD_I` when dividing `INT32_MIN` by `-1` on mode `I` images such as crafted TIFFs; Medium severity DoS crash; fixed in Pillow `13.1.0`, not yet published on PyPI as of 2026-12-22 where latest is `13.0.0`).
+- **Impact Analysis for `apps/ml-service`:**
+  - `apps/ml-service` never calls `PIL.ImageMath` (`DIV_I`/`MOD_I`).
+  - `inference.py` enforces `ALLOWED_PIL_FORMATS = ("JPEG", "PNG", "WEBP")` (rejecting TIFF) and `Image.MAX_IMAGE_PIXELS = 100_000_000`.
+  - Every image is magic-byte-checked and decoded/re-encoded via `sharp` inside `api`/`worker` before reaching `ml-service`.
+  - `ml-service` publishes zero host ports and requires `ML_SERVICE_API_KEY`.
+- **Decision:** Temporarily accept risk while pinned to `Pillow==13.0.0` (latest available). Do **not** hide the advisory from `pip-audit` raw reporting without referencing this decision.
+- **Review Date:** `2027-01-22` — upgrade to `Pillow>=13.1.0` immediately once published on PyPI.
+
 

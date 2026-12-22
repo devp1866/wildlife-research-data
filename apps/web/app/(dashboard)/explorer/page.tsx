@@ -468,7 +468,7 @@ export default function ExplorerPage() {
 
   const rowCount = Math.ceil(sightings.length / gridCols);
   
-  // eslint-disable-next-line
+  // eslint-disable-next-line react-hooks/incompatible-library
   const rowVirtualizer = useVirtualizer({
     count: rowCount,
     getScrollElement: () => scrollElementRef.current,

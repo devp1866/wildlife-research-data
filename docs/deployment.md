@@ -59,7 +59,7 @@
 
 - `ml-service` publishes **no host ports** and is never exposed via the reverse proxy.
 - In `docker-compose.yml`, `ml-service` attaches to the `frontend` network solely for outbound HTTPS egress to download MegaDetector V6 and SpeciesNet weights on first use into the persistent named volume `ml_weights` (`/home/mluser/.cache`), keeping container images small and CI builds fast.
-- For air-gapped production deployments without egress, pre-populate and bake the weights into the image at build time (or preload the `ml_weights` volume before disconnecting egress) and remove `ml-service` from the `frontend` network.
+- For air-gapped production deployments without egress, build `ml-service` with `--build-arg BAKE_WEIGHTS=1` (`docker build --build-arg BAKE_WEIGHTS=1 ./apps/ml-service`), which pre-downloads MegaDetector V6 and SpeciesNet weights into `/home/mluser/.cache`, and remove `ml-service` from the `frontend` network so it runs purely on `internal: true`.
 
 4. **IAM Role Policy (least privilege — no static keys in AWS production):**
    Grant `s3:PutObject`, `s3:GetObject`, `s3:DeleteObject`, `s3:ListBucket` scoped exclusively to your bucket ARN and `arn:aws:s3:::<bucket>/*`.

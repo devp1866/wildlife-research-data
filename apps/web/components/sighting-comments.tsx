@@ -47,8 +47,13 @@ export function SightingComments({ projectId, sightingId }: { projectId: string,
   }, [projectId, sightingId]);
 
   useEffect(() => {
-    // eslint-disable-next-line
-    fetchComments();
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) void fetchComments();
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [fetchComments]);
 
   const handleSubmit = async (e: React.FormEvent) => {

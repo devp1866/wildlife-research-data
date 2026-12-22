@@ -35,10 +35,16 @@ ENV TORCH_HOME=/home/mluser/.cache/torch
 
 COPY --chown=mluser:mluser app ./app
 
+ARG BAKE_WEIGHTS=0
 RUN mkdir -p /home/mluser/.cache/huggingface /home/mluser/.cache/torch && \
     chown -R mluser:mluser /home/mluser/.cache
 
 USER mluser
+
+# Set --build-arg BAKE_WEIGHTS=1 for air-gapped production builds with no outbound egress.
+RUN if [ "${BAKE_WEIGHTS}" = "1" ]; then \
+      python -c "from app.services.inference import _load_megadetector, _load_speciesnet; _load_megadetector(); _load_speciesnet()"; \
+    fi
 
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \

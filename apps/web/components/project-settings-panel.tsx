@@ -32,12 +32,17 @@ export function ProjectSettingsPanel() {
   const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
-    if (activeProject) {
-      // eslint-disable-next-line
+    if (!activeProject) return;
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
       setName(activeProject.name);
       setEmptyFramePolicy(((activeProject as unknown) as Record<string, unknown>).empty_frame_policy as string || 'keep');
       setTimezone(activeProject.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
-    }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [activeProject]);
 
   if (!activeProject) {
