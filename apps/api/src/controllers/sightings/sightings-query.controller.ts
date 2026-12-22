@@ -333,7 +333,7 @@ export const getAuditTrail = async (req: AuthenticatedRequest, res: Response, ne
       loadProjectPrivacyContext(req.user?.id, projectId, req.userRole),
       supabase
         .from('sightings')
-        .select('id, species ( id, conservation_status, is_sensitive )')
+        .select('id, species ( id, scientific_name, conservation_status, is_sensitive )')
         .eq('id', sightingId)
         .eq('project_id', projectId)
         .maybeSingle(),

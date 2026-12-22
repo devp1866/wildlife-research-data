@@ -59,7 +59,7 @@ export const getMapSightings = async (req: AuthenticatedRequest, res: Response, 
         timestamp,
         location,
         location_source,
-        species ( id, common_name, conservation_status, is_sensitive ),
+        species ( id, common_name, scientific_name, conservation_status, is_sensitive ),
         metadata
       `)
       .eq('project_id', projectId)

@@ -27,6 +27,7 @@ describe('location-privacy.service', () => {
     delete process.env.OBFUSCATION_MIN_RADIUS_M;
     delete process.env.OBFUSCATION_MAX_RADIUS_M;
     delete process.env.OBFUSCATION_GRID_DEG;
+    delete process.env.SENSITIVE_WHEN_STATUS_UNKNOWN;
   });
 
   afterEach(() => {
@@ -105,13 +106,30 @@ describe('location-privacy.service', () => {
     expect(() => assertObfuscationConfig()).not.toThrow();
   });
 
-  it('evaluates data-driven sensitivity and per-project overrides', () => {
+  it('evaluates data-driven sensitivity, sensitive genera, unknown status fail-closed, and overrides', () => {
     expect(isSpeciesSensitive({ id: 's1', conservation_status: 'CR' })).toBe(true);
     expect(isSpeciesSensitive({ id: 's2', conservation_status: 'EN' })).toBe(true);
     expect(isSpeciesSensitive({ id: 's3', conservation_status: 'VU' })).toBe(true);
     expect(isSpeciesSensitive({ id: 's4', conservation_status: 'LC' })).toBe(false);
     expect(isSpeciesSensitive({ id: 's5', conservation_status: 'LC', is_sensitive: true })).toBe(true);
-    expect(isSpeciesSensitive({ id: 's6', conservation_status: 'CR', is_sensitive: false })).toBe(false);
+    // CR stays sensitive unless explicitly excluded by project override
+    expect(isSpeciesSensitive({ id: 's6', conservation_status: 'CR', is_sensitive: false })).toBe(true);
+
+    // Unknown status fails closed by default (NULL, DD, NE)
+    expect(isSpeciesSensitive({ id: 'u1', conservation_status: null, is_sensitive: false })).toBe(true);
+    expect(isSpeciesSensitive({ id: 'u2', conservation_status: 'DD', is_sensitive: false })).toBe(true);
+    expect(isSpeciesSensitive({ id: 'u3', conservation_status: 'NE', is_sensitive: false })).toBe(true);
+
+    // SENSITIVE_WHEN_STATUS_UNKNOWN=false opts out of unknown-status redaction
+    process.env.SENSITIVE_WHEN_STATUS_UNKNOWN = 'false';
+    expect(isSpeciesSensitive({ id: 'u1', conservation_status: null, is_sensitive: false })).toBe(false);
+    expect(isSpeciesSensitive({ id: 'u2', conservation_status: 'DD', is_sensitive: false })).toBe(false);
+    expect(isSpeciesSensitive({ id: 'u3', conservation_status: 'NE', is_sensitive: false })).toBe(false);
+    // Curated poaching-targeted genus stays sensitive even when flag is false
+    expect(
+      isSpeciesSensitive({ id: 'g1', scientific_name: 'Panthera pardus melas', conservation_status: null, is_sensitive: false })
+    ).toBe(true);
+    delete process.env.SENSITIVE_WHEN_STATUS_UNKNOWN;
 
     const overrides = { include_species_ids: ['s4'], exclude_species_ids: ['s1'] };
     expect(isSpeciesSensitive({ id: 's4', conservation_status: 'LC', is_sensitive: false }, overrides)).toBe(true);

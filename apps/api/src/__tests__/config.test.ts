@@ -27,6 +27,8 @@ describe('config.ts (Zod typed env validation)', () => {
     expect(cfg.allowedOrigins).toEqual(['http://localhost:3000']);
     expect(cfg.trustProxyHops).toBe(1);
     expect(cfg.S3_PUBLIC_ENDPOINT).toBe('http://localhost:9000');
+    expect(cfg.SENSITIVE_WHEN_STATUS_UNKNOWN).toBe(true);
+    expect(parseConfig({ ...validProdEnv, SENSITIVE_WHEN_STATUS_UNKNOWN: 'false' }).SENSITIVE_WHEN_STATUS_UNKNOWN).toBe(false);
   });
 
   it('lists every missing required production secret in one clear error', () => {

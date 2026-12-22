@@ -17,6 +17,17 @@ const boolFlag = z
   .optional()
   .transform((v) => v === 'true');
 
+const boolFlagDefaultTrue = z
+  .string()
+  .optional()
+  .transform((v) => {
+    const normalized = (v ?? '').trim().toLowerCase();
+    if (normalized === 'false' || normalized === '0' || normalized === 'off' || normalized === 'no') {
+      return false;
+    }
+    return true;
+  });
+
 const baseSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().min(1).max(65535).default(3001),
@@ -76,6 +87,7 @@ const baseSchema = z.object({
   OBFUSCATION_MIN_RADIUS_M: z.coerce.number().finite().min(100).max(50000).default(2000),
   OBFUSCATION_MAX_RADIUS_M: z.coerce.number().finite().min(100).max(50000).default(5000),
   OBFUSCATION_GRID_DEG: z.coerce.number().finite().min(0.005).max(1.0).default(0.05),
+  SENSITIVE_WHEN_STATUS_UNKNOWN: boolFlagDefaultTrue,
 
   CERT_SIGNING_PRIVATE_KEY: z.string().optional().default(''),
   CERT_SIGNING_KEY_ID: z.string().optional().default(''),

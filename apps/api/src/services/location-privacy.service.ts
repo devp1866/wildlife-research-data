@@ -24,6 +24,67 @@ const DEFAULT_MAX_RADIUS_M = 5000;
 const DEFAULT_GRID_DEG = 0.05;
 const MIN_SECRET_BYTES = 32;
 const SENSITIVE_STATUSES = new Set(['CR', 'EN', 'VU']);
+const UNKNOWN_STATUSES = new Set(['', 'DD', 'NE']);
+
+/**
+ * Mirror of public.sensitive_taxa (migration 20260101002500).
+ * Species whose scientific_name begins with one of these genera are always
+ * treated as sensitive even if conservation_status is NULL/DD/NE or enrichment failed.
+ */
+export const SENSITIVE_GENERA = new Set<string>([
+  'panthera',
+  'acinonyx',
+  'diceros',
+  'ceratotherium',
+  'rhinoceros',
+  'dicerorhinus',
+  'elephas',
+  'loxodonta',
+  'manis',
+  'phataginus',
+  'smutsia',
+  'gorilla',
+  'pan',
+  'pongo',
+]);
+
+/**
+ * Controls fail-closed redaction for species with conservation_status NULL, DD, or NE.
+ * Defaults to true unless SENSITIVE_WHEN_STATUS_UNKNOWN is explicitly set to false/0/off/no.
+ */
+export function isSensitiveWhenStatusUnknown(): boolean {
+  const raw = (process.env.SENSITIVE_WHEN_STATUS_UNKNOWN ?? 'true').trim().toLowerCase();
+  if (raw === 'false' || raw === '0' || raw === 'off' || raw === 'no') {
+    return false;
+  }
+  return true;
+}
+
+export function isSpeciesNameInSensitiveGenus(scientificName?: string | null): boolean {
+  const trimmed = String(scientificName || '').trim();
+  if (!trimmed) return false;
+  const firstWord = trimmed.split(/\s+/)[0].toLowerCase();
+  return SENSITIVE_GENERA.has(firstWord);
+}
+
+/**
+ * Determines whether `species.is_sensitive = true` should be PERSISTED to the DB.
+ * Returns true ONLY for CR/EN/VU or curated sensitive genera — NEVER solely for
+ * unknown statuses (NULL/DD/NE), so later enrichment to LC/NT automatically clears redaction.
+ */
+export function shouldPersistSpeciesSensitive(
+  species: SpeciesSensitivityInput | null | undefined
+): boolean {
+  if (!species) return false;
+  const status = String(species.conservation_status || '').trim().toUpperCase();
+  if (SENSITIVE_STATUSES.has(status)) {
+    return true;
+  }
+  if (isSpeciesNameInSensitiveGenus(species.scientific_name)) {
+    return true;
+  }
+  return false;
+}
 
 export interface SensitiveSpeciesOverrides {
   include_species_ids: string[];
@@ -256,7 +317,10 @@ export function normalizeSensitiveOverrides(raw: unknown): SensitiveSpeciesOverr
 }
 
 /**
- * Data-driven sensitivity check using species.is_sensitive with per-project overrides.
+ * Data-driven sensitivity check using species.is_sensitive, CR/EN/VU status,
+ * curated poaching-targeted genera (SENSITIVE_GENERA), fail-closed unknown
+ * status handling (SENSITIVE_WHEN_STATUS_UNKNOWN, default true), and
+ * per-project overrides.
  */
 export function isSpeciesSensitive(
   species: SpeciesSensitivityInput | null | undefined,
@@ -269,11 +333,20 @@ export function isSpeciesSensitive(
   if (speciesId && overrides?.include_species_ids?.includes(speciesId)) {
     return true;
   }
-  if (typeof species?.is_sensitive === 'boolean') {
-    return species.is_sensitive;
+  if (species?.is_sensitive === true) {
+    return true;
   }
-  const status = String(species?.conservation_status || '').trim().toUpperCase();
-  return SENSITIVE_STATUSES.has(status);
+  const status = String(species?.conservation_status ?? '').trim().toUpperCase();
+  if (SENSITIVE_STATUSES.has(status)) {
+    return true;
+  }
+  if (isSpeciesNameInSensitiveGenus(species?.scientific_name)) {
+    return true;
+  }
+  if (UNKNOWN_STATUSES.has(status)) {
+    return isSensitiveWhenStatusUnknown();
+  }
+  return false;
 }
 
 /**
@@ -530,7 +603,7 @@ export async function getSensitiveCameraIds(
     const flaggedIds = Array.from(sensitiveCameras);
     const { data: camSightings } = await supabase
       .from('sightings')
-      .select('camera_id, species_id, species ( id, conservation_status, is_sensitive )')
+      .select('camera_id, species_id, species ( id, scientific_name, conservation_status, is_sensitive )')
       .eq('project_id', projectId)
       .in('camera_id', flaggedIds);
 

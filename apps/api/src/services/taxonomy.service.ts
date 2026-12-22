@@ -1,7 +1,7 @@
 import { logger } from '../utils/logger';
 import { supabase } from '../db/supabase';
 import { sanitizePostgrestValue } from '../utils/security';
-import { isSpeciesSensitive } from './location-privacy.service';
+import { shouldPersistSpeciesSensitive } from './location-privacy.service';
 
 export interface ResolvedTaxonomy {
   scientificName: string;
@@ -189,14 +189,13 @@ export async function resolveTaxonomy(name: string): Promise<ResolvedTaxonomy> {
     logger.warn({ err: err }, `[TaxonomyService] GBIF API lookup failed for "${name}":`);
   }
 
-  // Fallback if GBIF is unreachable or no match
+  // Fallback if GBIF is unreachable or no match (do not cache permanently so enrichment retries)
   const fallback: ResolvedTaxonomy = {
     scientificName: candidateScientific !== normalized ? candidateScientific : name.trim(),
     canonicalName: candidateScientific !== normalized ? candidateScientific : name.trim(),
     commonName: name.trim(),
     iucnCategory: null,
   };
-  taxonomyCache.set(normalized, fallback);
   return fallback;
 }
 
@@ -239,13 +238,15 @@ export async function getOrCreateSpecies(commonName: string): Promise<{
       resolveTaxonomy(existing.common_name).then(async (resolved) => {
         try {
           const nextStatus = resolved.iucnCategory || existing.conservation_status;
+          const nextScientific = resolved.canonicalName || existing.scientific_name;
           const updatePayload: Record<string, unknown> = {
-            scientific_name: resolved.canonicalName || existing.scientific_name,
+            scientific_name: nextScientific,
             conservation_status: nextStatus,
             updated_at: new Date().toISOString(),
           };
-          // Never automatically flip is_sensitive from true back to false
-          if (isSpeciesSensitive({ conservation_status: nextStatus })) {
+          // Never automatically flip is_sensitive from true back to false, and never
+          // persist is_sensitive = true solely for unknown statuses (NULL/DD/NE).
+          if (shouldPersistSpeciesSensitive({ conservation_status: nextStatus, scientific_name: nextScientific })) {
             updatePayload.is_sensitive = true;
           }
           await supabase
@@ -265,7 +266,10 @@ export async function getOrCreateSpecies(commonName: string): Promise<{
   // 2. Resolve taxonomy via GBIF
   const resolved = await resolveTaxonomy(trimmed);
   const resolvedStatus = resolved.iucnCategory || null;
-  const resolvedSensitive = isSpeciesSensitive({ conservation_status: resolvedStatus });
+  const resolvedSensitive = shouldPersistSpeciesSensitive({
+    conservation_status: resolvedStatus,
+    scientific_name: resolved.canonicalName,
+  });
 
   // 3. Insert new enriched species record
   const { data: inserted, error } = await supabase
@@ -320,12 +324,13 @@ export async function batchResolveDatabaseSpecies(): Promise<{
         const resolved = await resolveTaxonomy(sp.common_name);
         if (resolved.canonicalName || resolved.iucnCategory) {
           const nextStatus = resolved.iucnCategory || sp.conservation_status;
+          const nextScientific = resolved.canonicalName || sp.scientific_name;
           const updatePayload: Record<string, unknown> = {
-            scientific_name: resolved.canonicalName || sp.scientific_name,
+            scientific_name: nextScientific,
             conservation_status: nextStatus,
             updated_at: new Date().toISOString(),
           };
-          if (isSpeciesSensitive({ conservation_status: nextStatus })) {
+          if (shouldPersistSpeciesSensitive({ conservation_status: nextStatus, scientific_name: nextScientific })) {
             updatePayload.is_sensitive = true;
           }
           await supabase

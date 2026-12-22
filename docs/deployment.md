@@ -76,6 +76,11 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 node -e "const {generateKeyPairSync}=require('crypto');const k=generateKeyPairSync('ed25519');console.log(JSON.stringify(k.privateKey.export({type:'pkcs8',format:'pem'})))"
 ```
 
+### Cold-Start Species Sensitivity (`SENSITIVE_WHEN_STATUS_UNKNOWN`)
+
+- Keep `SENSITIVE_WHEN_STATUS_UNKNOWN=true` (the default) in production so any newly created species whose IUCN status is `NULL`, `DD`, or `NE` (e.g., after a cold start or temporary GBIF outage) fails closed and redacts coordinates for viewers without persisting `is_sensitive = true`. Once enrichment updates the species to `LC`/`NT`, normal visibility resumes automatically.
+- Curated poaching-targeted genera in `public.sensitive_taxa` (mirrored in `SENSITIVE_GENERA` in `location-privacy.service.ts`) are always flagged `is_sensitive = true` regardless of status. See [data-protection.md](./data-protection.md) for the full list.
+
 ## Reverse Proxy & TLS
 
 - Terminate TLS at Nginx / Caddy / Load Balancer in front of `web` (`:3000`) and `api` (`:3001`).

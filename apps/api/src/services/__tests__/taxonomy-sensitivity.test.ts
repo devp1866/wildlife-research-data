@@ -177,4 +177,63 @@ describe('taxonomy sensitivity propagation & trigger migration', () => {
     expect(sql).not.toMatch(/NEW\.is_sensitive\s*:=\s*false/i);
     expect(sql).toContain('UPDATE public.species');
   });
+
+  it('(i)-(ii) fails closed when GBIF fails (without persisting is_sensitive=true), then un-fuzzes after enrichment to LC', async () => {
+    delete process.env.SENSITIVE_WHEN_STATUS_UNKNOWN;
+    const origFetch = global.fetch;
+    global.fetch = vi.fn(async () => {
+      throw new Error('GBIF outage');
+    }) as typeof fetch;
+
+    const created = await getOrCreateSpecies('Mystery Antelope');
+    expect(created.conservation_status).toBeNull();
+    // Do NOT persist is_sensitive = true for unknown status
+    expect(created.is_sensitive).toBe(false);
+
+    const viewerCtx: ProjectPrivacyContext = {
+      projectId: 'p-cold',
+      canViewPreciseLocation: false,
+      overrides: { include_species_ids: [], exclude_species_ids: [] },
+      minRadiusM: 2000,
+      maxRadiusM: 5000,
+    };
+    const origLat = 22.3364;
+    const origLng = 77.2651;
+    const fuzzed = redactPointForContext(
+      { type: 'Point', coordinates: [origLng, origLat] },
+      'cam-cold-1',
+      created,
+      viewerCtx
+    );
+    expect(fuzzed.isObfuscated).toBe(true);
+    expect(haversineDistanceMeters(origLat, origLng, fuzzed.lat!, fuzzed.lng!)).toBeGreaterThanOrEqual(2000);
+
+    // (ii) GBIF recovers and enriches species to LC -> viewer gets exact coordinates
+    global.fetch = origFetch;
+    mockGbifStatus['mystery antelope'] = {
+      usageKey: 4004,
+      canonical: 'Antilope mysterius',
+      iucn: 'LC',
+    };
+    await batchResolveDatabaseSpecies();
+    const enriched = speciesRows.find((r) => r.id === created.id)!;
+    expect(enriched.conservation_status).toBe('LC');
+    expect(enriched.is_sensitive).toBe(false);
+
+    const afterEnrich = redactPointForContext(
+      { type: 'Point', coordinates: [origLng, origLat] },
+      'cam-cold-1',
+      enriched,
+      viewerCtx
+    );
+    expect(afterEnrich.isObfuscated).toBe(false);
+    expect(afterEnrich.lat).toBe(origLat);
+    expect(afterEnrich.lng).toBe(origLng);
+  });
+
+  it('(iii) flags Panthera pardus melas as is_sensitive=true via genus allow-list even when status is unknown', async () => {
+    const created = await getOrCreateSpecies('Panthera pardus melas');
+    expect(created.conservation_status).toBeNull();
+    expect(created.is_sensitive).toBe(true);
+  });
 });
