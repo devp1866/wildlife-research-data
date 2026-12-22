@@ -86,8 +86,8 @@ jobs:
           sed -i 's/<supabase-anon-key>/placeholder/g; s/<supabase-service-role-key>/placeholder/g; s/<random-32-byte-hex-secret>/0123456789abcdef0123456789abcdef/g' .env
           docker compose config -q
 
-  compose-smoke:
-    name: Docker Compose Runtime Smoke Test
+  compose-e2e:
+    name: Full E2E (Supabase + Docker Compose + Smoke)
     runs-on: ubuntu-latest
     needs: [docker-build]
     steps:
@@ -95,22 +95,42 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22'
-      - name: Prepare placeholder .env with ephemeral test keys
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: npm ci
+      - uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb # v1.7.3
+        with:
+          version: latest
+      - name: Start local Supabase and apply migrations
         run: |
+          supabase start
+          supabase db reset
+      - name: Prepare .env from running Supabase + ephemeral test keys
+        run: |
+          supabase status -o env > /tmp/supabase.env
           node -e '
             const fs = require("fs");
             const crypto = require("crypto");
+            const sbEnv = {};
+            for (const line of fs.readFileSync("/tmp/supabase.env", "utf8").split(/\r?\n/)) {
+              const m = line.match(/^([A-Z0-9_]+)="?([^"]*)"?$/);
+              if (m) sbEnv[m[1]] = m[2];
+            }
+            const publicSbUrl = sbEnv.API_URL || "http://127.0.0.1:54321";
+            const dockerSbUrl = publicSbUrl.replace("127.0.0.1", "host.docker.internal").replace("localhost", "host.docker.internal");
             const certPem = crypto.generateKeyPairSync("ed25519").privateKey.export({ type: "pkcs8", format: "pem" }).toString();
             const overrides = {
-              SUPABASE_URL: "https://placeholder.supabase.co",
-              NEXT_PUBLIC_SUPABASE_URL: "https://placeholder.supabase.co",
-              NEXT_PUBLIC_SUPABASE_ANON_KEY: "placeholder-anon-key",
-              SUPABASE_SERVICE_ROLE_KEY: "placeholder-service-role-key",
+              SUPABASE_URL: dockerSbUrl,
+              NEXT_PUBLIC_SUPABASE_URL: publicSbUrl,
+              NEXT_PUBLIC_SUPABASE_ANON_KEY: sbEnv.ANON_KEY || "",
+              SUPABASE_SERVICE_ROLE_KEY: sbEnv.SERVICE_ROLE_KEY || "",
               OBFUSCATION_SECRET: crypto.randomBytes(32).toString("hex"),
               ML_SERVICE_API_KEY: crypto.randomBytes(32).toString("hex"),
               CERT_SIGNING_PRIVATE_KEY: JSON.stringify(certPem),
               AWS_ACCESS_KEY_ID: "minioadmin",
               AWS_SECRET_ACCESS_KEY: "minioadmin-change-me",
+              S3_ENDPOINT: "http://minio:9000",
+              S3_PUBLIC_ENDPOINT: "http://127.0.0.1:9000",
             };
             const lines = fs.readFileSync(".env.example", "utf8").split(/\r?\n/).map((line) => {
               const idx = line.indexOf("=");
@@ -123,12 +143,18 @@ jobs:
               return line;
             });
             fs.writeFileSync(".env", lines.join("\n") + "\n");
+            fs.appendFileSync(process.env.GITHUB_ENV, [
+              "SUPABASE_URL=" + publicSbUrl,
+              "SUPABASE_ANON_KEY=" + (sbEnv.ANON_KEY || ""),
+              "SUPABASE_SERVICE_ROLE_KEY=" + (sbEnv.SERVICE_ROLE_KEY || ""),
+              "DB_URL=" + (sbEnv.DB_URL || "postgresql://postgres:postgres@127.0.0.1:54322/postgres"),
+            ].join("\n") + "\n");
           '
       - name: Start stack with docker compose up --build -d --wait
         run: docker compose up --build -d --wait --wait-timeout 240
-      - name: Run smoke checks
-        env:
-          SKIP_READY_CHECK: "1"
+      - name: Generate GPS-tagged sample images
+        run: node scripts/generate-sample-images.mjs
+      - name: Run full smoke & E2E checks (/ready required)
         run: |
           chmod +x scripts/smoke.sh
           ./scripts/smoke.sh
@@ -136,6 +162,8 @@ jobs:
       - name: Dump logs on failure
         if: failure()
         run: docker compose logs --tail=80
-      - name: Tear down stack
+      - name: Tear down stack and Supabase
         if: always()
-        run: docker compose down -v
+        run: |
+          docker compose down -v || true
+          supabase stop --no-backup || true
