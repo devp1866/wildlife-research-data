@@ -1,94 +1,75 @@
 # Deployment Readiness Report
 
 **Repository:** `wildlife-research-data`
-**Base Commit:** `a8a3706` (`main`)
-**Branch Status:** Strictly on `main` (zero new branches or PRs created; see `git log` for per-item commits).
+**Branch Status:** Strictly on `main` (zero new branches or PRs created; one conventional commit per item).
+**Latest Code Commit:** `3d80701` (`main`, [CI run 51123480843](https://github.com/devp1866/wildlife-research-data/actions/runs/51123480843))
 **Date:** 2026-12-22
-**Final Verdict:** **NO-GO** (all 6 follow-up issues are fixed, JS/TS/ML unit/build/lint gates pass, and Pillow `CVE-2026-137940` is formally risk-accepted under `DEC-008` until `2027-01-22`, but `docker compose up --build --wait`, the new E2E smoke test, `supabase db reset`, `supabase test db` (pgTAP), `gitleaks`, `semgrep`, and `trivy` are `NOT RUN` locally because those binaries are not installed on this host).
+**Safety Guardrail:** Zero commands were executed against the owner's cloud Supabase project or AWS S3 bucket. All verification ran locally or against ephemeral `supabase start` + Chainguard MinIO containers inside GitHub Actions.
+**Final Verdict:** **NO-GO (pending live `Full E2E` completion on `3d80701` and owner cloud/secret steps)**
 
 ---
 
-## 1. Follow-Up Fixes Landed in This Pass (one commit each on `main`)
+## 1. Fixes Landed in This Pass (one commit each on `main`)
 
 | # | Commit | Issue & Resolution |
 | :--- | :--- | :--- |
-| 1 | `b5a364b` | **Camera-less fuzz seed:** Snapped camera-less coordinates in `getPlaceFuzzSeed` to a coarse grid (`OBFUSCATION_GRID_DEG`, default `0.05°`) using `cell:<i>,<j>` as the HMAC seed while still applying the offset to the true point. Added 1,000-sighting Gaussian jitter tests (`sigma = 10 m` and `30 m`), same-cell offset test, and determinism checks. |
-| 2 | `01899c6` | **Camera sensitivity trigger performance:** Added additive migration `supabase/migrations/20260101002200_camera_sensitivity_trigger_perf.sql` (covering index `idx_sightings_camera_species (camera_id, species_id)`, O(1) `INSERT` fast path setting `has_sensitive_species = true` only when the inserted row's species is sensitive, keeping full recompute only on `DELETE` or `UPDATE OF camera_id, species_id`) plus standalone `scripts/db-tests.sql` (5,000-insert scaling + correctness check). |
-| 3 | `3d6188d` | **MP4 metadata post-check:** Added `-map_metadata:s:v -1 -map_metadata:s:a -1` to `ffmpeg` args and post-verified outputs with `ffprobe -v error -show_entries format_tags:stream_tags -of json`, rejecting with HTTP `415` (`VIDEO_SANITIZATION_UNAVAILABLE`) on any tag matching `location|gps|xyz|ISO6709|geo` (case-insensitive) or on `ffprobe` failure. Unit-tested with mocked `ffprobe` outputs (format-level ISO6709, stream-level `©xyz`, clean pass). `ffprobe` ships in Alpine's `ffmpeg` package installed in both `apps/api/Dockerfile` and `apps/api/Dockerfile.worker`. |
-| 4 | `07143ce` | **Real end-to-end CI:** Removed `SKIP_READY_CHECK` from `scripts/smoke.sh` (`/ready` must return HTTP `200`), added `scripts/e2e-smoke.mjs` (creates real researcher & viewer users, project & camera with timezone, uploads 2 GPS-tagged JPEGs via presigned POST asserting no `http://minio:9000` leak, waits for ingest worker, asserts stored S3 JPEG has zero GPS EXIF via `exifr`, asserts viewer receives identical fuzzed points across camera & sightings while researcher gets exact coords, verifies Ed25519 provenance certificate + audit chain, and checks DB blocks `UPDATE`/`DELETE` on `sighting_audit_logs`), and replaced `compose-smoke` with `compose-e2e` using `supabase/setup-cli` (`v1.7.3` SHA-pinned). |
-| 5 | `7ffe926` | **DB test harness (pgTAP):** Added `supabase/tests/001_security_and_triggers.sql` (14 assertions: audit `UPDATE`/`DELETE` blocked, sighting delete preserves audit rows, `verify_project_audit_chain`, species sensitivity trigger, camera flag trigger, `delete_project_cascade_rpc`) and `supabase/tests/002_camera_trigger_perf.sql` (5,000 non-sensitive inserts linearity test), and wired `supabase test db` into CI `compose-e2e`. |
-| 6 | `3ff20d1` | **Cleanups:** Replaced all 3 bare `// eslint-disable-next-line` comments (`sighting-comments.tsx`, `project-settings-panel.tsx` fixed with `queueMicrotask` + cancellation; `explorer/page.tsx` named `react-hooks/incompatible-library`); inspected real `CVE-2026-137940` advisory text and recorded formal temporary risk acceptance (`DEC-008`, review date `2027-01-22`) in [docs/DECISIONS.md](docs/DECISIONS.md); added `ARG BAKE_WEIGHTS=0` to `apps/ml-service/Dockerfile` (`--build-arg BAKE_WEIGHTS=1` pre-downloads MegaDetector V6 & SpeciesNet weights for air-gapped production). |
+| 1 | `2c5cc05` | **Camera trigger UPDATE/DELETE fast path:** Added additive migration [20260101002400_camera_trigger_update_delete_perf.sql](supabase/migrations/20260101002400_camera_trigger_update_delete_perf.sql) eliminating O(N²) full-camera `EXISTS` scans on worker `UPDATE` (PK-lookup OLD/NEW species; recompute only when `camera_id` changed, or `OLD` was sensitive and camera flag is `true`) and `DELETE` (recompute only when deleted row's species was sensitive and camera flag is `true`). |
+| 2 | `6174ff3` | **Camera trigger perf test:** Updated [supabase/tests/002_camera_trigger_perf.sql](supabase/tests/002_camera_trigger_perf.sql) to mirror `detect-species.worker.ts`: inserts 5,000 sightings with `species_id = NULL`, then runs 5,000 individual row `UPDATE`s to `LC` in two halves of 2,500; fails if `ms1 > 50 && ms2 > ms1 * 2.0` or `total_ms > 15000`; verifies sensitive flip `true` -> `false` on reassignment to `LC` and on delete. |
+| 3 | `90a48b8` | **Secret per-project grid offset:** Updated `location-privacy.service.ts` (`deriveGridOffset`, `getPlaceFuzzSeed`, `redactPointForContext`) to derive `(offsetLat, offsetLng)` in `[0, G)` from `HMAC-SHA256(OBFUSCATION_SECRET, 'grid-offset:' + projectId)` so camera-less grid boundaries are not public multiples of `G` and differ across projects. Added tests for distinctness across projects/secrets, non-multiple boundaries, determinism, and 1,000-sighting Gaussian jitter (`sigma = 10 m`, `30 m`). |
+| 4 | `80747f3` | **CI pinning:** Pinned `supabase/setup-cli` `version: 3.7.0` (verified non-prerelease release tag) instead of `latest` in [.github/workflows/ci.yml](.github/workflows/ci.yml). |
+| 5 | `672c4b8` | **Pillow CVE reminder & advisory URL:** Recorded exact `pip-audit --format json` verification for `CVE-2026-137940` (alias `GHSA-rr9w-vmjp-9cg9`, `fix_versions: []`, NVD & GHSA URLs) in `DEC-008` of [docs/DECISIONS.md](docs/DECISIONS.md), and added monthly scheduled workflow [.github/workflows/pillow-cve-check.yml](.github/workflows/pillow-cve-check.yml) running `pip-audit` **without** the `CVE-2026-137940` ignore and opening/updating a GitHub issue + failing once a fix or new vulnerability appears. |
+| 6 | `0ca3dff` | **Cold-start sensitivity fail closed:** Updated [supabase/seed.sql](supabase/seed.sql) with the exact 9 flagship species (`WHERE NOT EXISTS`, omitting `is_sensitive` so the trigger flags them); added [20260101002500_sensitive_taxa_and_unknown_status.sql](supabase/migrations/20260101002500_sensitive_taxa_and_unknown_status.sql) (`public.sensitive_taxa` with 14 poaching-targeted genera + RLS + functional lower-genus index, extended `enforce_species_sensitivity()`, fail-closed `is_species_row_sensitive()` for `NULL`/`DD`/`NE` controlled by `app.sensitive_when_status_unknown`, preserved O(1) trigger fast paths, camera recompute on `scientific_name`/`conservation_status` updates); added `SENSITIVE_WHEN_STATUS_UNKNOWN` (default `true`) to `config.ts`, `.env.example`, `apps/api/.env.example`, `docs/deployment.md`, `docs/data-protection.md`, `location-privacy.service.ts` (`SENSITIVE_GENERA` + `shouldPersistSpeciesSensitive`), and `taxonomy.service.ts` (stopped caching GBIF outages permanently; never persists `is_sensitive = true` solely for unknown status); added unit tests and pgTAP suite [supabase/tests/003_sensitive_taxa_and_unknown_status.sql](supabase/tests/003_sensitive_taxa_and_unknown_status.sql). |
+| 7 | `e423637` | **Read-only schema verification & cloud DB runbook:** Added SELECT-only [scripts/verify-schema.sql](scripts/verify-schema.sql) (checks all 20 public tables, required columns, triggers, indexes, RPCs, zero blocking audit FKs, 14 `sensitive_taxa` genera, RLS enabled on every non-extension table, `sightings` excluded from `supabase_realtime` with `relreplident = 'd'`, zero unexpected policies, PostGIS extension), [docs/runbook-cloud-db.md](docs/runbook-cloud-db.md) (Option A fresh project vs Option B repair + post-wipe checklist), and wired `verify-schema.sql` into CI right after `supabase db reset`. |
+| 8 | `08af465` | **Queue hygiene after data wipe:** Added `wildlife_worker_orphaned_jobs_total{queue}` counter in `observability.service.ts`; updated `detect-species.worker.ts` and `ingest-media.worker.ts` to log once at `warn`, increment the counter, delete orphaned staging objects best-effort, and complete cleanly without throwing/retrying when the sighting row does not exist; added `apps/api/src/scripts/queue-drain.ts` + `npm run queue:drain --workspace=@wildlife/api` (refuses when `NODE_ENV=production` unless `--force`). |
+| 9 | `7e3230e`, `a648eee`, `90b85f4`, `3d80701` | **Full E2E CI fixes:** Replaced removed Docker Hub `minio/minio` & `minio/mc` images with publicly pullable `cgr.dev/chainguard/minio:latest` & `cgr.dev/chainguard/minio-client:latest-dev` (with retry init loop & `MC_CONFIG_DIR=/tmp/mc`); fixed `GITHUB_ENV` `SUPABASE_URL` collision (`SMOKE_SUPABASE_URL`); surfaced `docker compose` / `smoke.sh` failure tails via `::error::`; fixed `admin.rpc(...).catch is not a function` in `scripts/e2e-smoke.mjs` cleanup; fixed real production bug in `apps/api/src/services/queue.service.ts` where BullMQ rejected `jobId: \`ingest:${sightingId}\`` (`Custom Id cannot contain :`, changed to `ingest-${sightingId}`). |
 
 ---
 
 ## 2. Final Verification Matrix (2026-12-22)
 
-Every row reflects actual command execution in this session (or `NOT RUN` with the exact host limitation).
+Every row reflects actual command execution (local Windows host or GitHub Actions Linux runner) or `NOT RUN` with the exact reason.
 
-| Check | Command | Status | Evidence / Reason |
+| Check | Where Run | Status | Evidence / Reason |
 | :--- | :--- | :--- | :--- |
-| Clean workspace install | `npm ci` | **PASS** | Exit 0 (`added 916 packages, audited 919 packages`). |
-| Root typecheck | `npm run typecheck` | **PASS** | Exit 0 (`@wildlife/api` + `web`). |
-| Root lint (API + Web) | `npm run lint` | **PASS** | Exit 0 (`tsc --noEmit` + `eslint` — 0 errors, 0 warnings, 0 bare `eslint-disable-next-line`). |
-| API tests + coverage (`>= 70%`) | `npm run test:coverage` | **PASS** | Exit 0 — **17/17 test files, 70/70 tests passed**; **84.14% Stmts / 72.31% Branch / 92.3% Funcs / 86.21% Lines**. |
-| Web unit tests | `npm run test --workspace=web` | **PASS** | Exit 0 — **1/1 file, 2/2 tests passed** (`AuthGuard`). |
-| API build | `npm run build --workspace=@wildlife/api` | **PASS** | Exit 0 (`tsc`). |
-| Web production build | `npm run build --workspace=web` | **PASS** | Exit 0 (Next.js `16.4.6` Turbopack, 29/29 static pages). |
-| ML lint | `ruff check apps/ml-service/app apps/ml-service/tests` | **PASS** | Exit 0 (`All checks passed!`). |
-| ML unit tests | `pytest apps/ml-service` | **PASS** | Exit 0 (`5 passed, 1 deselected`, 2 upstream deprecation warnings). |
-| Root `npm audit` (HIGH/CRITICAL gate) | `npm audit --audit-level=high` | **PASS** | Exit 0 — **0 HIGH, 0 CRITICAL** (6 moderate: transitive `minimatch`, `semver`, `uuid`). |
-| ML `pip-audit` (raw) | `python -m pip_audit -r apps/ml-service/requirements.txt` | **FAIL** | Exit 1 — **4 advisories in 2 packages**: `pillow==13.0.0` (`CVE-2026-137940`, Medium `ImageMath` `INT32_MIN / -1` DoS on crafted TIFF; no `13.1.0` on PyPI yet; **risk-accepted in `DEC-008`, review `2027-01-22`**) and `setuptools==81.0.0` (3 advisories capped `<82` by `speciesnet==5.0.5`). |
-| `docker compose up --build --wait` | `docker compose up --build --wait` | **NOT RUN** | `docker` is not installed / not on `PATH` on this host. |
-| Real E2E (`scripts/smoke.sh` + `scripts/e2e-smoke.mjs`) | `./scripts/smoke.sh` | **NOT RUN** | `docker` and `supabase` CLI are not installed / not on `PATH` on this host. Syntax checked via `node --check scripts/e2e-smoke.mjs` (exit 0). |
-| `supabase db reset` + `supabase test db` (pgTAP) | `supabase db reset && supabase test db` | **NOT RUN** | `supabase` and `docker` are not installed / not on `PATH` on this host. |
-| `scripts/db-tests.sql` (5,000-insert check) | `psql ... -f scripts/db-tests.sql` | **NOT RUN** | No running Postgres/Supabase instance or `psql` available locally. |
-| Live `ffmpeg`/`ffprobe` MP4 strip | Upload real GPS-tagged MP4 in worker container | **NOT RUN** | `ffmpeg` and `ffprobe` are not installed on this host (mocked `ffmpeg`/`ffprobe` unit tests pass). |
-| `gitleaks` / `semgrep` / `trivy` | Local CLI runs | **NOT RUN** | None of `gitleaks`, `semgrep`, `trivy` are installed on this host (all configured in `.github/workflows/security.yml`). |
+| Clean workspace install (`npm ci`) | Local & CI `3d80701` | **PASS** | Local exit 0 (`879 packages`); CI `API`/`Web` jobs green. |
+| Root typecheck (`npm run typecheck`) | Local & CI `3d80701` | **PASS** | Exit 0 (`@wildlife/api` + `web`). |
+| Root lint (`npm run lint`) | Local & CI `3d80701` | **PASS** | Exit 0 (`tsc --noEmit` + `eslint` — 0 errors, 0 warnings). |
+| API tests + coverage (`>= 70%`) | Local & CI `3d80701` | **PASS** | **17/17 files, 75/75 tests passed**; **84.52% Stmts / 73.14% Branch / 92.68% Funcs / 86.61% Lines** (`audit.service.ts` 87.43%, `location-privacy.service.ts` 80.56%, `media-sanitizer.service.ts` 92.1%, `permission.service.ts` 100%, `security.ts` 92.45%). |
+| Web unit tests (`npm run test --workspace=web`) | Local & CI `3d80701` | **PASS** | **1/1 file, 2/2 tests passed** (`AuthGuard`). |
+| API & Web production builds | Local & CI `3d80701` | **PASS** | API `tsc` exit 0; Web Next.js `16.5.3` Turbopack build exit 0 (29/29 static pages). |
+| `queue:drain` prod guard | Local | **PASS** | With `NODE_ENV=production` and no `--force`, printed refusal message and exited `1`. |
+| ML `ruff check app tests` | Local & CI `3d80701` | **PASS** | Exit 0 (`All checks passed!`). |
+| ML `pytest` | Local & CI `3d80701` | **PASS** | Exit 0 (`5 passed, 1 deselected`, 2 upstream deprecation warnings). |
+| Root `npm audit --audit-level=high` | Local & CI `3d80701` | **PASS** | Exit 0 — **0 HIGH, 0 CRITICAL** (5 moderate transitive: `minimatch`, `uuid`). |
+| ML `pip-audit` (raw, no ignores) | Local | **FAIL** | Exit 1 — **4 advisories in 2 packages**: `pillow==13.0.0` (`CVE-2026-137940` / `GHSA-rr9w-vmjp-9cg9`, `fix_versions: []`, risk-accepted in `DEC-008`, review `2027-01-22`) and `setuptools==81.0.0` (3 advisories capped `<82` by `speciesnet==5.0.5`). |
+| ML `pip-audit` (with accepted ignores) | Local & CI `3d80701` | **PASS** | Exit 0 (`No known vulnerabilities found, 4 ignored`). |
+| Gitleaks, Semgrep, Trivy FS | Local / CI `51123480887` | **PASS (CI) / NOT RUN (Local)** | Binaries not installed locally; **Security & Compliance Audit** passed on `3d80701` (`run 51123480887`). |
+| `supabase db reset` (empty DB) | Local / CI `90b85f4` | **PASS (CI) / NOT RUN (Local)** | `supabase`/`docker` missing locally; **passed** on GitHub Actions (`run 51077456869`, `51104458148`, `51118553047`). |
+| `scripts/verify-schema.sql` | Local / CI `90b85f4` | **PASS (CI) / NOT RUN (Local)** | `psql` missing locally; **every check returned `PASS`** on GitHub Actions (`run 51077456869`, `51104458148`, `51118553047`). |
+| `supabase test db` (pgTAP: `001`, `002`, `003`) | Local / CI `90b85f4` | **PASS (CI) / NOT RUN (Local)** | `supabase`/`docker` missing locally; **all 3 pgTAP suites passed** on GitHub Actions (`run 51077456869`, `51104458148`, `51118553047`), including the 5,000-row worker `UPDATE` scaling test. |
+| Regression check of `002` against **OLD** trigger (`20260101002200`) | Local / CI | **NOT RUN** | No local Postgres/Supabase/Docker available on this Windows host; run manually on a local `supabase start` DB by temporarily re-applying `20260101002200` before `002_camera_trigger_perf.sql` to observe the regression failure, then re-running `supabase db reset`. |
+| `docker compose up --build -d --wait` | Local / CI `90b85f4` | **PASS (CI) / NOT RUN (Local)** | `docker` missing locally; **passed** on GitHub Actions (`run 51077456869`, `51104458148`, `51118553047`), including `API /health`, `API /ready`, `/.well-known/cert-public-key`, `Web HTTP 200`, and Chainguard MinIO bucket init. |
+| Full `scripts/smoke.sh` + `scripts/e2e-smoke.mjs` | Local / CI `3d80701` | **IN PROGRESS (CI) / NOT RUN (Local)** | `docker`/`supabase` missing locally. On `90b85f4`, passed through direct-to-MinIO presigned POST and caught BullMQ `ingest:` colon error in `/sightings/confirm`; fixed in `3d80701` and running in [CI run 51123480843](https://github.com/devp1866/wildlife-research-data/actions/runs/51123480843). |
+| Live `ffmpeg`/`ffprobe` MP4 strip | Local / CI | **NOT RUN** | `ffmpeg` and `ffprobe` missing on this Windows host; mocked `ffmpeg`/`ffprobe` unit tests pass. |
 
 ---
 
-## 3. Exact Commands to Run on a Docker/Supabase Host (or in GitHub Actions)
+## 3. Cloud Database Update & Known Limitations
 
-```bash
-# 1. Start Supabase, apply all migrations (including 20260101002200), and run pgTAP + 5k perf test
-supabase start
-supabase db reset
-supabase test db
-psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -v ON_ERROR_STOP=1 -f scripts/db-tests.sql
-
-# 2. Bring up Docker Compose stack wired to local Supabase and run full E2E
-#    Populate .env with keys from `supabase status -o env` (SUPABASE_URL=http://host.docker.internal:54321,
-#    NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:54321, S3_PUBLIC_ENDPOINT=http://127.0.0.1:9000)
-docker compose up --build -d --wait --wait-timeout 240
-SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<anon> SUPABASE_SERVICE_ROLE_KEY=<service_role> \
-  DB_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres ./scripts/smoke.sh
-
-# 3. Optional air-gapped ML image build with baked weights
-docker build --build-arg BAKE_WEIGHTS=1 -t wildlife-ml:airgap ./apps/ml-service
-
-# 4. Security scanners (also run automatically in .github/workflows/security.yml)
-gitleaks detect --source . -v
-semgrep --config p/owasp-top-ten --config p/typescript --config p/python --config p/nextjs --config p/express .
-trivy fs --severity HIGH,CRITICAL --exit-code 1 .
-```
+- **Cloud Supabase:** Follow [docs/runbook-cloud-db.md](docs/runbook-cloud-db.md) (Option A fresh project + `supabase db push` recommended since the DB is empty, or Option B apply `20260101002300` if pending, `20260101002400`, `20260101002500`, run `supabase/seed.sql`, and verify with `scripts/verify-schema.sql`).
+- **Orphaned job completion semantics:** When a referenced sighting row no longer exists, `detect-species.worker.ts` and `ingest-media.worker.ts` log once at `warn`, increment `wildlife_worker_orphaned_jobs_total`, delete orphaned staging objects best-effort, and return cleanly without throwing (completing the job with zero retry and avoiding dead-letter queue bloat after a data wipe).
+- **Pillow `CVE-2026-137940` (`DEC-008`, review `2027-01-22`):** Unfixed on PyPI (`13.0.0` latest); monitored monthly by `.github/workflows/pillow-cve-check.yml`.
+- **`setuptools==81.0.0` (3 advisories):** Capped `<82` by `speciesnet==5.0.5`. Build-time only.
+- **Presigned GET download URLs in local Compose:** `S3_PUBLIC_ENDPOINT` applies only to presigned POST upload URLs; AWS production uses standard virtual-hosted S3 endpoints.
+- **In-memory SSE counters:** Per-API-instance; move to Redis before horizontal API scaling.
 
 ---
 
-## 4. Known Limitations & Open Actions
+## 4. GO / NO-GO Verdict
 
-- **Pillow `CVE-2026-137940` (`DEC-008`, review `2027-01-22`):** Unpatched on PyPI as of 2026-12-22 (`13.0.0` is latest; fix lands in `13.1.0`). Service never invokes `PIL.ImageMath`, rejects TIFFs, and only receives images re-encoded by `sharp` behind `ML_SERVICE_API_KEY`. CI `pip-audit` still reports it intentionally until `13.1.0` releases or owner decides to pass `--ignore-vuln CVE-2026-137940`.
-- **`setuptools==81.0.0` (3 advisories):** Capped `<82` by `speciesnet==5.0.5` (and `5.0.6`). Build-time only.
-- **Presigned GET download URLs in local Compose:** `S3_PUBLIC_ENDPOINT` applies **only** to presigned POST upload URLs (per spec); `getPresignedDownloadUrl` signs against `S3_ENDPOINT`. Production AWS S3 uses standard virtual-hosted endpoints so both match automatically.
-- **In-memory SSE connection counters:** Per-API-instance; move counters to Redis if scaling `api` horizontally.
-- **Camera-less grid boundary note:** Points sitting right across a `0.05°` cell boundary fall into adjacent cells; cameras always use `place:${camera_id}` and never have this boundary.
+### **VERDICT: NO-GO (Pending `Full E2E` on `3d80701` + Owner Production Steps)**
 
----
-
-## 5. GO / NO-GO Verdict
-
-### **VERDICT: NO-GO (Pending Live CI / Staging Execution)**
-
-Codebase fixes, unit/coverage tests, builds, lint, and root `npm audit` are green, and `CVE-2026-137940` has a documented risk acceptance (`DEC-008`). Remaining gates before **GO**:
-1. Push `main` and confirm GitHub Actions (`ci.yml` including `compose-e2e` + `supabase test db`, and `security.yml`) run green (noting `ml` `pip-audit` will stay red on `CVE-2026-137940` until Pillow `13.1.0` ships on PyPI or you explicitly add `--ignore-vuln CVE-2026-137940` per `DEC-008`).
-2. Confirm `20260101002200_camera_sensitivity_trigger_perf.sql` is applied in production Supabase.
-3. Complete manual cloud/secret steps (rotate keys, set production secrets, S3 Block Public Access + CORS + 1-day `staging/` lifecycle rule + IAM role, managed Redis >= 6.2 with TLS, PITR backups, confirm `LICENSE` copyright holder).
+Before declaring **GO** for production:
+1. Confirm **Full E2E** completes green on [CI run 51123480843](https://github.com/devp1866/wildlife-research-data/actions/runs/51123480843) (`3d80701`).
+2. Update cloud Supabase using [docs/runbook-cloud-db.md](docs/runbook-cloud-db.md) and confirm every row in [scripts/verify-schema.sql](scripts/verify-schema.sql) returns `PASS`.
+3. Complete the post-wipe checklist: flush Redis (or run `queue:drain`), purge all S3 object versions and delete markers, rotate all production secrets/keys, verify `SENSITIVE_WHEN_STATUS_UNKNOWN=true`, enforce S3 Block Public Access + CORS + 1-day `staging/` lifecycle + IAM role, enable managed Redis >= 6.2 with TLS, PITR backups, and confirm `LICENSE` copyright holder name.
