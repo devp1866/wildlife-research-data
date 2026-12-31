@@ -113,7 +113,7 @@ export function MemberPermissionsPanel({ projectId, userId, memberRole, onUpdate
         <Shield className="h-3.5 w-3.5" />
         Permission Overrides
       </h4>
-      <div className="space-y-2 max-h-75 overflow-y-auto pr-2 custom-scrollbar">
+      <div className="space-y-2 max-h-75 overflow-y-auto pr-1">
         {catalog.map(key => {
           const isDefaultGranted = roleDefaults.includes(key);
           const override = overrides.find(o => o.permission_key === key);
@@ -121,24 +121,25 @@ export function MemberPermissionsPanel({ projectId, userId, memberRole, onUpdate
           const isMeta = key === 'permissions.manage_overrides';
 
           return (
-            <div key={key} className="flex items-center justify-between p-2 rounded bg-surface-sunken border border-border-subtle/50 text-xs">
-              <div className="flex flex-col gap-0.5">
-                <span className="font-mono text-foreground">{key}</span>
+            <div key={key} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 rounded-md bg-surface-sunken border border-border-subtle/70 text-xs">
+              <div className="flex flex-col gap-0.5 min-w-0">
+                <span className="font-mono text-foreground break-all">{key}</span>
                 <span className="text-[10px] text-muted-foreground">
                   {isMeta ? 'Cannot be overridden' : (isDefaultGranted ? 'Granted by role' : 'Denied by role')}
                 </span>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 shrink-0">
                 {isResolvedGranted ? (
                   <ShieldCheck className="h-4 w-4 text-accent-forest" />
                 ) : (
                   <ShieldAlert className="h-4 w-4 text-error" />
                 )}
                 <select
+                  aria-label={`Permission override for ${key}`}
                   disabled={isMeta}
                   value={override ? override.effect : 'default'}
                   onChange={e => handleOverride(key, e.target.value as 'grant' | 'revoke' | 'default')}
-                  className="h-7 text-xs border border-border-subtle rounded bg-surface focus:outline-none disabled:opacity-50"
+                  className="h-7 px-2 text-xs border border-border-subtle rounded-sm bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
                 >
                   <option value="default">Default</option>
                   <option value="grant">Force Grant</option>

@@ -51,11 +51,11 @@ export default function SupportPage() {
 
   return (
     <ConditionalDashboardWrapper>
-      <div className="max-w-4xl mx-auto py-10 px-6">
+      <div className="max-w-4xl mx-auto py-8 sm:py-10 px-4 sm:px-6">
         {/* Header */}
         <div className="flex flex-col items-center text-center mb-10">
-          <div className="h-14 w-14 bg-accent-forest/15 text-accent-forest rounded-2xl flex items-center justify-center mb-4 shadow-xs">
-            <LifeBuoy className="h-7 w-7" />
+          <div className="h-12 w-12 bg-accent-forest/15 text-accent-forest rounded-md flex items-center justify-center mb-4">
+            <LifeBuoy className="h-6 w-6" />
           </div>
           <h1 className="text-3xl font-heading font-bold mb-3 text-foreground">Research Support &amp; Help Desk</h1>
           <p className="text-muted-foreground max-w-xl text-sm leading-relaxed">
@@ -65,9 +65,9 @@ export default function SupportPage() {
 
         {/* Support Cards */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-10">
-          <div className="bg-surface border border-border-subtle rounded-xl p-5 hover:border-accent-forest/40 transition-colors flex flex-col justify-between">
+          <div className="bg-surface border border-border-subtle rounded-md p-5 hover:border-accent-forest/40 transition-colors flex flex-col justify-between">
             <div>
-              <div className="h-10 w-10 rounded-lg bg-accent-amber/10 text-accent-amber flex items-center justify-center mb-3">
+              <div className="h-9 w-9 rounded-md bg-accent-amber/12 text-accent-amber-text flex items-center justify-center mb-3">
                 <Mail className="h-5 w-5" />
               </div>
               <h3 className="font-heading font-semibold text-[1rem] mb-1 text-foreground">Contact &amp; Legal</h3>
@@ -99,9 +99,9 @@ export default function SupportPage() {
             </a>
           </div>
 
-          <div className="bg-surface border border-border-subtle rounded-xl p-5 hover:border-accent-forest/40 transition-colors flex flex-col justify-between">
+          <div className="bg-surface border border-border-subtle rounded-md p-5 hover:border-accent-forest/40 transition-colors flex flex-col justify-between">
             <div>
-              <div className="h-10 w-10 rounded-lg bg-sky-500/10 text-sky-500 flex items-center justify-center mb-3">
+              <div className="h-9 w-9 rounded-md bg-accent-sky/12 text-accent-sky flex items-center justify-center mb-3">
                 <BookOpen className="h-5 w-5" />
               </div>
               <h3 className="font-heading font-semibold text-[1rem] mb-1 text-foreground">
@@ -122,7 +122,7 @@ export default function SupportPage() {
         </div>
 
         {/* Interactive Contact / Support Ticket Form */}
-        <div className="bg-surface border border-border-subtle rounded-2xl p-6 sm:p-8 shadow-xs">
+        <div className="bg-surface border border-border-subtle rounded-md p-5 sm:p-8 shadow-xs">
           {submittedTicket ? (
             <div className="py-8 text-center space-y-4 animate-in fade-in zoom-in-95 duration-200">
               <div className="h-16 w-16 bg-success/15 text-success rounded-full flex items-center justify-center mx-auto mb-2">
@@ -200,7 +200,7 @@ export default function SupportPage() {
                       id="category"
                       value={formData.category}
                       onChange={(e) => setFormData({ ...formData, category: e.target.value })}
-                      className="w-full h-9 rounded-md border border-border-subtle bg-surface-sunken px-3 text-sm text-foreground focus:outline-none focus:border-accent-forest"
+                      className="w-full h-9 rounded-md border border-border-subtle bg-surface-sunken px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <option value="technical">Technical Issue &amp; Bug Report</option>
                       <option value="ml_accuracy">ML Classification &amp; Species Accuracy</option>
@@ -219,7 +219,7 @@ export default function SupportPage() {
                       id="priority"
                       value={formData.priority}
                       onChange={(e) => setFormData({ ...formData, priority: e.target.value })}
-                      className="w-full h-9 rounded-md border border-border-subtle bg-surface-sunken px-3 text-sm text-foreground focus:outline-none focus:border-accent-forest"
+                      className="w-full h-9 rounded-md border border-border-subtle bg-surface-sunken px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <option value="low">Low — General inquiry</option>
                       <option value="normal">Normal — Standard question</option>
@@ -258,15 +258,15 @@ export default function SupportPage() {
                   />
                 </div>
 
-                <div className="pt-2 flex items-center justify-between">
+                <div className="pt-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="text-xs text-muted-foreground flex items-center gap-1.5">
-                    <Sparkles className="h-3.5 w-3.5 text-accent-forest" />
+                    <Sparkles className="h-3.5 w-3.5 text-accent-forest shrink-0" />
                     <span>Ticket will be routed directly to the platform team.</span>
                   </div>
                   <Button
                     type="submit"
                     disabled={isSubmitting}
-                    className="bg-accent-forest hover:bg-accent-forest/90 text-white gap-2 px-6 h-9 text-sm"
+                    className="bg-accent-forest hover:bg-canopy-mid text-white gap-2 px-6 h-9 text-sm shrink-0"
                   >
                     {isSubmitting ? (
                       "Sending..."

@@ -34,7 +34,7 @@ import { Textarea } from "@/components/ui/textarea";
 // ─── Demo badge ──────────────────────────────────────────────────────────────
 function DemoBadge() {
   return (
-    <Badge className="bg-accent-amber/15 text-accent-amber border border-accent-amber/30 text-[10px] font-semibold px-1.5 py-0 uppercase tracking-wide">
+    <Badge className="bg-accent-amber/15 text-accent-amber-text border border-accent-amber/30 text-[10px] font-semibold px-1.5 py-0 uppercase tracking-wide">
       Demo
     </Badge>
   );
@@ -320,11 +320,11 @@ function MaintenanceModal({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="battery_change">🔋 Battery Replacement (Reset Depletion)</SelectItem>
-                <SelectItem value="sd_swap">💾 SD Card Swap (Reset Storage Counter)</SelectItem>
-                <SelectItem value="lens_cleaning">✨ Lens & PIR Sensor Cleaning</SelectItem>
-                <SelectItem value="general_inspection">🔍 Routine Station Check</SelectItem>
-                <SelectItem value="relocation">📍 Station Re-positioning</SelectItem>
+                <SelectItem value="battery_change">Battery Replacement (Reset Depletion)</SelectItem>
+                <SelectItem value="sd_swap">SD Card Swap (Reset Storage Counter)</SelectItem>
+                <SelectItem value="lens_cleaning">Lens &amp; PIR Sensor Cleaning</SelectItem>
+                <SelectItem value="general_inspection">Routine Station Check</SelectItem>
+                <SelectItem value="relocation">Station Re-positioning</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -659,19 +659,19 @@ export default function CamerasPage() {
   return (
     <div className="flex flex-col h-full bg-base">
       {/* Header */}
-      <div className="flex items-center justify-between px-6 py-4 bg-white border-b border-border-subtle">
-        <div className="flex items-center gap-3">
-          <CameraIcon className="h-5 w-5 text-accent-forest" />
-          <div>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 sm:px-6 py-4 bg-surface border-b border-border-subtle">
+        <div className="flex items-center gap-3 min-w-0">
+          <CameraIcon className="h-5 w-5 text-accent-forest shrink-0" />
+          <div className="min-w-0">
             <h1 className="font-heading font-semibold text-lg text-foreground">Camera Stations</h1>
             <p className="text-xs text-muted-foreground">
-              Rugged Offline Station Telemetry & Passive Lifecycle Maintenance
+              Offline Station Telemetry &amp; Passive Lifecycle Maintenance
             </p>
           </div>
         </div>
         <Button
           size="sm"
-          className="bg-accent-forest text-white"
+          className="bg-accent-forest hover:bg-canopy-mid text-white shrink-0 self-start sm:self-auto"
           onClick={() => setCreateOpen(true)}
         >
           <Plus className="h-4 w-4 mr-1.5" />
@@ -681,40 +681,40 @@ export default function CamerasPage() {
 
       {/* Body */}
       <ScrollArea className="flex-1">
-        <div className="p-6 space-y-6">
+        <div className="p-4 sm:p-6 space-y-6">
           {/* Phase 3: Fleet Telemetry Health Ribbon */}
           {fleetHealth && fleetHealth.total_stations > 0 && (
             <div className="space-y-3">
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
                 {/* Metric 1: Total Stations */}
-                <div className="p-3.5 bg-white rounded-xl border border-border-subtle shadow-xs">
+                <div className="p-3.5 bg-surface rounded-md border border-border-subtle shadow-xs">
                   <div className="flex items-center justify-between text-xs text-muted-foreground">
                     <span>Active Stations</span>
                     <CameraIcon className="h-4 w-4 text-accent-forest" />
                   </div>
                   <div className="mt-1.5 flex items-baseline gap-2">
-                    <span className="text-2xl font-heading font-bold text-foreground">
+                    <span className="text-2xl font-mono tabular-nums font-bold text-foreground">
                       {fleetHealth.total_stations}
                     </span>
                     <span className="text-[11px] text-muted-foreground font-medium">deployed</span>
                   </div>
-                  <div className="mt-2 text-[11px] text-muted-foreground flex items-center gap-1">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                  <div className="mt-2 text-[11px] text-muted-foreground flex items-center gap-1 flex-wrap">
+                    <span className="w-1.5 h-1.5 rounded-full bg-accent-forest" />
                     <span>{fleetHealth.healthy_count} healthy</span>
                     {fleetHealth.due_soon_count > 0 && (
-                      <span className="text-amber-500">· {fleetHealth.due_soon_count} due soon</span>
+                      <span className="text-accent-amber-text">&middot; {fleetHealth.due_soon_count} due soon</span>
                     )}
                   </div>
                 </div>
 
                 {/* Metric 2: Average Battery Health */}
-                <div className="p-3.5 bg-white rounded-xl border border-border-subtle shadow-xs">
+                <div className="p-3.5 bg-surface rounded-md border border-border-subtle shadow-xs">
                   <div className="flex items-center justify-between text-xs text-muted-foreground">
                     <span>Fleet Avg Battery</span>
-                    <Battery className={`h-4 w-4 ${fleetHealth.average_battery_percent > 40 ? 'text-emerald-500' : fleetHealth.average_battery_percent > 20 ? 'text-amber-500' : 'text-rose-500'}`} />
+                    <Battery className={`h-4 w-4 ${fleetHealth.average_battery_percent > 40 ? 'text-accent-forest' : fleetHealth.average_battery_percent > 20 ? 'text-accent-amber-text' : 'text-accent-rust'}`} />
                   </div>
                   <div className="mt-1.5 flex items-baseline gap-2">
-                    <span className="text-2xl font-heading font-bold text-foreground">
+                    <span className="text-2xl font-mono tabular-nums font-bold text-foreground">
                       {fleetHealth.average_battery_percent}%
                     </span>
                     <span className="text-[11px] text-muted-foreground font-medium">chemistry capacity</span>
@@ -722,7 +722,7 @@ export default function CamerasPage() {
                   <div className="mt-2 w-full bg-surface-sunken h-1.5 rounded-full overflow-hidden">
                     <div
                       className={`h-full rounded-full transition-all ${
-                        fleetHealth.average_battery_percent > 40 ? 'bg-emerald-500' : fleetHealth.average_battery_percent > 20 ? 'bg-amber-500' : 'bg-rose-500'
+                        fleetHealth.average_battery_percent > 40 ? 'bg-accent-forest' : fleetHealth.average_battery_percent > 20 ? 'bg-accent-amber' : 'bg-accent-rust'
                       }`}
                       style={{ width: `${fleetHealth.average_battery_percent}%` }}
                     />
@@ -730,33 +730,33 @@ export default function CamerasPage() {
                 </div>
 
                 {/* Metric 3: Fleet SD Storage */}
-                <div className="p-3.5 bg-white rounded-xl border border-border-subtle shadow-xs">
+                <div className="p-3.5 bg-surface rounded-md border border-border-subtle shadow-xs">
                   <div className="flex items-center justify-between text-xs text-muted-foreground">
                     <span>SD Storage Fill</span>
-                    <HardDrive className="h-4 w-4 text-sky-500" />
+                    <HardDrive className="h-4 w-4 text-accent-sky" />
                   </div>
                   <div className="mt-1.5 flex items-baseline gap-2">
-                    <span className="text-2xl font-heading font-bold text-foreground">
+                    <span className="text-2xl font-mono tabular-nums font-bold text-foreground">
                       {fleetHealth.total_storage_used_gb} <span className="text-xs font-normal text-muted-foreground">GB</span>
                     </span>
-                    <span className="text-[11px] text-muted-foreground">/ {fleetHealth.total_storage_capacity_gb} GB</span>
+                    <span className="text-[11px] text-muted-foreground font-mono">/ {fleetHealth.total_storage_capacity_gb} GB</span>
                   </div>
                   <div className="mt-2 w-full bg-surface-sunken h-1.5 rounded-full overflow-hidden">
                     <div
-                      className={`h-full rounded-full transition-all ${fleetHealth.storage_used_percent > 85 ? 'bg-rose-500' : fleetHealth.storage_used_percent > 65 ? 'bg-amber-500' : 'bg-sky-500'}`}
+                      className={`h-full rounded-full transition-all ${fleetHealth.storage_used_percent > 85 ? 'bg-accent-rust' : fleetHealth.storage_used_percent > 65 ? 'bg-accent-amber' : 'bg-accent-sky'}`}
                       style={{ width: `${Math.min(100, fleetHealth.storage_used_percent)}%` }}
                     />
                   </div>
                 </div>
 
                 {/* Metric 4: Service Schedule */}
-                <div className="p-3.5 bg-white rounded-xl border border-border-subtle shadow-xs">
+                <div className="p-3.5 bg-surface rounded-md border border-border-subtle shadow-xs">
                   <div className="flex items-center justify-between text-xs text-muted-foreground">
                     <span>Service Schedule</span>
                     <Clock className="h-4 w-4 text-accent-forest" />
                   </div>
                   <div className="mt-1.5 flex items-baseline gap-2">
-                    <span className={`text-2xl font-heading font-bold ${fleetHealth.overdue_count > 0 ? 'text-rose-500' : 'text-emerald-500'}`}>
+                    <span className={`text-xl font-heading font-bold ${fleetHealth.overdue_count > 0 ? 'text-accent-rust' : 'text-accent-forest'}`}>
                       {fleetHealth.overdue_count > 0 ? `${fleetHealth.overdue_count} Overdue` : 'All On Schedule'}
                     </span>
                   </div>
@@ -769,17 +769,17 @@ export default function CamerasPage() {
 
               {/* Critical Alerts Banner */}
               {fleetHealth.alerts.length > 0 && (
-                <div className="p-3.5 rounded-xl border border-amber-500/30 bg-amber-500/5 space-y-2">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-amber-700 dark:text-amber-400">
+                <div className="p-3.5 rounded-md border border-accent-amber/30 bg-accent-amber/6 space-y-2">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-accent-amber-text">
                     <ShieldAlert className="h-4 w-4" />
                     <span>Station Maintenance Alerts ({fleetHealth.alerts.length})</span>
                   </div>
                   <div className="space-y-1.5">
                     {fleetHealth.alerts.slice(0, 3).map((alert, idx) => (
-                      <div key={idx} className="flex items-center justify-between text-xs text-foreground bg-white dark:bg-surface p-2 rounded-lg border border-border-subtle">
-                        <span className="font-medium text-accent-forest">{alert.camera_name}:</span>
-                        <span className="text-muted-foreground flex-1 ml-2 truncate">{alert.message}</span>
-                        <Badge variant="outline" className={`text-[10px] uppercase font-bold shrink-0 ml-2 ${alert.severity === 'critical' ? 'text-rose-500 border-rose-500/30 bg-rose-500/5' : 'text-amber-500 border-amber-500/30 bg-amber-500/5'}`}>
+                      <div key={idx} className="flex items-center justify-between text-xs text-foreground bg-surface p-2 rounded-md border border-border-subtle gap-2">
+                        <span className="font-medium text-accent-forest shrink-0">{alert.camera_name}:</span>
+                        <span className="text-muted-foreground flex-1 truncate">{alert.message}</span>
+                        <Badge variant="outline" className={`text-[10px] uppercase font-bold shrink-0 ${alert.severity === 'critical' ? 'text-accent-rust border-accent-rust/30 bg-accent-rust/8' : 'text-accent-amber-text border-accent-amber/30 bg-accent-amber/10'}`}>
                           {alert.severity}
                         </Badge>
                       </div>
@@ -808,22 +808,22 @@ export default function CamerasPage() {
               ))}
             </div>
           ) : error ? (
-            <div className="flex items-center gap-2 text-warning bg-warning/10 border border-warning/20 rounded-lg p-4">
+            <div role="alert" className="flex items-center gap-2 text-error bg-error/10 border border-error/25 rounded-md p-4">
               <AlertTriangle className="h-4 w-4 shrink-0" />
               <span className="text-sm">{error}</span>
             </div>
           ) : cameras.length === 0 ? (
-            <div className="flex flex-col items-center gap-4 py-20 text-center text-muted-foreground">
-              <CameraIcon className="h-14 w-14 opacity-20" />
+            <div className="flex flex-col items-center gap-4 py-16 px-4 text-center text-muted-foreground bg-surface bg-topo-pattern border border-dashed border-border-subtle rounded-md">
+              <CameraIcon className="h-12 w-12 opacity-25" />
               <div>
-                <p className="font-semibold text-foreground">No camera stations registered</p>
+                <p className="font-heading font-semibold text-foreground">No camera stations registered</p>
                 <p className="text-sm mt-1 max-w-sm">
-                  Register autonomous camera stations to track battery health, SD card storage, and scheduled service visits without live IoT network requirements.
+                  Register autonomous camera stations to track battery health, SD card storage, and scheduled service visits.
                 </p>
               </div>
               <Button
                 size="sm"
-                className="bg-accent-forest text-white mt-2"
+                className="bg-accent-forest hover:bg-canopy-mid text-white mt-1"
                 onClick={() => setCreateOpen(true)}
               >
                 <Plus className="h-4 w-4 mr-1.5" />
@@ -841,7 +841,7 @@ export default function CamerasPage() {
                 return (
                   <div
                     key={cam.id}
-                    className="bg-white rounded-xl border border-border-subtle p-4 space-y-3 shadow-xs hover:shadow-md transition-shadow flex flex-col justify-between"
+                    className="bg-surface rounded-md border border-border-subtle p-4 space-y-3 shadow-xs hover:shadow-sm transition-shadow flex flex-col justify-between"
                   >
                     <div>
                       {/* Name + Status badge */}
@@ -857,10 +857,10 @@ export default function CamerasPage() {
                           {health && (
                             <Badge className={`text-[10px] px-2 py-0.5 border-none ${
                               health.service_status === 'overdue'
-                                ? 'bg-rose-500 text-white'
+                                ? 'bg-accent-rust text-white'
                                 : health.service_status === 'due_soon'
-                                ? 'bg-amber-500 text-white'
-                                : 'bg-emerald-500 text-white'
+                                ? 'bg-accent-amber-text text-white'
+                                : 'bg-accent-forest text-white'
                             }`}>
                               {health.service_status === 'overdue'
                                 ? `Overdue ${Math.abs(health.days_until_due)}d`
@@ -901,7 +901,7 @@ export default function CamerasPage() {
                                 <Battery className="w-3.5 h-3.5" /> Battery ({health.battery_type})
                               </span>
                               <span className={`font-mono font-semibold ${
-                                health.battery_percent > 40 ? 'text-emerald-600' : health.battery_percent > 20 ? 'text-amber-600' : 'text-rose-600'
+                                health.battery_percent > 40 ? 'text-accent-forest' : health.battery_percent > 20 ? 'text-accent-amber-text' : 'text-accent-rust'
                               }`}>
                                 {health.battery_percent}%
                               </span>
@@ -909,7 +909,7 @@ export default function CamerasPage() {
                             <div className="w-full bg-surface-sunken h-1.5 rounded-full overflow-hidden">
                               <div
                                 className={`h-full rounded-full transition-all ${
-                                  health.battery_percent > 40 ? 'bg-emerald-500' : health.battery_percent > 20 ? 'bg-amber-500' : 'bg-rose-500'
+                                  health.battery_percent > 40 ? 'bg-accent-forest' : health.battery_percent > 20 ? 'bg-accent-amber' : 'bg-accent-rust'
                                 }`}
                                 style={{ width: `${health.battery_percent}%` }}
                               />
@@ -955,6 +955,7 @@ export default function CamerasPage() {
                           variant="outline"
                           size="sm"
                           className="h-7 text-xs px-2.5"
+                          aria-label={`Service history for ${cam.name}`}
                           title="Service History"
                           onClick={() => setHistoryTarget(cam)}
                         >
@@ -964,6 +965,8 @@ export default function CamerasPage() {
                           variant="ghost"
                           size="sm"
                           className="h-7 text-xs px-2"
+                          aria-label={`Edit ${cam.name}`}
+                          title="Edit camera"
                           onClick={() => setEditTarget(cam)}
                         >
                           <Pencil className="h-3 w-3" />
@@ -971,7 +974,9 @@ export default function CamerasPage() {
                         <Button
                           variant="ghost"
                           size="sm"
-                          className="h-7 text-xs px-2 text-warning hover:text-warning/80 hover:bg-warning/10"
+                          className="h-7 text-xs px-2 text-accent-rust hover:text-accent-rust hover:bg-accent-rust/10"
+                          aria-label={`Delete ${cam.name}`}
+                          title="Delete camera"
                           onClick={() => setDeleteTarget(cam)}
                         >
                           <Trash2 className="h-3 w-3" />
@@ -1030,7 +1035,7 @@ export default function CamerasPage() {
             <AlertDialogDescription>
               <strong>{deleteTarget?.name}</strong> will be removed.
               {deleteTarget?.is_demo && (
-                <span className="block mt-1 text-accent-amber">
+                <span className="block mt-1 text-accent-amber-text">
                   This is a demo camera — its sightings will remain but will no
                   longer be linked to any camera.
                 </span>
@@ -1045,7 +1050,7 @@ export default function CamerasPage() {
           <AlertDialogFooter>
             <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
             <AlertDialogAction
-              className="bg-warning text-white"
+              className="bg-accent-rust hover:bg-accent-rust/90 text-white"
               onClick={handleDelete}
               disabled={deleting}
             >

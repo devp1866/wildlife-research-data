@@ -9,51 +9,51 @@ const IUCN_CONFIG: Record<IUCNCategory, { label: string; full: string; bg: strin
   CR: {
     label: 'CR',
     full: 'Critically Endangered',
-    bg: 'bg-red-600/90 hover:bg-red-600',
+    bg: 'bg-red-700 hover:bg-red-800',
     text: 'text-white',
-    border: 'border-red-500/50',
+    border: 'border-red-800/40',
   },
   EN: {
     label: 'EN',
     full: 'Endangered',
-    bg: 'bg-orange-600/90 hover:bg-orange-600',
+    bg: 'bg-orange-700 hover:bg-orange-800',
     text: 'text-white',
-    border: 'border-orange-500/50',
+    border: 'border-orange-800/40',
   },
   VU: {
     label: 'VU',
     full: 'Vulnerable',
-    bg: 'bg-amber-500/90 hover:bg-amber-500',
+    bg: 'bg-amber-400 hover:bg-amber-500',
     text: 'text-zinc-950 font-bold',
-    border: 'border-amber-400/50',
+    border: 'border-amber-500/60',
   },
   NT: {
     label: 'NT',
     full: 'Near Threatened',
-    bg: 'bg-teal-600/90 hover:bg-teal-600',
+    bg: 'bg-teal-700 hover:bg-teal-800',
     text: 'text-white',
-    border: 'border-teal-500/50',
+    border: 'border-teal-800/40',
   },
   LC: {
     label: 'LC',
     full: 'Least Concern',
-    bg: 'bg-emerald-600/90 hover:bg-emerald-600',
+    bg: 'bg-accent-forest hover:bg-accent-forest/90',
     text: 'text-white',
-    border: 'border-emerald-500/50',
+    border: 'border-accent-forest/60',
   },
   DD: {
     label: 'DD',
     full: 'Data Deficient',
-    bg: 'bg-slate-600/90 hover:bg-slate-600',
+    bg: 'bg-slate-700 hover:bg-slate-800',
     text: 'text-white',
-    border: 'border-slate-500/50',
+    border: 'border-slate-800/40',
   },
   NE: {
     label: 'NE',
     full: 'Not Evaluated',
-    bg: 'bg-zinc-600/90 hover:bg-zinc-600',
+    bg: 'bg-zinc-700 hover:bg-zinc-800',
     text: 'text-white',
-    border: 'border-zinc-500/50',
+    border: 'border-zinc-800/40',
   },
 };
 
@@ -70,9 +70,9 @@ export function IUCNBadge({ status, size = 'sm', showLabel = false }: IUCNBadgeP
   if (!config) return null;
 
   const sizeClass = size === 'xs' 
-    ? 'text-[9px] px-1 py-0.2' 
+    ? 'text-[9px] px-1 py-0.5' 
     : size === 'sm' 
-    ? 'text-[10px] px-1.5 py-0.2' 
+    ? 'text-[10px] px-1.5 py-0.5' 
     : 'text-xs px-2 py-0.5';
 
   return (
@@ -110,7 +110,7 @@ export function HumanActivityBadge({ activity, triageStatus, type, size = 'sm', 
   const actType = type || activity?.type;
   const isVehicle = actType === 'vehicle' || actType === 'both';
   const sizeClass = size === 'xs' 
-    ? 'text-[9px] px-1 py-0.2' 
+    ? 'text-[9px] px-1 py-0.5' 
     : size === 'sm' 
     ? 'text-[10px] px-1.5 py-0.5' 
     : 'text-xs px-2 py-0.5';
@@ -119,7 +119,7 @@ export function HumanActivityBadge({ activity, triageStatus, type, size = 'sm', 
     return (
       <span
         title="Routine Staff / Field Research Patrol (Daylight Operating Hours)"
-        className={`inline-flex items-center gap-1 rounded-full font-medium bg-sky-500/15 text-sky-400 border border-sky-500/30 shrink-0 ${sizeClass} ${className}`}
+        className={`inline-flex items-center gap-1 rounded-sm font-medium bg-sky-500/15 text-sky-800 dark:text-sky-300 border border-sky-600/30 shrink-0 ${sizeClass} ${className}`}
       >
         {isVehicle ? <Truck className="w-2.5 h-2.5 shrink-0" /> : <Users className="w-2.5 h-2.5 shrink-0" />}
         <span>Field Staff</span>
@@ -131,7 +131,7 @@ export function HumanActivityBadge({ activity, triageStatus, type, size = 'sm', 
     return (
       <span
         title="Security Alert: Flagged suspicious human or vehicle activity"
-        className={`inline-flex items-center gap-1 rounded-full font-semibold bg-red-600 text-white border border-red-500 shadow-xs shrink-0 ${sizeClass} ${className}`}
+        className={`inline-flex items-center gap-1 rounded-sm font-semibold bg-red-700 text-white border border-red-800 shadow-xs shrink-0 ${sizeClass} ${className}`}
       >
         <ShieldAlert className="w-2.5 h-2.5 text-white shrink-0" />
         <span>Flagged Alert</span>
@@ -143,7 +143,7 @@ export function HumanActivityBadge({ activity, triageStatus, type, size = 'sm', 
     return (
       <span
         title="Human activity reviewed and cleared"
-        className={`inline-flex items-center gap-1 rounded-full font-medium bg-zinc-500/20 text-zinc-400 border border-zinc-500/30 shrink-0 ${sizeClass} ${className}`}
+        className={`inline-flex items-center gap-1 rounded-sm font-medium bg-zinc-500/15 text-zinc-700 dark:text-zinc-300 border border-zinc-500/30 shrink-0 ${sizeClass} ${className}`}
       >
         <ShieldCheck className="w-2.5 h-2.5 shrink-0" />
         <span>Cleared</span>
@@ -155,9 +155,9 @@ export function HumanActivityBadge({ activity, triageStatus, type, size = 'sm', 
   return (
     <span
       title="Unverified Human Activity: Detected outside routine operating hours or pending triage"
-      className={`inline-flex items-center gap-1 rounded-full font-medium bg-amber-500/20 text-amber-500 dark:text-amber-400 border border-amber-500/35 shrink-0 ${sizeClass} ${className}`}
+      className={`inline-flex items-center gap-1 rounded-sm font-medium bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-600/35 shrink-0 ${sizeClass} ${className}`}
     >
-      <AlertTriangle className="w-2.5 h-2.5 text-amber-500 shrink-0" />
+      <AlertTriangle className="w-2.5 h-2.5 shrink-0" />
       <span>Human Activity</span>
     </span>
   );

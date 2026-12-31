@@ -26,7 +26,7 @@ interface ProjectWithMeta {
 }
 
 const ROLE_META: Record<string, { label: string; icon: React.ElementType; color: string }> = {
-  admin: { label: 'Admin', icon: Crown, color: 'text-accent-amber' },
+  admin: { label: 'Admin', icon: Crown, color: 'text-accent-amber-text' },
   project_lead: { label: 'Project Lead', icon: ShieldCheck, color: 'text-accent-sky' },
   researcher: { label: 'Researcher', icon: FlaskConical, color: 'text-accent-forest' },
   viewer: { label: 'Viewer', icon: Eye, color: 'text-muted-foreground' },
@@ -131,7 +131,7 @@ export default function MyProjectsPage() {
   return (
     <div className="space-y-6 max-w-3xl">
       {/* Header */}
-      <div className="flex items-start justify-between">
+      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
         <div>
           <h2 className="text-xl font-bold tracking-tight flex items-center gap-2">
             <FolderOpen className="h-5 w-5 text-accent-forest" /> My Projects
@@ -142,7 +142,7 @@ export default function MyProjectsPage() {
         </div>
         <Button
           onClick={() => setIsCreateOpen(true)}
-          className="bg-accent-forest hover:bg-accent-forest/90 text-white shrink-0"
+          className="bg-accent-forest hover:bg-canopy-mid text-white shrink-0"
         >
           <Plus className="h-4 w-4 mr-2" /> New Project
         </Button>
@@ -150,14 +150,14 @@ export default function MyProjectsPage() {
 
       {/* Projects list */}
       {projectsWithMeta.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-20 text-center bg-surface border border-dashed border-border-subtle rounded-xl">
-          <FolderOpen className="h-12 w-12 text-muted-foreground/30 mb-4" />
-          <p className="text-sm font-medium text-muted-foreground">You are not a member of any projects yet</p>
-          <p className="text-xs text-muted-foreground/60 mt-1">
+        <div className="flex flex-col items-center justify-center py-16 px-4 text-center bg-surface bg-topo-pattern border border-dashed border-border-subtle rounded-md">
+          <FolderOpen className="h-11 w-11 text-muted-foreground/40 mb-4" />
+          <p className="text-sm font-medium text-foreground">You are not a member of any projects yet</p>
+          <p className="text-xs text-muted-foreground mt-1">
             Create a project or accept an invitation to get started.
           </p>
           <Button
-            className="mt-6 bg-accent-forest hover:bg-accent-forest/90 text-white"
+            className="mt-5 bg-accent-forest hover:bg-canopy-mid text-white"
             onClick={() => setIsCreateOpen(true)}
           >
             <Plus className="h-4 w-4 mr-2" /> Create Project
@@ -173,10 +173,10 @@ export default function MyProjectsPage() {
             return (
               <div
                 key={project.id}
-                className="bg-surface border border-border-subtle rounded-xl p-5 flex items-center gap-4"
+                className="bg-surface border border-border-subtle rounded-md p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center gap-4"
               >
                 {/* Project icon */}
-                <div className="h-12 w-12 rounded-xl bg-accent-forest/10 border border-accent-forest/20 flex items-center justify-center text-accent-forest font-heading font-bold text-lg shrink-0">
+                <div className="h-11 w-11 rounded-md bg-accent-forest/10 border border-accent-forest/20 flex items-center justify-center text-accent-forest font-heading font-bold text-lg shrink-0">
                   {project.name.charAt(0).toUpperCase()}
                 </div>
 

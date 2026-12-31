@@ -6,6 +6,10 @@ import { Shield, ShieldCheck, Smartphone, Loader2, AlertTriangle, Eye, EyeOff, C
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle
+} from '@/components/ui/alert-dialog';
 import { toast } from 'sonner';
 import Image from 'next/image';
 
@@ -34,6 +38,7 @@ export default function SecuritySettingsPage() {
   const [verifyCode, setVerifyCode] = useState('');
   const [showSecret, setShowSecret] = useState(false);
   const [unenrolling, setUnenrolling] = useState(false);
+  const [confirmUnenrollOpen, setConfirmUnenrollOpen] = useState(false);
 
   const loadMFAStatus = async () => {
     try {
@@ -122,7 +127,7 @@ export default function SecuritySettingsPage() {
 
   const handleUnenroll = async () => {
     if (!enrolledFactor) return;
-    if (!confirm('Are you sure you want to disable two-factor authentication? Your account will be less secure.')) return;
+    setConfirmUnenrollOpen(false);
     setUnenrolling(true);
     try {
       const { error } = await supabase.auth.mfa.unenroll({ factorId: enrolledFactor.id });
@@ -146,23 +151,23 @@ export default function SecuritySettingsPage() {
       </div>
 
       {/* 2FA Card */}
-      <div className="bg-surface border border-border-subtle rounded-xl p-6">
-        <div className="flex items-start gap-4">
-          <div className="h-10 w-10 rounded-lg bg-accent-forest/10 flex items-center justify-center shrink-0">
+      <div className="bg-surface border border-border-subtle rounded-md p-5 sm:p-6">
+        <div className="flex flex-col sm:flex-row sm:items-start gap-4">
+          <div className="h-10 w-10 rounded-md bg-accent-forest/10 flex items-center justify-center shrink-0">
             {mfaStatus === 'enrolled' ? (
               <ShieldCheck className="h-5 w-5 text-accent-forest" />
             ) : (
               <Shield className="h-5 w-5 text-muted-foreground" />
             )}
           </div>
-          <div className="flex-1">
-            <div className="flex items-center justify-between mb-1">
+          <div className="flex-1 min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
               <h3 className="font-semibold text-sm">Two-Factor Authentication (2FA)</h3>
               {mfaStatus === 'enrolled' && (
-                <span className="text-xs bg-accent-forest/10 text-accent-forest px-2 py-0.5 rounded-full font-medium">Enabled</span>
+                <span className="text-xs bg-accent-forest/10 text-accent-forest px-2 py-0.5 rounded-sm font-medium">Enabled</span>
               )}
               {mfaStatus === 'not_enrolled' && (
-                <span className="text-xs bg-surface-sunken text-muted-foreground px-2 py-0.5 rounded-full">Not enabled</span>
+                <span className="text-xs bg-surface-sunken text-muted-foreground px-2 py-0.5 rounded-sm">Not enabled</span>
               )}
             </div>
             <p className="text-xs text-muted-foreground mb-4">
@@ -180,7 +185,7 @@ export default function SecuritySettingsPage() {
               <Button
                 variant="outline"
                 size="sm"
-                onClick={handleUnenroll}
+                onClick={() => setConfirmUnenrollOpen(true)}
                 disabled={unenrolling}
                 className="border-error/30 text-error hover:bg-error/5 hover:text-error text-xs"
               >
@@ -231,14 +236,18 @@ export default function SecuritySettingsPage() {
                       {showSecret ? enrollingFactor.secret : '•'.repeat(enrollingFactor.secret.length)}
                     </code>
                     <button
+                      type="button"
+                      aria-label={showSecret ? 'Hide secret key' : 'Show secret key'}
                       onClick={() => setShowSecret(!showSecret)}
-                      className="p-1.5 text-muted-foreground hover:text-foreground"
+                      className="p-1.5 rounded-sm text-muted-foreground hover:text-foreground"
                     >
                       {showSecret ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                     </button>
                     <button
+                      type="button"
+                      aria-label="Copy secret key"
                       onClick={() => { navigator.clipboard.writeText(enrollingFactor.secret); toast.success('Copied'); }}
-                      className="p-1.5 text-muted-foreground hover:text-foreground"
+                      className="p-1.5 rounded-sm text-muted-foreground hover:text-foreground"
                     >
                       <Copy className="h-4 w-4" />
                     </button>
@@ -249,22 +258,22 @@ export default function SecuritySettingsPage() {
                   <Label htmlFor="totp-code" className="text-xs font-medium">
                     Step 2: Enter the 6-digit code from your app to verify
                   </Label>
-                  <div className="flex gap-2 mt-2">
+                  <div className="flex flex-wrap gap-2 mt-2">
                     <Input
                       id="totp-code"
                       value={verifyCode}
                       onChange={e => setVerifyCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                       placeholder="000000"
                       maxLength={6}
-                      className="font-mono tracking-[0.3em] text-center w-40 bg-surface-sunken border-border-subtle"
+                      className="font-mono tracking-[0.3em] text-center w-36 bg-surface-sunken border-border-subtle"
                       onKeyDown={e => e.key === 'Enter' && handleVerify()}
                     />
                     <Button
                       onClick={handleVerify}
                       disabled={verifyCode.length < 6}
-                      className="bg-accent-forest hover:bg-accent-forest/90 text-white text-xs"
+                      className="bg-accent-forest hover:bg-canopy-mid text-white text-xs"
                     >
-                      Verify & Enable
+                      Verify &amp; Enable
                     </Button>
                     <Button
                       variant="outline"
@@ -274,6 +283,9 @@ export default function SecuritySettingsPage() {
                       Cancel
                     </Button>
                   </div>
+                  {verifyCode.length < 6 && (
+                    <p className="text-[11px] text-muted-foreground mt-1.5">Enter all 6 digits to enable 2FA.</p>
+                  )}
                 </div>
               </div>
             )}
@@ -287,14 +299,34 @@ export default function SecuritySettingsPage() {
         </div>
 
         {mfaStatus === 'not_enrolled' && enrollStep === 'idle' && (
-          <div className="mt-4 flex items-start gap-2 bg-warning/5 border border-warning/20 rounded-lg px-3 py-2">
-            <AlertTriangle className="h-4 w-4 text-warning shrink-0 mt-0.5" />
+          <div className="mt-4 flex items-start gap-2 bg-accent-amber/8 border border-accent-amber/25 rounded-md px-3 py-2">
+            <AlertTriangle className="h-4 w-4 text-accent-amber-text shrink-0 mt-0.5" />
             <p className="text-xs text-muted-foreground">
               Your account does not have 2FA enabled. We recommend enabling it to protect your research data.
             </p>
           </div>
         )}
       </div>
+
+      <AlertDialog open={confirmUnenrollOpen} onOpenChange={setConfirmUnenrollOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Disable two-factor authentication?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Your account will only be protected by your password. You can re-enable 2FA anytime.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleUnenroll}
+              className="bg-accent-rust hover:bg-accent-rust/90 text-white"
+            >
+              Disable 2FA
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

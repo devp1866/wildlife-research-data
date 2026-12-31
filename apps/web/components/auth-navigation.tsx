@@ -20,7 +20,7 @@ export function AuthNavigation({ variant = "light" }: { variant?: "light" | "dar
   const isDark = variant === "dark";
 
   if (isLoggedIn === null) {
-    return <div className="flex items-center gap-3 w-44 h-9" />;
+    return <div className="flex items-center gap-2 w-28 sm:w-44 h-9" aria-hidden="true" />;
   }
 
   if (isLoggedIn) {
@@ -47,9 +47,10 @@ export function AuthNavigation({ variant = "light" }: { variant?: "light" | "dar
           Needs Review
         </Link>
         <Link href="/dashboard">
-          <Button className="bg-accent-forest text-white hover:bg-accent-forest/90 h-9 px-4 text-sm gap-2 shadow-sm">
+          <Button className="bg-accent-forest text-white hover:bg-canopy-mid h-9 px-3 sm:px-4 text-sm gap-1.5 shadow-xs">
             <LayoutDashboard className="h-4 w-4" />
-            <span>Open Workspace</span>
+            <span className="hidden sm:inline">Open Workspace</span>
+            <span className="sm:hidden">Workspace</span>
           </Button>
         </Link>
       </div>
@@ -57,21 +58,21 @@ export function AuthNavigation({ variant = "light" }: { variant?: "light" | "dar
   }
 
   return (
-    <div className="flex items-center gap-3">
+    <div className="flex items-center gap-1.5 sm:gap-3">
       <Link href="/login">
         <Button
           variant="ghost"
-          className={
+          className={`h-9 px-2.5 sm:px-3 text-sm ${
             isDark
-              ? "text-white/80 hover:text-white hover:bg-white/10"
+              ? "text-white/85 hover:text-white hover:bg-white/10"
               : "text-muted-foreground hover:text-foreground"
-          }
+          }`}
         >
           Log in
         </Button>
       </Link>
       <Link href="/register">
-        <Button className="bg-accent-forest text-white hover:bg-accent-forest/90">
+        <Button className="bg-accent-forest text-white hover:bg-canopy-mid h-9 px-3 sm:px-4 text-sm">
           Get Started
         </Button>
       </Link>
@@ -85,15 +86,15 @@ export function HomeHeroActions({ location = "hero" }: { location?: "hero" | "ct
   if (isLoggedIn) {
     if (location === "cta") {
       return (
-        <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
+        <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
           <Link href="/dashboard">
-            <Button size="lg" className="h-14 px-10 bg-white text-accent-forest hover:bg-white/90 rounded-full shadow-lg hover:shadow-xl transition-all font-semibold text-[16px]">
+            <Button size="lg" className="h-12 px-8 bg-white text-canopy-deep hover:bg-base rounded-md shadow-sm font-semibold text-[15px]">
               Open Workspace
-              <ArrowRight className="ml-2 h-5 w-5" />
+              <ArrowRight className="ml-2 h-4 w-4" />
             </Button>
           </Link>
           <Link href="/explorer">
-            <Button size="lg" variant="outline" className="h-14 px-8 rounded-full border-white/40 text-white hover:bg-white/10 hover:text-white bg-transparent">
+            <Button size="lg" variant="outline" className="h-12 px-7 rounded-md border-white/40 text-white hover:bg-white/10 hover:text-white bg-transparent text-[15px]">
               Browse Explorer
             </Button>
           </Link>
@@ -102,15 +103,15 @@ export function HomeHeroActions({ location = "hero" }: { location?: "hero" | "ct
     }
 
     return (
-      <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
+      <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
         <Link href="/dashboard">
-          <Button size="lg" className="h-14 px-8 bg-accent-amber hover:bg-accent-amber/90 text-white rounded-full font-medium text-lg border-0 shadow-lg transition-transform hover:scale-105">
+          <Button size="lg" className="h-12 px-8 bg-accent-amber-on-dark hover:bg-accent-amber-on-dark/90 text-canopy-deep rounded-md font-semibold text-[15px] border-0 shadow-md transition-colors">
             Open Workspace
-            <ArrowRight className="ml-2 h-5 w-5" />
+            <ArrowRight className="ml-2 h-4 w-4" />
           </Button>
         </Link>
         <Link href="/explorer">
-          <Button size="lg" variant="outline" className="h-14 px-8 rounded-full border-white/30 text-white hover:bg-white/10 hover:text-white transition-colors bg-transparent">
+          <Button size="lg" variant="outline" className="h-12 px-7 rounded-md border-white/35 text-white hover:bg-white/10 hover:text-white transition-colors bg-transparent text-[15px]">
             Browse Explorer
           </Button>
         </Link>
@@ -121,23 +122,24 @@ export function HomeHeroActions({ location = "hero" }: { location?: "hero" | "ct
   if (location === "cta") {
     return (
       <Link href="/register">
-        <Button size="lg" className="h-14 px-10 bg-white text-accent-forest hover:bg-white/90 rounded-full shadow-lg hover:shadow-xl transition-all font-semibold text-[16px]">
+        <Button size="lg" className="h-12 px-8 bg-white text-canopy-deep hover:bg-base rounded-md shadow-sm font-semibold text-[15px]">
           Create Free Account
+          <ArrowRight className="ml-2 h-4 w-4" />
         </Button>
       </Link>
     );
   }
 
   return (
-    <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
+    <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
       <Link href="/register">
-        <Button size="lg" className="h-14 px-8 bg-accent-amber hover:bg-accent-amber/90 text-white rounded-full font-medium text-lg border-0 shadow-lg transition-transform hover:scale-105">
+        <Button size="lg" className="h-12 px-8 bg-accent-amber-on-dark hover:bg-accent-amber-on-dark/90 text-canopy-deep rounded-md font-semibold text-[15px] border-0 shadow-md transition-colors">
           Start Free Project
-          <ArrowRight className="ml-2 h-5 w-5" />
+          <ArrowRight className="ml-2 h-4 w-4" />
         </Button>
       </Link>
       <Link href="/login">
-        <Button size="lg" variant="outline" className="h-14 px-8 rounded-full border-white/30 text-white hover:bg-white/10 hover:text-white transition-colors bg-transparent">
+        <Button size="lg" variant="outline" className="h-12 px-7 rounded-md border-white/35 text-white hover:bg-white/10 hover:text-white transition-colors bg-transparent text-[15px]">
           Log In
         </Button>
       </Link>

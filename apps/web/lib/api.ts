@@ -25,7 +25,7 @@ async function apiRequest(method: string, endpoint: string, body?: unknown) {
     try {
       const data = await res.json();
       errorMsg = data.error?.message || JSON.stringify(data);
-      throw { response: { data } };
+      throw { response: { status: res.status, data } };
     } catch (e: unknown) {
       if (typeof e === 'object' && e !== null && 'response' in e) throw e;
       throw new Error(errorMsg);

@@ -5,6 +5,7 @@ import { useProject } from "@/contexts/ProjectContext";
 import { fetchProjectAnalytics, fetchCameras, Camera } from "@/lib/api";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { AlertTriangle, BarChart3, TrendingUp, Search, Camera as CameraIcon, MapPin, AlertCircle, FileText, CheckCircle2, ExternalLink, Leaf, Activity } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { 
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer,
@@ -61,6 +62,7 @@ export default function AnalyticsPage() {
   const [activeCamera, setActiveCamera] = useState<string>('all');
   const [activeLocationStatus, setActiveLocationStatus] = useState<string>('all');
   const [hiddenSpecies, setHiddenSpecies] = useState<string[]>([]);
+  const [retryCount, setRetryCount] = useState(0);
   const visibleSpecies = (stats?.topSpecies ?? []).filter(sp => !hiddenSpecies.includes(sp));
 
   const toggleSpecies = (sp: string) => {
@@ -113,7 +115,7 @@ export default function AnalyticsPage() {
     }
     loadStats();
     return () => { mounted = false; };
-  }, [activeProject, activeCamera, activeLocationStatus]);
+  }, [activeProject, activeCamera, activeLocationStatus, retryCount]);
 
   const quietCameras = useMemo(() => {
     if (!stats?.perCamera || cameras.length === 0) return [];
@@ -130,9 +132,9 @@ export default function AnalyticsPage() {
 
   if (!activeProject) {
     return (
-      <div className="p-8 bg-base min-h-screen flex items-center justify-center">
-        <div className="flex flex-col items-center justify-center p-16 bg-surface/50 border border-dashed border-border-subtle rounded-2xl text-center max-w-md">
-          <BarChart3 className="h-12 w-12 text-muted-foreground/30 mb-4" />
+      <div className="p-4 sm:p-8 bg-base bg-topo-pattern min-h-full flex items-center justify-center">
+        <div className="flex flex-col items-center justify-center p-10 sm:p-14 bg-surface border border-dashed border-border-subtle rounded-md text-center max-w-md shadow-xs">
+          <BarChart3 className="h-11 w-11 text-muted-foreground/40 mb-4" />
           <h3 className="text-lg font-heading font-semibold mb-2">No Project Selected</h3>
           <p className="text-sm text-muted-foreground">
             Select a project from the sidebar to view analytics.
@@ -144,14 +146,14 @@ export default function AnalyticsPage() {
 
   if (loading) {
     return (
-      <div className="p-8 bg-base min-h-screen space-y-6">
-        <div className="h-8 w-48 bg-surface-sunken animate-pulse rounded" />
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-          {[1,2,3,4].map(i => <div key={i} className="h-24 bg-surface-sunken animate-pulse rounded-xl" />)}
+      <div className="p-4 sm:p-6 md:p-8 bg-base min-h-full space-y-6">
+        <div className="h-8 w-48 bg-surface-sunken animate-pulse rounded-md" />
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          {[1,2,3,4].map(i => <div key={i} className="h-24 bg-surface-sunken animate-pulse rounded-md" />)}
         </div>
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <div className="h-80 bg-surface-sunken animate-pulse rounded-xl" />
-          <div className="h-80 bg-surface-sunken animate-pulse rounded-xl" />
+          <div className="h-80 bg-surface-sunken animate-pulse rounded-md" />
+          <div className="h-80 bg-surface-sunken animate-pulse rounded-md" />
         </div>
       </div>
     );
@@ -159,9 +161,12 @@ export default function AnalyticsPage() {
 
   if (error) {
     return (
-      <div className="p-8 bg-base min-h-screen">
-        <div className="p-4 bg-error/10 border border-error/30 rounded-xl text-error text-sm flex items-center gap-2">
-          <AlertTriangle className="h-4 w-4" /> {error}
+      <div className="p-4 sm:p-8 bg-base min-h-full">
+        <div role="alert" className="p-4 bg-error/10 border border-error/30 rounded-md text-error text-sm flex flex-wrap items-center justify-between gap-3">
+          <span className="flex items-center gap-2"><AlertTriangle className="h-4 w-4 shrink-0" /> {error}</span>
+          <Button size="sm" variant="outline" onClick={() => setRetryCount(c => c + 1)} className="border-error/30 text-error hover:bg-error/10">
+            Retry
+          </Button>
         </div>
       </div>
     );
@@ -180,24 +185,33 @@ export default function AnalyticsPage() {
   } = stats;
 
   const topSpecies = speciesDistribution?.slice(0, 10) || [];
-  
+  const speciesPalette = ['#2F6B3C', '#2A6F94', '#B5720B', '#A6402F', '#3E7A4E', '#5C6255'];
+  const chartTooltipStyle = {
+    backgroundColor: '#FFFFFF',
+    borderColor: '#DCDFD4',
+    color: '#1B1F18',
+    borderRadius: '6px',
+    fontSize: '12px',
+    boxShadow: '0 4px 12px rgba(27,31,24,0.08)',
+  };
+
   const locationData = [
-    { name: 'Mapped', value: locationCoverage?.mapped || 0, color: '#10b981' },
-    { name: 'No Location', value: locationCoverage?.unmapped || 0, color: '#9CA3AF' }
+    { name: 'Mapped', value: locationCoverage?.mapped || 0, color: '#2F6B3C' },
+    { name: 'No Location', value: locationCoverage?.unmapped || 0, color: '#8A9082' }
   ].filter(d => d.value > 0);
 
   return (
-    <div className="p-8 bg-base min-h-screen space-y-8">
+    <div className="p-4 sm:p-6 md:p-8 bg-base min-h-full space-y-6 sm:space-y-8">
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
-          <h1 className="font-heading text-3xl font-bold text-foreground mb-2">Analytics</h1>
-          <p className="text-muted-foreground">Insights for <span className="font-semibold text-foreground">{activeProject.name}</span></p>
+          <h1 className="font-heading text-2xl sm:text-3xl font-bold text-foreground mb-1">Analytics</h1>
+          <p className="text-sm text-muted-foreground">Insights for <span className="font-semibold text-foreground">{activeProject.name}</span></p>
         </div>
         
         {/* Filter Bar */}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
           <Select value={activeCamera} onValueChange={(v) => setActiveCamera(v || 'all')}>
-            <SelectTrigger className="h-9 text-sm w-48 bg-surface border-border-subtle">
+            <SelectTrigger className="h-9 text-sm w-full sm:w-48 bg-surface border-border-subtle">
               <CameraIcon className="h-4 w-4 mr-2 text-muted-foreground" />
               <SelectValue placeholder="All Cameras" />
             </SelectTrigger>
@@ -213,7 +227,7 @@ export default function AnalyticsPage() {
           </Select>
 
           <Select value={activeLocationStatus} onValueChange={(v) => setActiveLocationStatus(v || 'all')}>
-            <SelectTrigger className="h-9 text-sm w-40 bg-surface border-border-subtle">
+            <SelectTrigger className="h-9 text-sm w-full sm:w-40 bg-surface border-border-subtle">
               <MapPin className="h-4 w-4 mr-2 text-muted-foreground" />
               <SelectValue placeholder="All Locations" />
             </SelectTrigger>
@@ -228,13 +242,13 @@ export default function AnalyticsPage() {
 
       {/* Camera Gone Quiet Banner */}
       {quietCameras.length > 0 && (
-        <div className="flex items-center gap-3 p-4 bg-error/5 border border-error/20 rounded-xl">
-          <AlertCircle className="h-5 w-5 text-error shrink-0" />
+        <div className="flex items-start gap-3 p-4 bg-error/5 border border-error/25 rounded-md">
+          <AlertCircle className="h-5 w-5 text-error shrink-0 mt-0.5" />
           <div className="flex-1 min-w-0">
             <h4 className="text-sm font-semibold text-error">Cameras Gone Quiet</h4>
-            <p className="text-xs text-error/80 mt-0.5">
-              {quietCameras.length} camera(s) have not uploaded any sightings in over 14 days: 
-              <span className="font-medium ml-1">
+            <p className="text-xs text-foreground/80 mt-0.5">
+              {quietCameras.length} camera(s) have not uploaded any sightings in over 14 days:{' '}
+              <span className="font-medium text-foreground">
                 {quietCameras.map(c => c.name).join(', ')}
               </span>
             </p>
@@ -243,11 +257,11 @@ export default function AnalyticsPage() {
       )}
 
       {/* Header Stats */}
-      <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-7 gap-3 sm:gap-4">
         <StatCard title="Total Sightings" value={headerStats?.totalSightings || 0} icon={<BarChart3 className="h-4 w-4 text-muted-foreground" />} />
         <StatCard title="Cameras" value={headerStats?.totalCameras || 0} icon={<CameraIcon className="h-4 w-4 text-muted-foreground" />} />
         <StatCard title="Species Detected" value={headerStats?.totalSpecies || 0} icon={<Search className="h-4 w-4 text-muted-foreground" />} />
-        <StatCard title="Needs Review" value={headerStats?.needsReviewCount || 0} icon={<AlertTriangle className="h-4 w-4 text-accent-amber" />} valueClassName="text-accent-amber" />
+        <StatCard title="Needs Review" value={headerStats?.needsReviewCount || 0} icon={<AlertTriangle className="h-4 w-4 text-accent-amber-text" />} valueClassName="text-accent-amber-text" />
         <StatCard title="Verified" value={`${Math.round(headerStats?.verifiedPercent || 0)}%`} icon={<CheckCircle2 className="h-4 w-4 text-accent-forest" />} />
         <StatCard title="Empty Frames" value={`${Math.round(headerStats?.emptyFramePercent || 0)}%`} icon={<BarChart3 className="h-4 w-4 text-muted-foreground" />} />
         <StatCard title="Documents" value={headerStats?.documentsCount || 0} icon={<FileText className="h-4 w-4 text-muted-foreground" />} />
@@ -255,45 +269,45 @@ export default function AnalyticsPage() {
 
       {/* Scientific Biodiversity & Ecological Indicators */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="p-4 rounded-xl bg-surface border border-border-subtle flex flex-col justify-between">
+        <div className="p-4 rounded-md bg-surface border border-border-subtle flex flex-col justify-between">
           <div className="flex items-center justify-between mb-2">
             <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Species Richness (S)</span>
-            <Leaf className="h-4 w-4 text-emerald-400" />
+            <Leaf className="h-4 w-4 text-accent-forest" />
           </div>
-          <p className="text-2xl font-bold font-heading text-emerald-400">
+          <p className="text-2xl font-bold font-mono tabular-nums text-accent-forest">
             {stats.biodiversity?.speciesRichness ?? headerStats?.totalSpecies ?? 0}
           </p>
           <p className="text-[11px] text-muted-foreground mt-1">Total distinct species identified in dataset</p>
         </div>
 
-        <div className="p-4 rounded-xl bg-surface border border-border-subtle flex flex-col justify-between">
+        <div className="p-4 rounded-md bg-surface border border-border-subtle flex flex-col justify-between">
           <div className="flex items-center justify-between mb-2">
             <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Shannon Diversity (H&apos;)</span>
-            <Activity className="h-4 w-4 text-cyan-400" />
+            <Activity className="h-4 w-4 text-accent-sky" />
           </div>
-          <p className="text-2xl font-bold font-mono text-cyan-400">
+          <p className="text-2xl font-bold font-mono tabular-nums text-accent-sky">
             {stats.biodiversity?.shannonIndex != null ? stats.biodiversity.shannonIndex.toFixed(2) : '0.00'}
           </p>
           <p className="text-[11px] text-muted-foreground mt-1">Information-entropy community diversity index</p>
         </div>
 
-        <div className="p-4 rounded-xl bg-surface border border-border-subtle flex flex-col justify-between">
+        <div className="p-4 rounded-md bg-surface border border-border-subtle flex flex-col justify-between">
           <div className="flex items-center justify-between mb-2">
             <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Pielou&apos;s Evenness (J)</span>
-            <BarChart3 className="h-4 w-4 text-amber-400" />
+            <BarChart3 className="h-4 w-4 text-accent-amber-text" />
           </div>
-          <p className="text-2xl font-bold font-mono text-amber-400">
+          <p className="text-2xl font-bold font-mono tabular-nums text-accent-amber-text">
             {stats.biodiversity?.pielouEvenness != null ? stats.biodiversity.pielouEvenness.toFixed(2) : '0.00'}
           </p>
           <p className="text-[11px] text-muted-foreground mt-1">Equitability ratio (0 = dominant, 1 = uniform)</p>
         </div>
 
-        <div className="p-4 rounded-xl bg-surface border border-border-subtle flex flex-col justify-between">
+        <div className="p-4 rounded-md bg-surface border border-border-subtle flex flex-col justify-between">
           <div className="flex items-center justify-between mb-2">
             <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Identified Individuals</span>
             <CheckCircle2 className="h-4 w-4 text-accent-forest" />
           </div>
-          <p className="text-2xl font-bold font-heading text-foreground">
+          <p className="text-2xl font-bold font-mono tabular-nums text-foreground">
             {stats.biodiversity?.totalIdentified ?? (headerStats?.totalSightings ? Math.round(headerStats.totalSightings * (1 - (headerStats.emptyFramePercent || 0)/100)) : 0)}
           </p>
           <p className="text-[11px] text-muted-foreground mt-1">Animal detections with verified species classes</p>
@@ -315,15 +329,15 @@ export default function AnalyticsPage() {
             <div className="h-80 w-full">
               {timeSeries && timeSeries.length > 0 ? (
                 <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart data={timeSeries} margin={{ top: 5, right: 30, left: 0, bottom: 5 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#2a2a2a" vertical={false} />
-                    <XAxis dataKey="date" stroke="#a3a3a3" tick={{fill: '#a3a3a3', fontSize: 12}} />
-                    <YAxis stroke="#a3a3a3" tick={{fill: '#a3a3a3', fontSize: 12}} />
-                    <RechartsTooltip contentStyle={{ backgroundColor: '#1a1a1a', borderColor: '#2a2a2a', borderRadius: '8px' }} />
+                  <AreaChart data={timeSeries} margin={{ top: 5, right: 20, left: 0, bottom: 5 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#DCDFD4" vertical={false} />
+                    <XAxis dataKey="date" stroke="#5C6255" tick={{ fill: '#5C6255', fontSize: 12 }} />
+                    <YAxis stroke="#5C6255" tick={{ fill: '#5C6255', fontSize: 12 }} />
+                    <RechartsTooltip contentStyle={chartTooltipStyle} />
                     <Legend />
-                    <Area type="monotone" name="Verified" dataKey="verified" stackId="1" stroke="#10b981" fill="#10b981" />
-                    <Area type="monotone" name="Auto Tagged" dataKey="auto_tagged" stackId="1" stroke="#f59e0b" fill="#f59e0b" />
-                    <Area type="monotone" name="Needs Review" dataKey="needs_review" stackId="1" stroke="#ef4444" fill="#ef4444" />
+                    <Area type="monotone" name="Verified" dataKey="verified" stackId="1" stroke="#2F6B3C" fill="#2F6B3C" fillOpacity={0.75} />
+                    <Area type="monotone" name="Auto Tagged" dataKey="auto_tagged" stackId="1" stroke="#B5720B" fill="#B5720B" fillOpacity={0.7} />
+                    <Area type="monotone" name="Needs Review" dataKey="needs_review" stackId="1" stroke="#A6402F" fill="#A6402F" fillOpacity={0.7} />
                   </AreaChart>
                 </ResponsiveContainer>
               ) : (
@@ -343,12 +357,12 @@ export default function AnalyticsPage() {
             <div className="h-80 w-full">
               {topSpecies.length > 0 ? (
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={topSpecies} layout="vertical" margin={{ top: 5, right: 30, left: 20, bottom: 5 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#2a2a2a" horizontal={false} />
-                    <XAxis type="number" stroke="#a3a3a3" tick={{fill: '#a3a3a3', fontSize: 12}} />
-                    <YAxis dataKey="name" type="category" width={100} stroke="#a3a3a3" tick={{fill: '#a3a3a3', fontSize: 12}} />
-                    <RechartsTooltip contentStyle={{ backgroundColor: '#1a1a1a', borderColor: '#2a2a2a', borderRadius: '8px' }} itemStyle={{ color: '#10b981' }} />
-                    <Bar dataKey="count" fill="#10b981" radius={[0, 4, 4, 0]} />
+                  <BarChart data={topSpecies} layout="vertical" margin={{ top: 5, right: 20, left: 10, bottom: 5 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#DCDFD4" horizontal={false} />
+                    <XAxis type="number" stroke="#5C6255" tick={{ fill: '#5C6255', fontSize: 12 }} />
+                    <YAxis dataKey="name" type="category" width={100} stroke="#5C6255" tick={{ fill: '#1B1F18', fontSize: 12 }} />
+                    <RechartsTooltip contentStyle={chartTooltipStyle} itemStyle={{ color: '#2F6B3C' }} />
+                    <Bar dataKey="count" fill="#2F6B3C" radius={[0, 4, 4, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               ) : (
@@ -369,11 +383,11 @@ export default function AnalyticsPage() {
               {confidenceDistribution && confidenceDistribution.some((d: { range: string; count: number }) => d.count > 0) ? (
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={confidenceDistribution} margin={{ top: 5, right: 10, left: -20, bottom: 5 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#2a2a2a" vertical={false} />
-                    <XAxis dataKey="range" stroke="#a3a3a3" tick={{fill: '#a3a3a3', fontSize: 10}} />
-                    <YAxis stroke="#a3a3a3" tick={{fill: '#a3a3a3', fontSize: 10}} />
-                    <RechartsTooltip contentStyle={{ backgroundColor: '#1a1a1a', borderColor: '#2a2a2a', borderRadius: '8px' }} />
-                    <Bar dataKey="count" fill="#3b82f6" radius={[4, 4, 0, 0]} />
+                    <CartesianGrid strokeDasharray="3 3" stroke="#DCDFD4" vertical={false} />
+                    <XAxis dataKey="range" stroke="#5C6255" tick={{ fill: '#5C6255', fontSize: 10 }} />
+                    <YAxis stroke="#5C6255" tick={{ fill: '#5C6255', fontSize: 10 }} />
+                    <RechartsTooltip contentStyle={chartTooltipStyle} />
+                    <Bar dataKey="count" fill="#2A6F94" radius={[4, 4, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               ) : (
@@ -386,14 +400,14 @@ export default function AnalyticsPage() {
         {/* Review Queue Health */}
         <Card className="bg-surface border-border-subtle xl:col-span-2">
           <CardHeader>
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <CardTitle className="font-heading text-lg">Review Queue Health</CardTitle>
                 <CardDescription>Remaining backlog of needs-review sightings over time</CardDescription>
               </div>
               <div className="text-right">
                 <p className="text-xs text-muted-foreground">Avg Time to Verify</p>
-                <p className="text-lg font-semibold text-foreground">
+                <p className="text-lg font-mono tabular-nums font-semibold text-foreground">
                   {reviewQueueHealth?.avgTimeToVerifyHours ? `${reviewQueueHealth.avgTimeToVerifyHours.toFixed(1)}h` : '--'}
                 </p>
               </div>
@@ -403,13 +417,13 @@ export default function AnalyticsPage() {
             <div className="h-64 w-full">
               {reviewQueueHealth?.backlogTrend && reviewQueueHealth.backlogTrend.length > 0 ? (
                 <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={reviewQueueHealth.backlogTrend} margin={{ top: 5, right: 30, left: 0, bottom: 5 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#2a2a2a" vertical={false} />
-                    <XAxis dataKey="date" stroke="#a3a3a3" tick={{fill: '#a3a3a3', fontSize: 12}} />
-                    <YAxis stroke="#a3a3a3" tick={{fill: '#a3a3a3', fontSize: 12}} />
-                    <RechartsTooltip contentStyle={{ backgroundColor: '#1a1a1a', borderColor: '#2a2a2a', borderRadius: '8px' }} />
+                  <LineChart data={reviewQueueHealth.backlogTrend} margin={{ top: 5, right: 20, left: 0, bottom: 5 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#DCDFD4" vertical={false} />
+                    <XAxis dataKey="date" stroke="#5C6255" tick={{ fill: '#5C6255', fontSize: 12 }} />
+                    <YAxis stroke="#5C6255" tick={{ fill: '#5C6255', fontSize: 12 }} />
+                    <RechartsTooltip contentStyle={chartTooltipStyle} />
                     <Legend />
-                    <Line type="monotone" name="Remaining Backlog" dataKey="remaining" stroke="#ef4444" strokeWidth={2} dot={false} />
+                    <Line type="monotone" name="Remaining Backlog" dataKey="remaining" stroke="#A6402F" strokeWidth={2} dot={false} />
                   </LineChart>
                 </ResponsiveContainer>
               ) : (
@@ -434,19 +448,20 @@ export default function AnalyticsPage() {
                 <div className="flex flex-wrap gap-1.5 items-center">
                   <span className="text-[11px] text-muted-foreground mr-1">Filter Species:</span>
                   {stats.topSpecies.map((sp, idx) => {
-                    const colors = ['#10b981', '#3b82f6', '#f59e0b', '#ec4899', '#8b5cf6', '#06b6d4'];
-                    const color = colors[idx % colors.length];
+                    const color = speciesPalette[idx % speciesPalette.length];
                     const isVisible = visibleSpecies.includes(sp);
                     return (
                       <button
                         key={sp}
+                        type="button"
+                        aria-pressed={isVisible}
                         onClick={() => toggleSpecies(sp)}
                         style={{
-                          borderColor: isVisible ? color : '#333',
-                          color: isVisible ? color : '#777',
-                          backgroundColor: isVisible ? `${color}18` : 'transparent',
+                          borderColor: isVisible ? color : '#DCDFD4',
+                          color: isVisible ? color : '#5C6255',
+                          backgroundColor: isVisible ? `${color}14` : '#FFFFFF',
                         }}
-                        className="px-2.5 py-1 rounded-full text-xs font-medium border capitalize transition-all"
+                        className={`px-2.5 py-1 rounded-sm text-xs font-medium border capitalize transition-colors ${isVisible ? '' : 'line-through opacity-70'}`}
                       >
                         {sp}
                       </button>
@@ -460,16 +475,15 @@ export default function AnalyticsPage() {
             <div className="h-80 w-full">
               {stats.speciesTrends && stats.speciesTrends.length > 0 ? (
                 <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={stats.speciesTrends} margin={{ top: 10, right: 30, left: 0, bottom: 5 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#2a2a2a" vertical={false} />
-                    <XAxis dataKey="date" stroke="#a3a3a3" tick={{fill: '#a3a3a3', fontSize: 12}} />
-                    <YAxis stroke="#a3a3a3" tick={{fill: '#a3a3a3', fontSize: 12}} />
-                    <RechartsTooltip contentStyle={{ backgroundColor: '#1a1a1a', borderColor: '#2a2a2a', borderRadius: '8px' }} />
+                  <LineChart data={stats.speciesTrends} margin={{ top: 10, right: 20, left: 0, bottom: 5 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#DCDFD4" vertical={false} />
+                    <XAxis dataKey="date" stroke="#5C6255" tick={{ fill: '#5C6255', fontSize: 12 }} />
+                    <YAxis stroke="#5C6255" tick={{ fill: '#5C6255', fontSize: 12 }} />
+                    <RechartsTooltip contentStyle={chartTooltipStyle} />
                     <Legend />
                     {(stats.topSpecies || []).map((sp, idx) => {
                       if (!visibleSpecies.includes(sp)) return null;
-                      const colors = ['#10b981', '#3b82f6', '#f59e0b', '#ec4899', '#8b5cf6', '#06b6d4'];
-                      const color = colors[idx % colors.length];
+                      const color = speciesPalette[idx % speciesPalette.length];
                       return (
                         <Line
                           key={sp}
@@ -505,10 +519,10 @@ export default function AnalyticsPage() {
               <table className="w-full text-sm text-left">
                 <thead className="text-xs text-muted-foreground uppercase bg-surface-sunken">
                   <tr>
-                    <th className="px-4 py-3 rounded-tl-lg">Camera Name</th>
+                    <th className="px-4 py-3 rounded-tl-sm">Camera Name</th>
                     <th className="px-4 py-3">Sightings</th>
                     <th className="px-4 py-3">Empty Frame Rate</th>
-                    <th className="px-4 py-3 rounded-tr-lg">Last Activity</th>
+                    <th className="px-4 py-3 rounded-tr-sm">Last Activity</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -518,10 +532,10 @@ export default function AnalyticsPage() {
                     return (
                       <tr key={c.id} className="border-b border-border-subtle hover:bg-surface-sunken/50">
                         <td className="px-4 py-3 font-medium text-foreground">
-                          {c.name} {c.is_demo && <span className="text-[10px] bg-accent-amber/10 text-accent-amber px-1.5 py-0.5 rounded ml-2 uppercase">Demo</span>}
+                          {c.name} {c.is_demo && <span className="text-[10px] bg-accent-amber/12 text-accent-amber-text px-1.5 py-0.5 rounded-sm ml-2 uppercase">Demo</span>}
                         </td>
-                        <td className="px-4 py-3">{data.sightings_count}</td>
-                        <td className="px-4 py-3">
+                        <td className="px-4 py-3 font-mono tabular-nums">{data.sightings_count}</td>
+                        <td className="px-4 py-3 font-mono tabular-nums">
                           <div className="flex items-center gap-2">
                             <div className="w-16 h-2 bg-surface-sunken rounded-full overflow-hidden">
                               <div className="h-full bg-muted-foreground/50" style={{ width: `${rate}%` }} />
@@ -529,7 +543,7 @@ export default function AnalyticsPage() {
                             <span>{rate.toFixed(1)}%</span>
                           </div>
                         </td>
-                        <td className="px-4 py-3 text-muted-foreground">
+                        <td className="px-4 py-3 text-muted-foreground font-mono text-xs">
                           {data.last_activity ? new Date(data.last_activity).toLocaleDateString() : 'Never'}
                         </td>
                       </tr>
@@ -562,7 +576,7 @@ export default function AnalyticsPage() {
                         <Cell key={`cell-${index}`} fill={entry.color} />
                       ))}
                     </Pie>
-                    <RechartsTooltip contentStyle={{ backgroundColor: '#1a1a1a', borderColor: '#2a2a2a', borderRadius: '8px' }} />
+                    <RechartsTooltip contentStyle={chartTooltipStyle} />
                     <Legend />
                   </PieChart>
                 </ResponsiveContainer>
@@ -586,12 +600,12 @@ export default function AnalyticsPage() {
 function StatCard({ title, value, icon, valueClassName = "text-foreground" }: { title: string; value: string | number; icon: React.ReactNode, valueClassName?: string }) {
   return (
     <Card className="bg-surface border-border-subtle">
-      <CardContent className="p-4 flex flex-col justify-between h-full min-h-25">
+      <CardContent className="p-4 flex flex-col justify-between h-full min-h-24">
         <div className="flex justify-between items-start mb-2">
           <p className="text-xs text-muted-foreground font-medium">{title}</p>
           {icon}
         </div>
-        <p className={`text-2xl font-heading font-bold ${valueClassName}`}>{value}</p>
+        <p className={`text-2xl font-mono tabular-nums font-bold ${valueClassName}`}>{value}</p>
       </CardContent>
     </Card>
   );

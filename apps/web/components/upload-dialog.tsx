@@ -51,6 +51,10 @@ export function UploadDialog({ isOpen, onClose, projectId, folderId, onUploadCom
   const [manualLocation, setManualLocation] = useState<LatLng | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const filesRef = useRef<UploadFile[]>([]);
+  useEffect(() => {
+    filesRef.current = files;
+  }, [files]);
 
   // Load cameras when dialog opens
   useEffect(() => {
@@ -60,14 +64,14 @@ export function UploadDialog({ isOpen, onClose, projectId, folderId, onUploadCom
       .catch(() => setCameras([]));
   }, [isOpen, projectId]);
 
-  // Clean up object URLs on unmount or file removal to prevent memory leaks
+  // Clean up object URLs ONLY on unmount (not on every files change, which broke earlier previews)
   useEffect(() => {
     return () => {
-      files.forEach(f => {
+      filesRef.current.forEach(f => {
         if (f.previewUrl) URL.revokeObjectURL(f.previewUrl);
       });
     };
-  }, [files]);
+  }, []);
 
   const addFilesToQueue = useCallback((incomingFiles: FileList | File[]) => {
     const validFiles = Array.from(incomingFiles).filter(file => {
@@ -286,43 +290,44 @@ export function UploadDialog({ isOpen, onClose, projectId, folderId, onUploadCom
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && handleClose()}>
       <DialogContent 
-        className="w-[calc(100%-2rem)] sm:max-w-xl md:max-w-2xl max-h-[88vh] flex flex-col p-0 gap-0 overflow-hidden bg-surface border border-border-subtle shadow-2xl rounded-2xl"
+        className="w-[calc(100%-2rem)] sm:max-w-xl md:max-w-2xl max-h-[88dvh] flex flex-col p-0 gap-0 overflow-hidden bg-surface border border-border-subtle shadow-2xl rounded-md"
         showCloseButton={!isUploading}
       >
         {/* ── Fixed Header (Never scrolls away) ── */}
-        <div className="p-5 pb-4 border-b border-border-subtle flex items-center justify-between shrink-0 bg-surface">
-          <div className="flex items-center gap-3">
-            <div className="h-10 w-10 rounded-xl bg-accent-forest/15 text-accent-forest flex items-center justify-center shrink-0">
+        <div className="p-4 sm:p-5 pb-4 border-b border-border-subtle flex items-center justify-between shrink-0 bg-surface">
+          <div className="flex items-center gap-3 pr-8">
+            <div className="h-9 w-9 rounded-md bg-accent-forest/15 text-accent-forest flex items-center justify-center shrink-0">
               <UploadCloud className="h-5 w-5" />
             </div>
             <div>
-              <DialogTitle className="text-lg font-heading font-semibold text-foreground">
-                Add Sightings & Upload Media
+              <DialogTitle className="sm:text-lg font-heading font-semibold text-foreground">
+                Add Sightings &amp; Upload Media
               </DialogTitle>
               <p className="text-xs text-muted-foreground mt-0.5">
-                Upload camera trap photos or burst sequences for automated MegaDetector & SpeciesNet analysis.
+                Upload camera trap photos or burst sequences for automated MegaDetector &amp; SpeciesNet analysis.
               </p>
             </div>
           </div>
         </div>
 
-        {/* ── Scrollable Body Container (Guaranteed never to overflow viewport) ── */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-4 no-scrollbar">
+        {/* ── Scrollable Body Container ── */}
+        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
           {/* Dropzone Area */}
           {files.length === 0 ? (
-            <div
+            <button
+              type="button"
               onDragOver={handleDragOver}
               onDragLeave={handleDragLeave}
               onDrop={handleDrop}
               onClick={() => fileInputRef.current?.click()}
-              className={`border-2 border-dashed rounded-xl p-8 flex flex-col items-center justify-center text-center cursor-pointer transition-all ${
+              className={`w-full border-2 border-dashed rounded-md p-6 sm:p-8 flex flex-col items-center justify-center text-center cursor-pointer transition-colors outline-none focus-visible:ring-2 focus-visible:ring-accent-forest ${
                 isDragging 
-                  ? 'border-accent-forest bg-accent-forest/10 scale-[0.99]' 
+                  ? 'border-accent-forest bg-accent-forest/10' 
                   : 'border-border-subtle bg-surface-sunken hover:bg-surface hover:border-accent-forest/50'
               }`}
             >
-              <div className="h-14 w-14 rounded-2xl bg-surface border border-border-subtle flex items-center justify-center text-accent-forest mb-3 shadow-xs">
-                <UploadCloud className="h-7 w-7" />
+              <div className="h-12 w-12 rounded-md bg-surface border border-border-subtle flex items-center justify-center text-accent-forest mb-3 shadow-xs">
+                <UploadCloud className="h-6 w-6" />
               </div>
               <h4 className="text-sm font-semibold text-foreground">
                 {isDragging ? 'Drop images to add' : 'Click or drag images here to upload'}
@@ -330,11 +335,11 @@ export function UploadDialog({ isOpen, onClose, projectId, folderId, onUploadCom
               <p className="text-xs text-muted-foreground mt-1 max-w-xs">
                 Supports camera trap captures in JPEG, PNG, WEBP, and MP4 up to 50MB per file.
               </p>
-              <div className="flex items-center gap-2 mt-4 text-[11px] text-muted-foreground bg-surface px-2.5 py-1 rounded-full border border-border-subtle">
-                <Sparkles className="w-3 h-3 text-accent-forest" />
-                <span>Dual-resolution WebP thumbnails & AI classification auto-generated</span>
+              <div className="flex items-center gap-2 mt-4 text-[11px] text-muted-foreground bg-surface px-2.5 py-1 rounded-sm border border-border-subtle">
+                <Sparkles className="w-3 h-3 text-accent-forest shrink-0" />
+                <span>WebP thumbnails &amp; AI classification auto-generated</span>
               </div>
-            </div>
+            </button>
           ) : (
             <div className="space-y-3">
               {/* Compact Add-More Strip */}
@@ -342,33 +347,36 @@ export function UploadDialog({ isOpen, onClose, projectId, folderId, onUploadCom
                 onDragOver={handleDragOver}
                 onDragLeave={handleDragLeave}
                 onDrop={handleDrop}
-                onClick={() => fileInputRef.current?.click()}
-                className={`border border-dashed rounded-xl p-3 flex items-center justify-between cursor-pointer transition-all ${
+                className={`border border-dashed rounded-md p-3 flex flex-wrap items-center justify-between gap-2 transition-colors ${
                   isDragging 
                     ? 'border-accent-forest bg-accent-forest/10' 
                     : 'border-border-subtle bg-surface-sunken hover:bg-surface hover:border-accent-forest/40'
                 }`}
               >
-                <div className="flex items-center gap-2.5">
-                  <div className="h-8 w-8 rounded-lg bg-surface border border-border-subtle flex items-center justify-center text-accent-forest">
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="flex items-center gap-2.5 text-left flex-1 min-w-0 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-forest"
+                >
+                  <div className="h-8 w-8 rounded-md bg-surface border border-border-subtle flex items-center justify-center text-accent-forest shrink-0">
                     <Plus className="h-4 w-4" />
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <p className="text-xs font-medium text-foreground">
                       {isDragging ? 'Drop to add more files' : 'Click or drop more images to add to batch'}
                     </p>
                     <p className="text-[11px] text-muted-foreground">
-                      {files.length} {files.length === 1 ? 'file' : 'files'} selected • {totalSizeMb} MB total
+                      {files.length} {files.length === 1 ? 'file' : 'files'} selected &bull; {totalSizeMb} MB total
                     </p>
                   </div>
-                </div>
+                </button>
                 {!isUploading && (
                   <Button
                     type="button"
                     variant="ghost"
                     size="sm"
-                    onClick={(e) => { e.stopPropagation(); clearAllFiles(); }}
-                    className="h-7 text-xs text-muted-foreground hover:text-error hover:bg-error/10 px-2"
+                    onClick={clearAllFiles}
+                    className="h-7 text-xs text-muted-foreground hover:text-error hover:bg-error/10 px-2 shrink-0"
                   >
                     <Trash2 className="h-3 w-3 mr-1" /> Clear
                   </Button>
@@ -434,7 +442,8 @@ export function UploadDialog({ isOpen, onClose, projectId, folderId, onUploadCom
                         <button 
                           type="button"
                           onClick={() => removeFile(f.id)} 
-                          className="text-muted-foreground/60 hover:text-error transition-colors p-1"
+                          className="text-muted-foreground/70 hover:text-error transition-colors p-1 rounded-sm"
+                          aria-label={`Remove ${f.file.name}`}
                           title="Remove file"
                         >
                           <X className="h-4 w-4" />
@@ -483,19 +492,20 @@ export function UploadDialog({ isOpen, onClose, projectId, folderId, onUploadCom
               </div>
 
               {/* Segmented Mode Picker */}
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 {(["none", "camera", "manual"] as LocationMode[]).map(mode => (
                   <button
                     key={mode}
                     type="button"
+                    aria-pressed={locationMode === mode}
                     onClick={() => setLocationMode(mode)}
-                    className={`px-3 py-2 rounded-xl text-xs border text-left transition-all ${
+                    className={`px-3 py-2 rounded-md text-xs border text-left transition-colors ${
                       locationMode === mode
                         ? mode === 'camera'
-                          ? 'bg-accent-forest/10 border-accent-forest text-accent-forest font-semibold shadow-2xs'
+                          ? 'bg-accent-forest/10 border-accent-forest text-accent-forest font-semibold'
                           : mode === 'manual'
-                          ? 'bg-accent-sky/10 border-accent-sky text-accent-sky font-semibold shadow-2xs'
-                          : 'bg-surface-sunken border-border-strong text-foreground font-semibold shadow-2xs'
+                          ? 'bg-accent-sky/10 border-accent-sky text-accent-sky font-semibold'
+                          : 'bg-surface-sunken border-foreground/40 text-foreground font-semibold'
                         : 'bg-surface border-border-subtle text-muted-foreground hover:bg-surface-sunken hover:text-foreground'
                     }`}
                   >
@@ -544,7 +554,7 @@ export function UploadDialog({ isOpen, onClose, projectId, folderId, onUploadCom
                   </p>
                 )}
                 {selectedCamera?.is_demo && (
-                  <Badge className="bg-accent-amber/15 text-accent-amber border border-accent-amber/30 text-[10px] px-1.5 py-0">
+                  <Badge className="bg-accent-amber/15 text-accent-amber-text border border-accent-amber/30 text-[10px] px-1.5 py-0">
                     Demo Camera — Uploaded sightings will inherit demo flag
                   </Badge>
                 )}
@@ -575,7 +585,7 @@ export function UploadDialog({ isOpen, onClose, projectId, folderId, onUploadCom
             )}
 
             {/* Empty Frame Policy Control */}
-            <div className="flex items-center justify-between p-3 bg-surface-sunken/40 border border-border-subtle rounded-xl">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 bg-surface-sunken/40 border border-border-subtle rounded-md">
               <div>
                 <Label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
                   <SlidersHorizontal className="h-3.5 w-3.5 text-muted-foreground" />
@@ -589,11 +599,11 @@ export function UploadDialog({ isOpen, onClose, projectId, folderId, onUploadCom
                 value={emptyFramePolicy} 
                 onValueChange={(val) => val && setEmptyFramePolicy(val as 'keep' | 'discard')}
               >
-                <SelectTrigger className="h-8 text-xs w-44 bg-surface border-border-subtle">
+                <SelectTrigger className="h-8 text-xs w-full sm:w-44 bg-surface border-border-subtle">
                   <SelectValue placeholder="Select policy" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="keep" className="text-xs">Keep & Tag Empty</SelectItem>
+                  <SelectItem value="keep" className="text-xs">Keep &amp; Tag Empty</SelectItem>
                   <SelectItem value="discard" className="text-xs">Discard Automatically</SelectItem>
                 </SelectContent>
               </Select>
@@ -601,15 +611,15 @@ export function UploadDialog({ isOpen, onClose, projectId, folderId, onUploadCom
           </div>
         </div>
 
-        {/* ── Fixed Footer (100% Permanently Visible at Bottom) ── */}
-        <div className="p-4 px-5 border-t border-border-subtle bg-surface-sunken/60 backdrop-blur-sm flex items-center justify-between shrink-0 z-10">
+        {/* ── Fixed Footer ── */}
+        <div className="p-4 px-4 sm:px-5 border-t border-border-subtle bg-surface-sunken/60 flex flex-wrap items-center justify-between gap-3 shrink-0 z-10">
           <div className="text-xs text-muted-foreground">
             {files.length > 0 ? (
               <span className="font-medium text-foreground">
-                {pendingCount > 0 ? `${pendingCount} to upload` : 'All uploaded'} • {successCount} completed
+                {pendingCount > 0 ? `${pendingCount} to upload` : 'All uploaded'} &bull; {successCount} completed
               </span>
             ) : (
-              <span>No files queued</span>
+              <span>Add at least one file to upload</span>
             )}
           </div>
           <div className="flex items-center gap-2">

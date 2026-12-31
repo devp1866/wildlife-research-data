@@ -9,6 +9,10 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle
+} from "@/components/ui/alert-dialog";
 import { Trash, ChevronDown, ChevronUp, Bell, CheckCircle2, XCircle, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { MemberPermissionsPanel } from "@/components/member-permissions-panel";
@@ -56,6 +60,7 @@ export default function MembersPage() {
   const [loadedProjectId, setLoadedProjectId] = useState<string | null>(null);
   const [expandedPermissionsId, setExpandedPermissionsId] = useState<string | null>(null);
   const [actingOnInvite, setActingOnInvite] = useState<Record<string, 'accept' | 'reject'>>({});
+  const [memberToRemove, setMemberToRemove] = useState<Member | null>(null);
   const activeProjectId = activeProject?.id;
   const loading = Boolean(activeProjectId && loadedProjectId !== activeProjectId);
 
@@ -153,8 +158,7 @@ export default function MembersPage() {
 
   const handleRemoveMember = async (userId: string) => {
     if (!activeProject) return;
-    if (!confirm("Are you sure you want to remove this member?")) return;
-
+    setMemberToRemove(null);
     try {
       await api.delete(`/projects/${activeProject.id}/members/${userId}`);
       toast.success("Member removed");
@@ -212,7 +216,15 @@ export default function MembersPage() {
     }
   };
 
-  if (loading) return <div className="p-4 text-muted-foreground text-sm">Loading...</div>;
+  if (loading) {
+    return (
+      <div className="space-y-4 max-w-4xl animate-pulse">
+        <div className="h-7 w-48 bg-surface-sunken rounded-md" />
+        <div className="h-28 bg-surface border border-border-subtle rounded-md" />
+        <div className="h-44 bg-surface border border-border-subtle rounded-md" />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6 max-w-4xl">
@@ -228,9 +240,9 @@ export default function MembersPage() {
         <Card className="border-accent-amber/30 bg-accent-amber/5">
           <CardHeader className="pb-3">
             <CardTitle className="text-base flex items-center gap-2">
-              <Bell className="h-4 w-4 text-accent-amber" />
+              <Bell className="h-4 w-4 text-accent-amber-text" />
               My Pending Invitations
-              <span className="ml-auto text-xs font-normal bg-accent-amber/20 text-accent-amber px-2 py-0.5 rounded-full">
+              <span className="ml-auto text-xs font-semibold bg-accent-amber/15 text-accent-amber-text px-2 py-0.5 rounded-sm">
                 {myPendingInvites.length}
               </span>
             </CardTitle>
@@ -239,7 +251,7 @@ export default function MembersPage() {
             {myPendingInvites.map(invite => (
               <div
                 key={invite.id}
-                className="flex items-center justify-between p-3 rounded-lg border border-border-subtle bg-surface gap-3"
+                className="flex flex-col sm:flex-row sm:items-center justify-between p-3 rounded-md border border-border-subtle bg-surface gap-3"
               >
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-semibold truncate">
@@ -282,10 +294,10 @@ export default function MembersPage() {
 
       {/* ── Invite New Member ────────────────────────────────────────────── */}
       {canInviteMembers && (
-        <div className="bg-surface border border-border-subtle rounded-xl p-6">
+        <div className="bg-surface border border-border-subtle rounded-md p-5 sm:p-6">
           <h2 className="text-sm font-semibold mb-4">Invite New Member</h2>
-          <form onSubmit={handleInvite} className="flex gap-4 items-end">
-            <div className="flex-1 space-y-2">
+          <form onSubmit={handleInvite} className="flex flex-col sm:flex-row sm:items-end gap-3">
+            <div className="flex-1 space-y-1.5">
               <Label htmlFor="email" className="text-xs">Email Address</Label>
               <Input
                 id="email"
@@ -297,13 +309,13 @@ export default function MembersPage() {
                 required
               />
             </div>
-            <div className="w-48 space-y-2">
+            <div className="w-full sm:w-44 space-y-1.5">
               <Label htmlFor="role" className="text-xs">Role</Label>
               <select
                 id="role"
                 value={inviteRole}
                 onChange={e => setInviteRole(e.target.value)}
-                className="flex h-10 w-full rounded-md border border-border-subtle bg-surface-sunken px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                className="flex h-9 w-full rounded-md border border-border-subtle bg-surface-sunken px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <option value="viewer">Viewer</option>
                 <option value="researcher">Researcher</option>
@@ -311,7 +323,7 @@ export default function MembersPage() {
                 <option value="admin">Admin</option>
               </select>
             </div>
-            <Button type="submit" disabled={isInviting || !inviteEmail} className="bg-accent-forest hover:bg-accent-forest/90 text-white">
+            <Button type="submit" disabled={isInviting || !inviteEmail} className="bg-accent-forest hover:bg-canopy-mid text-white h-9 shrink-0">
               {isInviting ? "Sending..." : "Send Invite"}
             </Button>
           </form>
@@ -342,6 +354,7 @@ export default function MembersPage() {
                       <Button
                         variant="ghost"
                         size="icon"
+                        aria-label={`Revoke invite for ${invite.email}`}
                         className="h-8 w-8 text-muted-foreground hover:text-error hover:bg-error/10"
                         onClick={() => handleRevokeInvite(invite.id)}
                         title="Revoke Invite"
@@ -381,26 +394,27 @@ export default function MembersPage() {
                 !isMe;
 
               return (
-                <div key={member.id} className="p-4 bg-surface rounded-xl border border-border-subtle">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-3">
-                      <div className="h-10 w-10 rounded-full bg-accent-amber/20 flex items-center justify-center text-accent-amber font-semibold text-sm">
+                <div key={member.id} className="p-4 bg-surface rounded-md border border-border-subtle">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="h-9 w-9 rounded-full bg-accent-amber/15 flex items-center justify-center text-accent-amber-text font-semibold text-sm shrink-0">
                         {member.user.full_name?.charAt(0) || member.user.email.charAt(0).toUpperCase()}
                       </div>
-                      <div>
-                        <div className="text-sm font-semibold flex items-center gap-2">
-                          {member.user.full_name || member.user.email.split('@')[0]}
-                          {isMe && <span className="text-[10px] bg-accent-forest/10 text-accent-forest px-2 py-0.5 rounded-full">You</span>}
+                      <div className="min-w-0">
+                        <div className="text-sm font-semibold flex items-center gap-2 flex-wrap">
+                          <span className="truncate">{member.user.full_name || member.user.email.split('@')[0]}</span>
+                          {isMe && <span className="text-[10px] bg-accent-forest/10 text-accent-forest px-1.5 py-0.5 rounded-sm">You</span>}
                         </div>
-                        <div className="text-xs text-muted-foreground">{member.user.email}</div>
+                        <div className="text-xs text-muted-foreground truncate">{member.user.email}</div>
                       </div>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
                       <select
+                        aria-label={`Role for ${member.user.full_name || member.user.email}`}
                         value={member.role}
                         onChange={(e) => handleRoleChange(member.user.id, e.target.value)}
                         disabled={!canEditThisMember}
-                        className="h-8 text-xs border border-border-subtle rounded bg-surface-sunken px-2 focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="h-8 text-xs border border-border-subtle rounded-md bg-surface-sunken px-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         <option value="viewer">Viewer</option>
                         <option value="researcher">Researcher</option>
@@ -408,18 +422,17 @@ export default function MembersPage() {
                         {myRole === 'admin' && <option value="admin">Admin</option>}
                       </select>
 
-                      {canRemoveThisMember ? (
+                      {canRemoveThisMember && (
                         <Button
                           variant="ghost"
                           size="icon"
+                          aria-label={`Remove ${member.user.full_name || member.user.email}`}
                           className="h-8 w-8 text-error hover:text-error hover:bg-error/10"
-                          onClick={() => handleRemoveMember(member.user.id)}
+                          onClick={() => setMemberToRemove(member)}
                           title="Remove member"
                         >
                           <Trash className="h-4 w-4" />
                         </Button>
-                      ) : (
-                        <div className="w-8" />
                       )}
 
                       <Button
@@ -431,7 +444,7 @@ export default function MembersPage() {
                         {expandedPermissionsId === member.user.id ? (
                           <>Hide Permissions <ChevronUp className="h-3 w-3" /></>
                         ) : (
-                          <>Manage Permissions <ChevronDown className="h-3 w-3" /></>
+                          <>Permissions <ChevronDown className="h-3 w-3" /></>
                         )}
                       </Button>
                     </div>
@@ -452,6 +465,27 @@ export default function MembersPage() {
           </div>
         </CardContent>
       </Card>
+
+      {/* Remove Member Confirmation */}
+      <AlertDialog open={!!memberToRemove} onOpenChange={(open) => !open && setMemberToRemove(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remove project member?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Remove <strong className="text-foreground">{memberToRemove?.user.full_name || memberToRemove?.user.email}</strong> from {activeProject?.name}? They will lose access immediately.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => memberToRemove && handleRemoveMember(memberToRemove.user.id)}
+              className="bg-accent-rust hover:bg-accent-rust/90 text-white"
+            >
+              Remove Member
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

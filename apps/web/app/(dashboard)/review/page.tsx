@@ -4,7 +4,9 @@ import { useEffect, useState, useCallback, useRef } from 'react';
 import { fetchNeedsReview, verifySighting, autoVerifySightings } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { useProject } from '@/contexts/ProjectContext';
 import { CheckCircle2, XCircle, AlertTriangle, BarChart2, Keyboard, Sparkles } from 'lucide-react';
 import { LazyImage } from '@/components/lazy-image';
@@ -57,7 +59,7 @@ function ReviewCard({
   // Guard: top5 must be a real array — ML can return objects, null, or strings
   const top5 = Array.isArray(cls?.top5) ? cls.top5 : [];
   const confidenceNum = cls?.confidence ? cls.confidence * 100 : 0;
-  const confidenceColor = confidenceNum >= 60 ? 'text-success' : confidenceNum >= 30 ? 'text-warning' : 'text-error';
+  const confidenceColor = confidenceNum >= 60 ? 'text-success' : confidenceNum >= 30 ? 'text-accent-amber-text' : 'text-error';
 
   // Expose correctionRef focus to parent via keyboard shortcut 'C'
   useEffect(() => {
@@ -74,8 +76,8 @@ function ReviewCard({
   }, [isFocused]);
 
   return (
-    <div className={`bg-surface border rounded-xl overflow-hidden transition-all hover:shadow-md ${
-      isFocused ? 'border-accent-forest ring-2 ring-accent-forest/20' : 'border-border-subtle'
+    <div className={`bg-surface border rounded-md overflow-hidden transition-shadow hover:shadow-md ${
+      isFocused ? 'border-accent-forest ring-2 ring-accent-forest/25' : 'border-border-subtle'
     }`}>
       <div className="flex flex-col md:flex-row">
         {/* Image */}
@@ -157,33 +159,39 @@ function ReviewCard({
             </Button>
 
             {/* Correct with different species — with autocomplete */}
-            <div className="flex gap-2">
-              <div className="flex-1 relative">
-                <Input
-                  ref={correctionRef}
-                  list="species-autocomplete"
-                  placeholder="Enter correct species…"
-                  value={correction}
-                  onChange={e => setCorrection(e.target.value)}
-                  onKeyDown={e => { if (e.key === 'Enter' && correction.trim()) onCorrect(correction.trim()); }}
-                  className="flex-1 h-9 text-sm"
-                  disabled={processing}
-                />
-                {/* 2.8 — Species autocomplete datalist */}
-                <datalist id="species-autocomplete">
-                  {knownSpecies.map(s => <option key={s} value={s} />)}
-                </datalist>
+            <div className="space-y-1.5">
+              <Label htmlFor={`correction-${sighting.id}`} className="text-xs font-medium text-muted-foreground">
+                Or correct species
+              </Label>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <div className="flex-1 relative">
+                  <Input
+                    id={`correction-${sighting.id}`}
+                    ref={correctionRef}
+                    list="species-autocomplete"
+                    placeholder="Enter correct species…"
+                    value={correction}
+                    onChange={e => setCorrection(e.target.value)}
+                    onKeyDown={e => { if (e.key === 'Enter' && correction.trim()) onCorrect(correction.trim()); }}
+                    className="flex-1 h-9 text-sm"
+                    disabled={processing}
+                  />
+                  {/* Species autocomplete datalist */}
+                  <datalist id="species-autocomplete">
+                    {knownSpecies.map(s => <option key={s} value={s} />)}
+                  </datalist>
+                </div>
+                <Button
+                  variant="outline"
+                  className="h-9 shrink-0 border-border-subtle"
+                  onClick={() => { if (correction.trim()) onCorrect(correction.trim()); }}
+                  disabled={processing || !correction.trim()}
+                >
+                  <XCircle className="h-4 w-4 mr-1.5 text-muted-foreground" />
+                  Correct
+                  {isFocused && <kbd className="ml-2 text-[10px] bg-surface-sunken px-1.5 py-0.5 rounded-sm font-mono">Enter</kbd>}
+                </Button>
               </div>
-              <Button
-                variant="outline"
-                className="h-9 shrink-0 border-border-subtle"
-                onClick={() => { if (correction.trim()) onCorrect(correction.trim()); }}
-                disabled={processing || !correction.trim()}
-              >
-                <XCircle className="h-4 w-4 mr-1.5 text-muted-foreground" />
-                Correct
-                {isFocused && <kbd className="ml-2 text-[10px] bg-surface-sunken px-1.5 py-0.5 rounded font-mono">Enter</kbd>}
-              </Button>
             </div>
           </div>
         </div>
@@ -192,33 +200,34 @@ function ReviewCard({
   );
 }
 
-// ── Keyboard Shortcut Help Overlay ────────────────────────────────────────────
-function ShortcutHelp({ onClose }: { onClose: () => void }) {
+// ── Keyboard Shortcut Help Dialog ────────────────────────────────────────────
+function ShortcutHelp({ open, onClose }: { open: boolean; onClose: () => void }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm" onClick={onClose}>
-      <div
-        className="bg-surface border border-border-subtle rounded-2xl shadow-2xl p-6 max-w-sm w-full mx-4"
-        onClick={e => e.stopPropagation()}
-      >
-        <div className="flex items-center gap-2 mb-4">
-          <Keyboard className="h-5 w-5 text-accent-forest" />
-          <h3 className="font-heading font-semibold text-base">Keyboard Shortcuts</h3>
-          <button onClick={onClose} className="ml-auto text-muted-foreground hover:text-foreground transition-colors">✕</button>
-        </div>
-        <div className="space-y-2 text-sm">
+    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+      <DialogContent className="sm:max-w-sm">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <Keyboard className="h-4 w-4 text-accent-forest" />
+            Keyboard Shortcuts
+          </DialogTitle>
+          <DialogDescription>
+            Speed through verification using the keyboard.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-2.5 text-sm py-2">
           {[
             { keys: ['V', 'Space'], action: 'Confirm AI species guess', dir: 'Press while focused on a card' },
             { keys: ['→'], action: 'Next sighting in queue', dir: 'Navigate forward' },
             { keys: ['←'], action: 'Previous sighting', dir: 'Navigate backward' },
             { keys: ['C'], action: 'Focus correction input', dir: 'Start typing correction' },
             { keys: ['Enter'], action: 'Submit correction', dir: 'When correction field has text' },
-            { keys: ['Esc'], action: 'Blur input / close overlay', dir: '' },
+            { keys: ['Esc'], action: 'Blur input / close dialog', dir: '' },
             { keys: ['?'], action: 'Toggle this help', dir: '' },
           ].map(({ keys, action, dir }) => (
             <div key={action} className="flex items-start gap-3">
               <div className="flex gap-1 shrink-0 pt-0.5">
                 {keys.map(k => (
-                  <kbd key={k} className="bg-surface-sunken border border-border-subtle rounded px-1.5 py-0.5 text-[11px] font-mono">{k}</kbd>
+                  <kbd key={k} className="bg-surface-sunken border border-border-subtle rounded-sm px-1.5 py-0.5 text-[11px] font-mono">{k}</kbd>
                 ))}
               </div>
               <div>
@@ -228,8 +237,8 @@ function ShortcutHelp({ onClose }: { onClose: () => void }) {
             </div>
           ))}
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -289,30 +298,27 @@ function AutoVerifyModal({
     }
   };
 
-  if (!isOpen) return null;
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
-      <div className="bg-surface border border-border-subtle rounded-2xl shadow-2xl max-w-md w-full p-6 animate-in fade-in zoom-in-95">
-        <div className="flex items-center justify-between pb-4 border-b border-border-subtle">
-          <div className="flex items-center gap-2">
-            <Sparkles className="h-5 w-5 text-accent-forest" />
-            <h3 className="font-heading font-semibold text-base">Batch Auto-Verify</h3>
-          </div>
-          <button onClick={onClose} className="text-muted-foreground hover:text-foreground">✕</button>
-        </div>
+    <Dialog open={isOpen} onOpenChange={(next) => !next && !applying && onClose()}>
+      <DialogContent className="sm:max-w-md" showCloseButton={!applying}>
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <Sparkles className="h-4 w-4 text-accent-forest" />
+            Batch Auto-Verify
+          </DialogTitle>
+          <DialogDescription>
+            Automatically approve pending sightings where the AI classification confidence meets or exceeds your threshold.
+          </DialogDescription>
+        </DialogHeader>
 
-        <div className="py-4 space-y-4">
-          <p className="text-xs text-muted-foreground leading-relaxed">
-            Automatically approve pending sightings where the AI classification confidence meets or exceeds your selected threshold.
-          </p>
-
+        <div className="py-2 space-y-4">
           <div>
             <div className="flex justify-between items-center mb-1.5">
-              <span className="text-xs font-medium">Confidence Threshold</span>
+              <Label htmlFor="auto-verify-threshold" className="text-xs font-medium">Confidence Threshold</Label>
               <span className="font-mono text-sm font-bold text-accent-forest">{threshold}%</span>
             </div>
             <input
+              id="auto-verify-threshold"
               type="range"
               min="50"
               max="99"
@@ -328,32 +334,36 @@ function AutoVerifyModal({
             </div>
           </div>
 
-          <div className="bg-surface-sunken p-3.5 rounded-xl border border-border-subtle flex items-center justify-between">
+          <div className="bg-surface-sunken p-3.5 rounded-md border border-border-subtle flex items-center justify-between gap-2">
             <div className="text-xs">
               <span className="text-muted-foreground">Qualifying sightings:</span>
               <p className="font-semibold text-foreground">
-                {dryRunLoading ? 'Calculating candidate count...' : `${previewCount ?? 0} sightings qualify`}
+                {dryRunLoading
+                  ? 'Calculating candidate count...'
+                  : previewCount === 0
+                  ? 'No sightings meet this threshold'
+                  : `${previewCount ?? 0} sightings qualify`}
               </p>
             </div>
             {dryRunLoading && (
-              <div className="w-4 h-4 border-2 border-accent-forest border-t-transparent rounded-full animate-spin" />
+              <div className="w-4 h-4 border-2 border-accent-forest border-t-transparent rounded-full animate-spin shrink-0" />
             )}
           </div>
         </div>
 
-        <div className="flex gap-2 justify-end pt-3 border-t border-border-subtle">
-          <Button variant="ghost" size="sm" onClick={onClose} disabled={applying}>Cancel</Button>
+        <DialogFooter>
+          <Button variant="outline" size="sm" onClick={onClose} disabled={applying}>Cancel</Button>
           <Button
             size="sm"
             onClick={handleApply}
             disabled={applying || dryRunLoading || (previewCount === 0)}
-            className="bg-accent-forest hover:opacity-90 text-white"
+            className="bg-accent-forest hover:bg-canopy-mid text-white"
           >
             {applying ? 'Verifying...' : `Auto-Verify (${previewCount ?? 0})`}
           </Button>
-        </div>
-      </div>
-    </div>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -511,7 +521,7 @@ export default function ReviewPage() {
 
   return (
     <div className="h-full overflow-y-auto">
-      {showHelp && <ShortcutHelp onClose={() => setShowHelp(false)} />}
+      <ShortcutHelp open={showHelp} onClose={() => setShowHelp(false)} />
       {projectId && (
         <AutoVerifyModal
           projectId={projectId}
@@ -523,11 +533,11 @@ export default function ReviewPage() {
 
       {/* Header */}
       <div className="border-b border-border-subtle bg-surface sticky top-0 z-10">
-        <div className="max-w-5xl mx-auto px-6 py-4">
-          <div className="flex items-center justify-between">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <h1 className="font-heading text-xl font-bold flex items-center gap-2">
-                <AlertTriangle className="h-5 w-5 text-warning" />
+              <h1 className="font-heading text-xl font-bold flex items-center gap-2 text-foreground">
+                <AlertTriangle className="h-5 w-5 text-accent-amber-text" />
                 Needs Review
               </h1>
               {activeProject && (
@@ -536,7 +546,7 @@ export default function ReviewPage() {
                 </p>
               )}
             </div>
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2">
               {canVerify && (
                 <Button
                   onClick={() => setShowAutoVerify(true)}
@@ -551,9 +561,10 @@ export default function ReviewPage() {
               )}
 
               <select
+                aria-label="Sort review queue"
                 value={sort}
                 onChange={(e) => setSort(e.target.value)}
-                className="h-8 text-xs bg-surface border border-border-subtle rounded-md px-2 focus:ring-1 focus:ring-accent-forest outline-none"
+                className="h-8 text-xs bg-surface border border-border-subtle rounded-md px-2 focus-visible:ring-2 focus-visible:ring-ring outline-none"
               >
                 <option value="date_desc">Newest First</option>
                 <option value="date_asc">Oldest First</option>
@@ -561,19 +572,20 @@ export default function ReviewPage() {
               </select>
               {!loading && (
                 <Badge
-                  className={`text-sm px-3 py-1 ${
+                  className={`text-xs px-2.5 py-1 h-8 ${
                     sightings.length > 0
-                      ? 'bg-warning/15 text-warning border-warning/30'
-                      : 'bg-success/15 text-success border-success/30'
+                      ? 'bg-accent-amber/12 text-accent-amber-text border-accent-amber/30'
+                      : 'bg-success/12 text-success border-success/30'
                   }`}
                   variant="outline"
                 >
-                  {safeSightings.length} {safeSightings.length === 1 ? 'sighting' : 'sightings'} pending
+                  {safeSightings.length} pending
                 </Badge>
               )}
-              {/* Keyboard shortcut hint */}
               <button
+                type="button"
                 onClick={() => setShowHelp(true)}
+                aria-label="Keyboard shortcuts"
                 className="h-8 w-8 flex items-center justify-center rounded-md border border-border-subtle bg-surface-sunken hover:bg-surface text-muted-foreground hover:text-foreground transition-colors"
                 title="Keyboard shortcuts (?)"
               >
@@ -584,11 +596,11 @@ export default function ReviewPage() {
         </div>
       </div>
 
-      <div className="max-w-5xl mx-auto px-6 py-8">
+      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
         {/* No project selected */}
         {!projectId && !loading && (
-          <div className="flex flex-col items-center justify-center p-16 bg-surface/50 border border-dashed border-border-subtle rounded-2xl text-center">
-            <AlertTriangle className="h-12 w-12 text-muted-foreground/30 mb-4" />
+          <div className="flex flex-col items-center justify-center p-12 sm:p-16 bg-surface bg-topo-pattern border border-dashed border-border-subtle rounded-md text-center">
+            <AlertTriangle className="h-10 w-10 text-muted-foreground/40 mb-4" />
             <h3 className="text-lg font-heading font-semibold mb-2">No Project Selected</h3>
             <p className="text-sm text-muted-foreground max-w-sm">
               Select a project from the sidebar to see its review queue.
@@ -600,7 +612,7 @@ export default function ReviewPage() {
         {loading && (
           <div className="space-y-4">
             {[1, 2, 3].map(i => (
-              <div key={i} className="bg-surface border border-border-subtle rounded-xl overflow-hidden animate-pulse">
+              <div key={i} className="bg-surface border border-border-subtle rounded-md overflow-hidden animate-pulse">
                 <div className="flex flex-col md:flex-row">
                   <div className="w-full md:w-72 h-48 bg-surface-sunken" />
                   <div className="flex-1 p-5 space-y-4">
@@ -618,27 +630,29 @@ export default function ReviewPage() {
 
         {/* Error */}
         {error && !loading && (
-          <div className="p-4 bg-error/10 border border-error/30 rounded-xl text-error text-sm">{error}</div>
+          <div role="alert" className="p-4 bg-error/10 border border-error/30 rounded-md text-error text-sm flex flex-wrap items-center justify-between gap-3">
+            <span>{error}</span>
+            <Button size="sm" variant="outline" onClick={loadData} className="border-error/30 text-error hover:bg-error/10">
+              Retry
+            </Button>
+          </div>
         )}
 
-        {/* 2.7 — Enhanced "All Caught Up" empty state */}
+        {/* Enhanced "All Caught Up" empty state */}
         {!loading && !error && projectId && safeSightings.length === 0 && (
-          <div className="flex flex-col items-center justify-center py-24 gap-4 text-center">
-            <div className="relative">
-              <div className="h-24 w-24 rounded-full bg-success/10 flex items-center justify-center">
-                <CheckCircle2 className="h-12 w-12 text-success" />
-              </div>
-              <span className="absolute -top-1 -right-1 text-2xl">🎉</span>
+          <div className="flex flex-col items-center justify-center py-20 px-4 gap-4 text-center bg-surface bg-topo-pattern border border-border-subtle rounded-md">
+            <div className="h-16 w-16 rounded-md bg-success/10 flex items-center justify-center border border-success/20">
+              <CheckCircle2 className="h-8 w-8 text-success" />
             </div>
             <div>
-              <h2 className="font-heading text-2xl font-bold mb-2">All caught up!</h2>
-              <p className="text-muted-foreground max-w-md leading-relaxed">
+              <h2 className="font-heading text-2xl font-bold mb-2 text-foreground">All caught up</h2>
+              <p className="text-muted-foreground max-w-md text-sm leading-relaxed">
                 No sightings need review in <strong className="text-foreground">{activeProject?.name}</strong>.
-                New uploads will appear here automatically after AI processing when confidence is below threshold.
+                New uploads appear here automatically after AI processing when confidence is below threshold.
               </p>
             </div>
-            <p className="text-xs text-muted-foreground mt-2">
-              Press <kbd className="bg-surface-sunken border border-border-subtle rounded px-1.5 py-0.5 font-mono">?</kbd> anytime to see keyboard shortcuts
+            <p className="text-xs text-muted-foreground mt-1">
+              Press <kbd className="bg-surface-sunken border border-border-subtle rounded-sm px-1.5 py-0.5 font-mono">?</kbd> anytime for keyboard shortcuts
             </p>
           </div>
         )}
@@ -675,14 +689,15 @@ export default function ReviewPage() {
         )}
       </div>
 
-      {/* Persistent keyboard hint */}
+      {/* Subtle inline shortcut button on desktop avoids overlapping Toaster */}
       {!loading && safeSightings.length > 0 && (
-        <div className="fixed bottom-4 right-4 z-40">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 pb-8 hidden sm:flex justify-end">
           <button
+            type="button"
             onClick={() => setShowHelp(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-surface/90 backdrop-blur-sm border border-border-subtle rounded-full text-xs text-muted-foreground hover:text-foreground shadow-md transition-colors"
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-surface border border-border-subtle rounded-md text-xs text-muted-foreground hover:text-foreground shadow-xs transition-colors"
           >
-            <Keyboard className="h-3 w-3" />
+            <Keyboard className="h-3.5 w-3.5" />
             <kbd className="font-mono">?</kbd> shortcuts
           </button>
         </div>

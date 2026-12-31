@@ -91,6 +91,7 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
   });
   const [pendingInvites, setPendingInvites] = useState<PendingInvite[]>([]);
   const [processingCount, setProcessingCount] = useState(0);
+  const [projectsVerified, setProjectsVerified] = useState(false);
 
   const loadPermissions = useCallback(async (projectId: string) => {
     try {
@@ -101,7 +102,26 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
           localStorage.setItem(`wildlife_perms_${projectId}`, JSON.stringify(data.resolved));
         }
       }
-    } catch (err) {
+    } catch (err: unknown) {
+      const e = err as { response?: { status?: number; data?: { error?: { code?: string } } } };
+      const status = e?.response?.status;
+      const code = e?.response?.data?.error?.code;
+      if (status === 403 || status === 404 || code === 'FORBIDDEN' || code === 'NOT_FOUND') {
+        // Clear stale project selection & cached permissions when membership no longer exists
+        setPermissions({});
+        if (typeof window !== 'undefined') {
+          try {
+            localStorage.removeItem(`wildlife_perms_${projectId}`);
+            if (localStorage.getItem('wildlife_active_project_id') === projectId) {
+              localStorage.removeItem('wildlife_active_project_id');
+            }
+          } catch {
+            // Non-fatal
+          }
+        }
+        setActiveProjectId(current => (current === projectId ? null : current));
+        return;
+      }
       console.error('Failed to load permissions', err);
     }
   }, []);
@@ -143,12 +163,22 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
         // Auto-select: keep current if valid, else localStorage, else first
         setActiveProjectId(current => {
-          if (current && projectList.some(p => p.id === current)) return current;
+          const validCurrent = current && projectList.some(p => p.id === current) ? current : null;
           const stored = typeof window !== 'undefined' ? localStorage.getItem('wildlife_active_project_id') : null;
-          if (stored && projectList.some(p => p.id === stored)) return stored;
-          if (projectList.length > 0) return projectList[0].id;
-          return null;
+          const validStored = stored && projectList.some(p => p.id === stored) ? stored : null;
+          const next = validCurrent ?? validStored ?? (projectList.length > 0 ? projectList[0].id : null);
+
+          if (stored && !validStored && typeof window !== 'undefined') {
+            try {
+              localStorage.removeItem(`wildlife_perms_${stored}`);
+              if (!next) localStorage.removeItem('wildlife_active_project_id');
+            } catch {
+              // Non-fatal
+            }
+          }
+          return next;
         });
+        setProjectsVerified(true);
       }
 
       if (invitesRes.status === 'fulfilled') {
@@ -164,6 +194,7 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
   }, []);
 
   useEffect(() => {
+    if (!projectsVerified) return;
     if (activeProjectId && typeof window !== 'undefined') {
       localStorage.setItem('wildlife_active_project_id', activeProjectId);
       queueMicrotask(() => {
@@ -172,7 +203,7 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
     } else {
       queueMicrotask(() => setPermissions({}));
     }
-  }, [activeProjectId, loadPermissions]);
+  }, [activeProjectId, projectsVerified, loadPermissions]);
 
   useEffect(() => {
     let mounted = true;
@@ -188,7 +219,7 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   // ── Warm-prefetch Dashboard / Analytics cache & derive processingCount via API ──
   useEffect(() => {
-    if (!activeProjectId) return;
+    if (!projectsVerified || !activeProjectId) return;
     let active = true;
     const cacheKey = `analytics:${activeProjectId}:all:all`;
 
@@ -216,7 +247,7 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
     return () => {
       active = false;
     };
-  }, [activeProjectId]);
+  }, [activeProjectId, projectsVerified]);
 
   // Light background refresh ONLY when active ML jobs are in flight
   useEffect(() => {

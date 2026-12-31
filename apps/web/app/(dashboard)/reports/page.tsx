@@ -267,9 +267,9 @@ ${(() => {
           <div className="h-8 w-32 bg-surface-sunken animate-pulse rounded-lg" />
         </div>
         <div className="h-40 bg-surface-sunken animate-pulse rounded-xl" />
-        <div className="grid grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           {[1, 2, 3, 4].map(i => (
-            <div key={i} className="h-28 bg-surface-sunken animate-pulse rounded-xl" />
+            <div key={i} className="h-28 bg-surface-sunken animate-pulse rounded-md" />
           ))}
         </div>
         <div className="h-72 bg-surface-sunken animate-pulse rounded-xl" />
@@ -314,7 +314,7 @@ ${(() => {
               Publication-ready survey audit, diversity analysis, and camera performance summary
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button 
               variant="outline" 
               size="sm" 
@@ -329,7 +329,7 @@ ${(() => {
               <Download className="h-3.5 w-3.5" />
               Copy Markdown
             </Button>
-            <Button size="sm" onClick={handlePrint} className="h-8 text-xs gap-1.5 bg-accent-forest hover:opacity-90 text-white">
+            <Button size="sm" onClick={handlePrint} className="h-8 text-xs gap-1.5 bg-accent-forest hover:bg-canopy-mid text-white">
               <Printer className="h-3.5 w-3.5" />
               Print / Save PDF
             </Button>
@@ -337,7 +337,7 @@ ${(() => {
         </div>
 
         {/* ── Document Page Canvas ── */}
-        <div className="bg-surface border border-border-subtle rounded-2xl p-8 sm:p-12 shadow-md print:shadow-none print:border-none print:p-0 print:bg-white">
+        <div className="bg-surface border border-border-subtle rounded-md p-4 sm:p-8 lg:p-10 shadow-sm print:shadow-none print:border-none print:p-0 print:bg-white">
 
           {/* Header & Title */}
           <div className="border-b border-border-subtle/80 pb-6 mb-8 print:border-black/30">
@@ -394,39 +394,39 @@ ${(() => {
             </div>
             
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-              <div className="p-4 rounded-xl border border-border-subtle bg-surface-sunken print:bg-gray-50 print:border-gray-300 relative group transition-all hover:border-emerald-500/40">
-                <div className="flex items-center justify-between">
+              <div className="p-4 rounded-md border border-border-subtle bg-surface-sunken print:bg-gray-50 print:border-gray-300 relative group transition-colors hover:border-accent-forest/40">
+                <div className="flex items-center justify-between gap-2">
                   <div className="text-xs text-muted-foreground print:text-gray-600 font-medium">Species Richness (S)</div>
-                  <Badge variant="outline" className="text-[9px] px-1.5 py-0 border-emerald-500/30 text-emerald-600 bg-emerald-500/5">Count</Badge>
+                  <Badge variant="outline" className="text-[9px] px-1.5 py-0 border-accent-forest/30 text-accent-forest bg-accent-forest/5">Count</Badge>
                 </div>
-                <div className="text-2xl font-bold font-heading text-emerald-500 mt-2 print:text-emerald-800">{speciesRichness}</div>
+                <div className="text-2xl font-bold font-mono tabular-nums text-accent-forest mt-2 print:text-emerald-800">{speciesRichness}</div>
                 <div className="text-[10px] text-muted-foreground mt-1">Total unique taxa cataloged in project</div>
               </div>
 
-              <div className="p-4 rounded-xl border border-border-subtle bg-surface-sunken print:bg-gray-50 print:border-gray-300 relative group transition-all hover:border-cyan-500/40">
-                <div className="flex items-center justify-between">
+              <div className="p-4 rounded-md border border-border-subtle bg-surface-sunken print:bg-gray-50 print:border-gray-300 relative group transition-colors hover:border-accent-sky/40">
+                <div className="flex items-center justify-between gap-2">
                   <div className="text-xs text-muted-foreground print:text-gray-600 font-medium">Shannon Index (H&apos;)</div>
-                  <Badge variant="outline" className="text-[9px] px-1.5 py-0 border-cyan-500/30 text-cyan-600 bg-cyan-500/5">1.5 - 3.5 typ.</Badge>
+                  <Badge variant="outline" className="text-[9px] px-1.5 py-0 border-accent-sky/30 text-accent-sky bg-accent-sky/5">1.5 - 3.5 typ.</Badge>
                 </div>
-                <div className="text-2xl font-bold font-mono text-cyan-500 mt-2 print:text-cyan-800">{shannonIndex}</div>
+                <div className="text-2xl font-bold font-mono tabular-nums text-accent-sky mt-2 print:text-cyan-800">{shannonIndex}</div>
                 <div className="text-[10px] text-muted-foreground mt-1">H&apos; = -Σ(pᵢ ln pᵢ) entropy index</div>
               </div>
 
-              <div className="p-4 rounded-xl border border-border-subtle bg-surface-sunken print:bg-gray-50 print:border-gray-300 relative group transition-all hover:border-amber-500/40">
-                <div className="flex items-center justify-between">
+              <div className="p-4 rounded-md border border-border-subtle bg-surface-sunken print:bg-gray-50 print:border-gray-300 relative group transition-colors hover:border-accent-amber/40">
+                <div className="flex items-center justify-between gap-2">
                   <div className="text-xs text-muted-foreground print:text-gray-600 font-medium">Pielou&apos;s Evenness (J)</div>
-                  <Badge variant="outline" className="text-[9px] px-1.5 py-0 border-amber-500/30 text-amber-600 bg-amber-500/5">0.0 - 1.0</Badge>
+                  <Badge variant="outline" className="text-[9px] px-1.5 py-0 border-accent-amber/30 text-accent-amber-text bg-accent-amber/8">0.0 - 1.0</Badge>
                 </div>
-                <div className="text-2xl font-bold font-mono text-amber-500 mt-2 print:text-amber-800">{pielouEvenness}</div>
+                <div className="text-2xl font-bold font-mono tabular-nums text-accent-amber-text mt-2 print:text-amber-800">{pielouEvenness}</div>
                 <div className="text-[10px] text-muted-foreground mt-1">J = H&apos; / ln(S) equitability ratio</div>
               </div>
 
-              <div className="p-4 rounded-xl border border-border-subtle bg-surface-sunken print:bg-gray-50 print:border-gray-300 relative group transition-all hover:border-accent-forest/40">
-                <div className="flex items-center justify-between">
+              <div className="p-4 rounded-md border border-border-subtle bg-surface-sunken print:bg-gray-50 print:border-gray-300 relative group transition-colors hover:border-accent-forest/40">
+                <div className="flex items-center justify-between gap-2">
                   <div className="text-xs text-muted-foreground print:text-gray-600 font-medium">Identified Individuals</div>
                   <Badge variant="outline" className="text-[9px] px-1.5 py-0 border-border-subtle text-muted-foreground">Animals</Badge>
                 </div>
-                <div className="text-2xl font-bold font-heading text-foreground mt-2 print:text-black">{Math.round(totalIdentified).toLocaleString()}</div>
+                <div className="text-2xl font-bold font-mono tabular-nums text-foreground mt-2 print:text-black">{Math.round(totalIdentified).toLocaleString()}</div>
                 <div className="text-[10px] text-muted-foreground mt-1">Confirmed non-empty sightings</div>
               </div>
             </div>
@@ -457,8 +457,8 @@ ${(() => {
               <BarChart3 className="h-4 w-4 text-accent-forest" />
               3. Species Abundance &amp; Frequency Table
             </h3>
-            <div className="rounded-xl border border-border-subtle overflow-hidden print:border-gray-300">
-              <table className="w-full text-xs text-left">
+            <div className="rounded-md border border-border-subtle overflow-x-auto print:border-gray-300">
+              <table className="w-full min-w-[540px] text-xs text-left">
                 <thead className="bg-surface-sunken text-muted-foreground uppercase text-[10px] font-semibold border-b border-border-subtle print:bg-gray-100 print:text-gray-800 print:border-gray-300">
                   <tr>
                     <th className="px-4 py-3">#</th>
@@ -555,30 +555,31 @@ ${(() => {
                 <div className="p-4 rounded-xl border border-border-subtle bg-surface space-y-4 print:border-gray-300">
                   {/* Solar Legend & Controls */}
                   <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-lg bg-surface-sunken border border-border-subtle/50 text-xs">
-                    <div className="flex items-center gap-3 flex-wrap">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-semibold text-foreground text-[11px]">Solar Photoperiod:</span>
-                      <span className="inline-flex items-center gap-1 text-[11px] text-indigo-400 bg-indigo-500/10 px-2 py-0.5 rounded border border-indigo-500/20">
+                      <span className="inline-flex items-center gap-1 text-[11px] text-indigo-700 dark:text-indigo-300 bg-indigo-500/10 px-2 py-0.5 rounded-sm border border-indigo-500/25">
                         <Moon className="w-3 h-3" /> Night (20:00–05:00)
                       </span>
-                      <span className="inline-flex items-center gap-1 text-[11px] text-amber-500 bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20">
+                      <span className="inline-flex items-center gap-1 text-[11px] text-accent-amber-text bg-accent-amber/12 px-2 py-0.5 rounded-sm border border-accent-amber/25">
                         <Sunrise className="w-3 h-3" /> Dawn (05:00–07:00)
                       </span>
-                      <span className="inline-flex items-center gap-1 text-[11px] text-sky-400 bg-sky-500/10 px-2 py-0.5 rounded border border-sky-500/20">
+                      <span className="inline-flex items-center gap-1 text-[11px] text-accent-sky bg-accent-sky/12 px-2 py-0.5 rounded-sm border border-accent-sky/25">
                         <Sun className="w-3 h-3" /> Day (07:00–17:00)
                       </span>
-                      <span className="inline-flex items-center gap-1 text-[11px] text-orange-400 bg-orange-500/10 px-2 py-0.5 rounded border border-orange-500/20">
+                      <span className="inline-flex items-center gap-1 text-[11px] text-orange-800 dark:text-orange-300 bg-orange-500/12 px-2 py-0.5 rounded-sm border border-orange-500/25">
                         <Sunset className="w-3 h-3" /> Dusk (17:00–20:00)
                       </span>
                     </div>
 
                     {/* Species Comparative Selectors */}
-                    <div className="flex items-center gap-2 print:hidden">
+                    <div className="flex flex-wrap items-center gap-2 print:hidden">
                       <div className="flex items-center gap-1.5">
-                        <span className="text-[11px] text-emerald-500 font-semibold">Primary:</span>
+                        <label htmlFor="report-species-1" className="text-[11px] text-accent-forest font-semibold">Primary:</label>
                         <select
+                          id="report-species-1"
                           value={selectedSpecies1}
                           onChange={(e) => setSelectedSpecies1(e.target.value)}
-                          className="h-7 px-2 text-xs rounded border border-border-subtle bg-surface text-foreground font-medium"
+                          className="h-7 px-2 text-xs rounded-sm border border-border-subtle bg-surface text-foreground font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
                           {profiles.map(sp => {
                             const spId = sp.species_id || sp.speciesId || '';
@@ -594,11 +595,12 @@ ${(() => {
                       </div>
 
                       <div className="flex items-center gap-1.5">
-                        <span className="text-[11px] text-amber-500 font-semibold">Compare:</span>
+                        <label htmlFor="report-species-2" className="text-[11px] text-accent-amber-text font-semibold">Compare:</label>
                         <select
+                          id="report-species-2"
                           value={selectedSpecies2}
                           onChange={(e) => setSelectedSpecies2(e.target.value)}
-                          className="h-7 px-2 text-xs rounded border border-border-subtle bg-surface text-foreground font-medium"
+                          className="h-7 px-2 text-xs rounded-sm border border-border-subtle bg-surface text-foreground font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
                           <option value="">None (Single Species)</option>
                           {profiles.map(sp => {
@@ -719,53 +721,53 @@ ${(() => {
                           <defs>
                             {/* Primary curve gradient */}
                             <linearGradient id="primaryGradient" x1="0" y1="0" x2="0" y2="1">
-                              <stop offset="0%" stopColor="#10b981" stopOpacity="0.4" />
-                              <stop offset="100%" stopColor="#10b981" stopOpacity="0.0" />
+                              <stop offset="0%" stopColor="#2F6B3C" stopOpacity="0.35" />
+                              <stop offset="100%" stopColor="#2F6B3C" stopOpacity="0.0" />
                             </linearGradient>
                             {/* Comparison curve gradient */}
                             <linearGradient id="compareGradient" x1="0" y1="0" x2="0" y2="1">
-                              <stop offset="0%" stopColor="#f59e0b" stopOpacity="0.35" />
-                              <stop offset="100%" stopColor="#f59e0b" stopOpacity="0.0" />
+                              <stop offset="0%" stopColor="#B5720B" stopOpacity="0.3" />
+                              <stop offset="100%" stopColor="#B5720B" stopOpacity="0.0" />
                             </linearGradient>
                           </defs>
 
                           {/* Background Solar Bands: 24h total. Plot width = 712 (from x=24 to 736) */}
-                          <rect x="24" y="10" width="154.8" height="146" fill="#312e81" fillOpacity="0.12" />
-                          <rect x="178.8" y="10" width="61.9" height="146" fill="#b45309" fillOpacity="0.15" />
-                          <rect x="240.7" y="10" width="309.6" height="146" fill="#0284c7" fillOpacity="0.10" />
-                          <rect x="550.3" y="10" width="92.9" height="146" fill="#c2410c" fillOpacity="0.15" />
-                          <rect x="643.2" y="10" width="92.8" height="146" fill="#312e81" fillOpacity="0.12" />
+                          <rect x="24" y="10" width="154.8" height="146" fill="#312e81" fillOpacity="0.10" />
+                          <rect x="178.8" y="10" width="61.9" height="146" fill="#b45309" fillOpacity="0.12" />
+                          <rect x="240.7" y="10" width="309.6" height="146" fill="#2A6F94" fillOpacity="0.08" />
+                          <rect x="550.3" y="10" width="92.9" height="146" fill="#A6402F" fillOpacity="0.10" />
+                          <rect x="643.2" y="10" width="92.8" height="146" fill="#312e81" fillOpacity="0.10" />
 
                           {/* Horizontal Gridlines */}
-                          <line x1="24" y1="46" x2="736" y2="46" stroke="currentColor" strokeOpacity="0.08" strokeDasharray="3,3" />
-                          <line x1="24" y1="92" x2="736" y2="92" stroke="currentColor" strokeOpacity="0.08" strokeDasharray="3,3" />
-                          <line x1="24" y1="138" x2="736" y2="138" stroke="currentColor" strokeOpacity="0.08" strokeDasharray="3,3" />
-                          <line x1="24" y1="156" x2="736" y2="156" stroke="currentColor" strokeOpacity="0.25" />
+                          <line x1="24" y1="46" x2="736" y2="46" stroke="#DCDFD4" strokeDasharray="3,3" />
+                          <line x1="24" y1="92" x2="736" y2="92" stroke="#DCDFD4" strokeDasharray="3,3" />
+                          <line x1="24" y1="138" x2="736" y2="138" stroke="#DCDFD4" strokeDasharray="3,3" />
+                          <line x1="24" y1="156" x2="736" y2="156" stroke="#5C6255" strokeOpacity="0.35" />
 
                           {/* Comparison Area & Line */}
                           {sp2 && (
                             <>
                               <path d={generateSvgArea(sp2Bins, 760, 180)} fill="url(#compareGradient)" />
-                              <path d={generateSvgPath(sp2Bins, 760, 180)} fill="none" stroke="#f59e0b" strokeWidth="2.5" strokeDasharray="4,2" />
+                              <path d={generateSvgPath(sp2Bins, 760, 180)} fill="none" stroke="#B5720B" strokeWidth="2.5" strokeDasharray="4,2" />
                             </>
                           )}
 
                           {/* Primary Area & Line */}
                           <path d={generateSvgArea(sp1Bins, 760, 180)} fill="url(#primaryGradient)" />
-                          <path d={generateSvgPath(sp1Bins, 760, 180)} fill="none" stroke="#10b981" strokeWidth="2.5" />
+                          <path d={generateSvgPath(sp1Bins, 760, 180)} fill="none" stroke="#2F6B3C" strokeWidth="2.5" />
                         </svg>
                       </div>
 
                       {/* X-Axis Hour Labels */}
-                      <div className="flex justify-between px-6 pt-1 text-[10px] font-mono text-muted-foreground border-t border-border-subtle/50">
+                      <div className="flex justify-between px-2 sm:px-6 pt-1 text-[10px] font-mono text-muted-foreground border-t border-border-subtle/50">
                         <span>00:00</span>
-                        <span>03:00</span>
-                        <span>06:00 (Dawn)</span>
-                        <span>09:00</span>
-                        <span>12:00 (Noon)</span>
-                        <span>15:00</span>
-                        <span>18:00 (Dusk)</span>
-                        <span>21:00</span>
+                        <span className="hidden sm:inline">03:00</span>
+                        <span>06:00<span className="hidden md:inline"> (Dawn)</span></span>
+                        <span className="hidden sm:inline">09:00</span>
+                        <span>12:00<span className="hidden md:inline"> (Noon)</span></span>
+                        <span className="hidden sm:inline">15:00</span>
+                        <span>18:00<span className="hidden md:inline"> (Dusk)</span></span>
+                        <span className="hidden sm:inline">21:00</span>
                         <span>23:00</span>
                       </div>
                     </div>
@@ -781,8 +783,8 @@ ${(() => {
               <CameraIcon className="h-4 w-4 text-accent-forest" />
               5. Camera Station Effort &amp; Trapping Performance
             </h3>
-            <div className="rounded-xl border border-border-subtle overflow-hidden print:border-gray-300">
-              <table className="w-full text-xs text-left">
+            <div className="rounded-md border border-border-subtle overflow-x-auto print:border-gray-300">
+              <table className="w-full min-w-[540px] text-xs text-left">
                 <thead className="bg-surface-sunken text-muted-foreground uppercase text-[10px] font-semibold border-b border-border-subtle print:bg-gray-100 print:text-gray-800 print:border-gray-300">
                   <tr>
                     <th className="px-4 py-3">Camera Identifier</th>
@@ -842,7 +844,7 @@ ${(() => {
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-              <div className="p-3 bg-white dark:bg-surface rounded-xl border border-border-subtle">
+              <div className="p-3 bg-surface rounded-md border border-border-subtle">
                 <span className="text-[10px] uppercase font-semibold text-muted-foreground block">Verified Data Lineage</span>
                 <span className="text-[15px] font-heading font-bold text-foreground">
                   {provenanceCert?.telemetry_summary.verified_sightings ?? Math.round((totalDetections * (headerStats?.verifiedPercent || 0)) / 100)} Records
@@ -851,7 +853,7 @@ ${(() => {
                   {provenanceCert?.scientific_lineage.unique_peer_verifiers ?? 0} reviewer(s)
                 </span>
               </div>
-              <div className="p-3 bg-white dark:bg-surface rounded-xl border border-border-subtle">
+              <div className="p-3 bg-surface rounded-md border border-border-subtle">
                 <span className="text-[10px] uppercase font-semibold text-muted-foreground block">Survey Footprint</span>
                 <span className="text-[15px] font-heading font-bold text-foreground">
                   {cameras.length} Active Stations
@@ -860,7 +862,7 @@ ${(() => {
                   {provenanceCert?.project.bounding_box_generalized ? 'Generalized bounds for sensitive taxa' : 'Station summary'}
                 </span>
               </div>
-              <div className="p-3 bg-white dark:bg-surface rounded-xl border border-border-subtle">
+              <div className="p-3 bg-surface rounded-md border border-border-subtle">
                 <span className="text-[10px] uppercase font-semibold text-muted-foreground block">Audit Chain Check</span>
                 <span className="text-[15px] font-heading font-bold text-emerald-600 flex items-center gap-1">
                   <CheckCircle2 className="w-4 h-4" />{' '}

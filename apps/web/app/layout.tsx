@@ -79,7 +79,15 @@ export default function RootLayout({
     >
       <body className="min-h-full flex flex-col bg-base">
         {children}
-        <Toaster richColors position="bottom-right" />
+        <Toaster
+          theme="light"
+          richColors
+          closeButton
+          position="bottom-right"
+          toastOptions={{
+            className: "font-sans border border-border-subtle shadow-md rounded-md",
+          }}
+        />
       </body>
     </html>
   );

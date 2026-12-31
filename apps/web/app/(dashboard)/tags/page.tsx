@@ -41,7 +41,7 @@ export default function TagsPage() {
 
   // Delete confirmation
   const [tagToDelete, setTagToDelete] = useState<{ tag: TagItem; sightingCount: number } | null>(null);
-  const [loadingDeleteInfo, setLoadingDeleteInfo] = useState(false);
+  const [loadingDeleteTagId, setLoadingDeleteTagId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
 
   const canManage = hasPermission('tags.manage');
@@ -96,7 +96,7 @@ export default function TagsPage() {
 
   const handleRequestDelete = async (tag: TagItem) => {
     if (!projectId) return;
-    setLoadingDeleteInfo(true);
+    setLoadingDeleteTagId(tag.id);
     try {
       // Fetch how many sightings use this tag
       const res = await api.get(`/projects/${projectId}/tags/${tag.id}/sighting-count`);
@@ -106,7 +106,7 @@ export default function TagsPage() {
       // If count endpoint fails, still allow deletion with unknown count
       setTagToDelete({ tag, sightingCount: -1 });
     } finally {
-      setLoadingDeleteInfo(false);
+      setLoadingDeleteTagId(null);
     }
   };
 
@@ -126,89 +126,113 @@ export default function TagsPage() {
   };
 
   return (
-    <div className="flex flex-col h-screen overflow-hidden bg-base text-foreground">
+    <div className="flex flex-col h-full overflow-hidden bg-base text-foreground">
       {/* Header */}
-      <div className="h-14 border-b border-border-subtle bg-surface flex items-center justify-between px-6 shrink-0">
-        <h2 className="font-heading font-semibold text-lg flex items-center">
+      <div className="min-h-14 border-b border-border-subtle bg-surface flex flex-wrap items-center justify-between gap-2 px-4 sm:px-6 py-2 shrink-0">
+        <h1 className="font-heading font-semibold text-lg flex items-center">
           <Tag className="h-5 w-5 mr-2 text-accent-forest" /> Tags Management
-        </h2>
-        {canManage && (
+        </h1>
+        {canManage && projectId && (
           <Button size="sm" onClick={() => {
             setTagToEdit(null);
             setNewTagName("");
             setNewTagType("manual");
             setIsModalOpen(true);
-          }} className="bg-accent-forest text-white hover:opacity-90">
+          }} className="bg-accent-forest text-white hover:bg-canopy-mid">
             <Plus className="h-4 w-4 mr-2" /> Create Tag
           </Button>
         )}
       </div>
 
-      <ScrollArea className="flex-1 p-6">
+      <ScrollArea className="flex-1 p-4 sm:p-6">
         <div className="max-w-4xl mx-auto space-y-6">
-          {loading ? (
+          {!projectId ? (
+            <div className="text-center py-14 px-4 bg-surface bg-topo-pattern border border-dashed border-border-subtle rounded-md">
+              <Tag className="h-10 w-10 mx-auto text-muted-foreground/40 mb-3" />
+              <h3 className="text-lg font-heading font-semibold text-foreground mb-1">No Project Selected</h3>
+              <p className="text-sm text-muted-foreground max-w-md mx-auto">
+                Select a project from the sidebar to manage its tags.
+              </p>
+            </div>
+          ) : loading ? (
             <div className="flex items-center justify-center py-16">
               <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
             </div>
           ) : tags.length === 0 ? (
-            <div className="text-center py-12 border border-dashed border-border-subtle rounded-xl">
-              <Tag className="h-10 w-10 mx-auto text-muted-foreground/50 mb-3" />
-              <h3 className="text-lg font-medium text-foreground mb-1">No tags found</h3>
-              <p className="text-sm text-muted-foreground max-w-md mx-auto">
+            <div className="text-center py-14 px-4 bg-surface bg-topo-pattern border border-dashed border-border-subtle rounded-md">
+              <Tag className="h-10 w-10 mx-auto text-muted-foreground/40 mb-3" />
+              <h3 className="text-lg font-heading font-semibold text-foreground mb-1">No tags yet</h3>
+              <p className="text-sm text-muted-foreground max-w-md mx-auto mb-5">
                 Create manual tags to organize and categorize your sightings.
               </p>
+              {canManage && (
+                <Button size="sm" onClick={() => {
+                  setTagToEdit(null);
+                  setNewTagName("");
+                  setNewTagType("manual");
+                  setIsModalOpen(true);
+                }} className="bg-accent-forest text-white hover:bg-canopy-mid">
+                  <Plus className="h-4 w-4 mr-2" /> Create Tag
+                </Button>
+              )}
             </div>
           ) : (
-            <div className="bg-surface border border-border-subtle rounded-lg overflow-hidden shadow-sm">
-              <table className="w-full text-sm text-left">
-                <thead className="bg-surface-sunken border-b border-border-subtle">
-                  <tr>
-                    <th className="px-6 py-3 font-medium text-muted-foreground">Tag Name</th>
-                    <th className="px-6 py-3 font-medium text-muted-foreground">Type</th>
-                    {canManage && <th className="px-6 py-3 font-medium text-muted-foreground w-16" />}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border-subtle">
-                  {tags.map(tag => (
-                    <tr key={tag.id} className="hover:bg-surface-sunken/50 transition-colors">
-                      <td className="px-6 py-4 font-medium">{tag.name}</td>
-                      <td className="px-6 py-4">
-                        <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-medium tracking-wide uppercase ${
-                          tag.type === 'auto'
-                            ? 'bg-accent-amber/20 text-accent-amber'
-                            : 'bg-surface-sunken border border-border-subtle text-muted-foreground'
-                        }`}>
-                          {tag.type}
-                        </span>
-                      </td>
-                      {canManage && (
-                        <td className="px-6 py-4 text-right">
-                          <DropdownMenu>
-                            <DropdownMenuTrigger className="h-8 w-8 inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors hover:bg-surface-sunken text-muted-foreground" disabled={loadingDeleteInfo}>
-                              {loadingDeleteInfo ? <Loader2 className="h-4 w-4 animate-spin" /> : <MoreHorizontal className="h-4 w-4" />}
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end">
-                              <DropdownMenuItem onClick={() => {
-                                setTagToEdit(tag);
-                                setNewTagName(tag.name);
-                                setIsModalOpen(true);
-                              }}>
-                                <Edit className="h-4 w-4 mr-2" /> Rename
-                              </DropdownMenuItem>
-                              <DropdownMenuItem
-                                className="text-error focus:bg-error/10"
-                                onClick={() => handleRequestDelete(tag)}
-                              >
-                                <Trash className="h-4 w-4 mr-2" /> Delete
-                              </DropdownMenuItem>
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                        </td>
-                      )}
+            <div className="bg-surface border border-border-subtle rounded-md overflow-hidden shadow-xs">
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm text-left">
+                  <thead className="bg-surface-sunken border-b border-border-subtle">
+                    <tr>
+                      <th className="px-4 sm:px-6 py-3 font-medium text-muted-foreground">Tag Name</th>
+                      <th className="px-4 sm:px-6 py-3 font-medium text-muted-foreground">Type</th>
+                      {canManage && <th className="px-4 sm:px-6 py-3 font-medium text-muted-foreground w-16"><span className="sr-only">Actions</span></th>}
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-border-subtle">
+                    {tags.map(tag => (
+                      <tr key={tag.id} className="hover:bg-surface-sunken/50 transition-colors">
+                        <td className="px-4 sm:px-6 py-3.5 font-medium">{tag.name}</td>
+                        <td className="px-4 sm:px-6 py-3.5">
+                          <span className={`px-2 py-0.5 rounded-sm text-[10px] font-medium tracking-wide uppercase ${
+                            tag.type === 'auto'
+                              ? 'bg-accent-amber/12 text-accent-amber-text border border-accent-amber/25'
+                              : 'bg-surface-sunken border border-border-subtle text-muted-foreground'
+                          }`}>
+                            {tag.type}
+                          </span>
+                        </td>
+                        {canManage && (
+                          <td className="px-4 sm:px-6 py-3.5 text-right">
+                            <DropdownMenu>
+                              <DropdownMenuTrigger
+                                aria-label={`Options for ${tag.name}`}
+                                className="h-8 w-8 inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors hover:bg-surface-sunken text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                                disabled={loadingDeleteTagId === tag.id}
+                              >
+                                {loadingDeleteTagId === tag.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <MoreHorizontal className="h-4 w-4" />}
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end">
+                                <DropdownMenuItem onClick={() => {
+                                  setTagToEdit(tag);
+                                  setNewTagName(tag.name);
+                                  setIsModalOpen(true);
+                                }}>
+                                  <Edit className="h-4 w-4 mr-2" /> Rename
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                  className="text-error focus:bg-error/10"
+                                  onClick={() => handleRequestDelete(tag)}
+                                >
+                                  <Trash className="h-4 w-4 mr-2" /> Delete
+                                </DropdownMenuItem>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
+                          </td>
+                        )}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
         </div>
@@ -255,8 +279,9 @@ export default function TagsPage() {
                 You are about to delete the tag <strong className="text-foreground">&ldquo;{tagToDelete?.tag.name}&rdquo;</strong>.
               </span>
               {tagToDelete && tagToDelete.sightingCount > 0 && (
-                <span className="block mt-1 text-warning font-medium">
-                  ⚠ This tag is used on {tagToDelete.sightingCount} sighting{tagToDelete.sightingCount !== 1 ? 's' : ''}. Deleting it will remove it from all of them.
+                <span className="flex items-start gap-1.5 mt-1 text-accent-amber-text font-medium">
+                  <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+                  <span>This tag is used on {tagToDelete.sightingCount} sighting{tagToDelete.sightingCount !== 1 ? 's' : ''}. Deleting it will remove it from all of them.</span>
                 </span>
               )}
               {tagToDelete && tagToDelete.sightingCount === 0 && (

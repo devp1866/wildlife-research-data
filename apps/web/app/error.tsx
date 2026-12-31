@@ -15,24 +15,24 @@ export default function Error({ error, reset }: ErrorPageProps) {
   }, [error]);
 
   return (
-    <div className="min-h-screen bg-base flex items-center justify-center p-6">
+    <div className="min-h-dvh bg-base bg-topo-pattern flex items-center justify-center p-4 sm:p-6">
       <div className="max-w-md w-full text-center">
-        <div className="flex items-center justify-center gap-3 mb-8">
-          <div className="h-10 w-10 rounded-xl bg-accent-forest flex items-center justify-center">
+        <div className="flex items-center justify-center gap-2.5 mb-7">
+          <div className="h-9 w-9 rounded-md bg-accent-forest flex items-center justify-center shadow-xs">
             <TreePine className="h-5 w-5 text-white" />
           </div>
-          <span className="text-xl font-heading font-semibold text-primary">WildlifeData</span>
+          <span className="text-xl font-heading font-semibold text-foreground">WildlifeData</span>
         </div>
 
-        <div className="bg-surface border border-border-subtle rounded-xl p-8 shadow-sm">
-          <div className="h-16 w-16 rounded-full bg-error/10 flex items-center justify-center mx-auto mb-4">
-            <AlertTriangle className="h-8 w-8 text-error" />
+        <div className="bg-surface border border-border-subtle rounded-md p-6 sm:p-8 shadow-sm">
+          <div className="h-14 w-14 rounded-md bg-error/10 flex items-center justify-center mx-auto mb-4">
+            <AlertTriangle className="h-7 w-7 text-error" />
           </div>
 
-          <div className="font-mono text-5xl font-bold text-error/20 mb-2">500</div>
-          <h1 className="font-heading font-semibold text-xl text-primary mb-2">Something went wrong</h1>
+          <div className="font-mono text-4xl font-bold text-error/50 mb-2">500</div>
+          <h1 className="font-heading font-semibold text-xl text-foreground mb-2">Something went wrong</h1>
           <p className="text-muted-foreground text-sm mb-2">
-            An unexpected error occurred. The error has been logged.
+            An unexpected error occurred while loading this page. Try again or return to the dashboard.
           </p>
           {error?.digest && (
             <p className="text-xs font-mono text-muted-foreground mb-6">
@@ -40,10 +40,11 @@ export default function Error({ error, reset }: ErrorPageProps) {
             </p>
           )}
 
-          <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-2.5 mt-4">
             <button
+              type="button"
               onClick={reset}
-              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-accent-forest hover:bg-accent-forest/90 text-white text-sm font-medium rounded-md transition-colors"
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-accent-forest hover:bg-canopy-mid text-white text-sm font-medium rounded-md transition-colors"
             >
               <RotateCcw className="h-4 w-4" /> Try again
             </button>

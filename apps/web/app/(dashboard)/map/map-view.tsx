@@ -10,6 +10,7 @@ import { useSightingSelection } from "@/contexts/SightingSelectionContext";
 import "leaflet/dist/leaflet.css";
 import { useProject } from "@/contexts/ProjectContext";
 import { subscribeProjectEvents } from "@/lib/project-events";
+import { toast } from "sonner";
 import {
   fetchMapSightings,
   exportMapGeoJSON,
@@ -621,6 +622,7 @@ export default function MapView() {
       URL.revokeObjectURL(url);
     } catch (err) {
       console.error("GeoJSON export failed:", err);
+      toast.error("Failed to export GeoJSON. Please try again.");
     }
   };
 
@@ -633,9 +635,9 @@ export default function MapView() {
 
   if (!activeProjectId) {
     return (
-      <div className="flex-1 flex items-center justify-center bg-base">
-        <div className="flex flex-col items-center gap-3 text-muted-foreground text-center max-w-xs">
-          <MapPin className="h-12 w-12 opacity-30" />
+      <div className="flex-1 flex items-center justify-center bg-base bg-topo-pattern p-6 h-full">
+        <div className="flex flex-col items-center gap-3 text-muted-foreground text-center max-w-xs bg-surface border border-border-subtle rounded-md p-8 shadow-xs">
+          <MapPin className="h-10 w-10 opacity-40" />
           <p className="font-heading font-semibold text-foreground">No Project Selected</p>
           <p className="text-sm">Select or create a project to view the map.</p>
         </div>
@@ -645,10 +647,10 @@ export default function MapView() {
 
   return (
     <div className="flex flex-col h-full bg-base">
-      {/* Redesigned Modern Map View Top Bar */}
-      <div className="h-14 px-4 bg-surface border-b border-border-subtle flex items-center justify-between gap-3 shrink-0">
+      {/* Map View Top Bar (wraps cleanly on mobile) */}
+      <div className="min-h-14 px-3 sm:px-4 py-2 bg-surface border-b border-border-subtle flex flex-wrap items-center justify-between gap-2 shrink-0">
         {/* Left: Title + Filters */}
-        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar flex-1 min-w-0">
+        <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
           <div className="flex items-center gap-1.5 shrink-0 pr-1">
             <MapPin className="h-4 w-4 text-accent-sky shrink-0" />
             <span className="text-sm font-heading font-semibold text-foreground whitespace-nowrap hidden sm:inline">
@@ -659,6 +661,7 @@ export default function MapView() {
           <div className="relative shrink-0 w-36">
             <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
             <Input
+              aria-label="Filter by species"
               className="h-8 text-xs pl-8 w-full bg-surface-sunken border-border-subtle"
               placeholder="Filter species…"
               value={filters.species}
@@ -735,15 +738,16 @@ export default function MapView() {
           <Button
             variant="outline"
             size="sm"
+            aria-pressed={showHeatmap}
             className={`h-8 text-xs border-border-subtle transition-colors ${
               showHeatmap 
-                ? 'bg-amber-500/15 border-amber-500/40 text-amber-600 dark:text-amber-400 font-semibold hover:bg-amber-500/25' 
-                : 'bg-surface-sunken hover:bg-surface text-foreground hover:text-amber-600'
+                ? 'bg-accent-amber/15 border-accent-amber/40 text-accent-amber-text font-semibold hover:bg-accent-amber/20' 
+                : 'bg-surface-sunken hover:bg-surface text-foreground hover:text-accent-amber-text'
             }`}
             onClick={() => setShowHeatmap(h => !h)}
             title={showHeatmap ? 'Disable Corridor Density Heatmap' : 'Enable Corridor Density Heatmap'}
           >
-            <Flame className={`h-3.5 w-3.5 mr-1 ${showHeatmap ? 'text-amber-500 fill-amber-500' : 'text-muted-foreground'}`} />
+            <Flame className={`h-3.5 w-3.5 mr-1 ${showHeatmap ? 'text-accent-amber-text fill-accent-amber-text' : 'text-muted-foreground'}`} />
             <span className="hidden sm:inline">{showHeatmap ? 'Heatmap On' : 'Heatmap'}</span>
           </Button>
 
@@ -796,8 +800,8 @@ export default function MapView() {
 
       {/* No-location warning banner */}
       {noLocationCount > 0 && (
-        <div className="flex items-center gap-2 px-4 py-2 bg-accent-amber/10 border-b border-accent-amber/20 text-sm text-amber-800">
-          <AlertTriangle className="h-4 w-4 text-accent-amber shrink-0" />
+        <div className="flex items-center gap-2 px-4 py-2 bg-accent-amber/10 border-b border-accent-amber/20 text-sm text-accent-amber-text">
+          <AlertTriangle className="h-4 w-4 text-accent-amber-text shrink-0" />
           <span>
             <strong>{noLocationCount}</strong> sighting
             {noLocationCount !== 1 ? "s have" : " has"} no location set and are not shown on the map.
@@ -816,8 +820,10 @@ export default function MapView() {
             </span>
           </span>
           <button
+            type="button"
+            aria-label="Dismiss picked location"
             onClick={() => setPickedLocation(null)}
-            className="ml-auto text-sky-700 hover:text-sky-900 transition-colors"
+            className="ml-auto text-sky-700 hover:text-sky-900 transition-colors p-1 rounded-sm"
           >
             <X className="h-4 w-4" />
           </button>
@@ -864,7 +870,7 @@ export default function MapView() {
             className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none"
             style={{ zIndex: 500 }}
           >
-            <div className="bg-surface/95 backdrop-blur-sm rounded-2xl border border-border-subtle shadow-xl p-8 max-w-sm text-center pointer-events-auto">
+            <div className="bg-surface/95 backdrop-blur-sm rounded-md border border-border-subtle shadow-lg p-6 sm:p-8 max-w-sm mx-4 text-center pointer-events-auto">
               <MapPin className="h-10 w-10 mx-auto text-muted-foreground/40 mb-4" />
               <h3 className="font-heading font-semibold text-foreground mb-2">No sightings on the map</h3>
               <p className="text-sm text-muted-foreground leading-relaxed">
@@ -912,10 +918,10 @@ export default function MapView() {
             {label}
           </span>
         ))}
-        <span className="inline-flex items-center gap-1 text-[11px] text-amber-600 dark:text-amber-400 font-medium">
+        <span className="inline-flex items-center gap-1 text-[11px] text-accent-amber-text font-medium">
           <ShieldAlert className="w-3 h-3" /> Fuzzed GPS on IUCN CR/EN (Restricted)
         </span>
-        <span className="ml-auto text-xs">
+        <span className="sm:ml-auto text-xs font-mono tabular-nums">
           {points.length} point{points.length !== 1 ? "s" : ""} in view
         </span>
       </div>

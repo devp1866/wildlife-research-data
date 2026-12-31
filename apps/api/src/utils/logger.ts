@@ -38,6 +38,26 @@ export const httpLogger = pinoHttp({
   autoLogging: {
     ignore: (req) => req.url === '/health' || req.url === '/ready',
   },
+  serializers: {
+    req(req) {
+      return {
+        id: req.id,
+        method: req.method,
+        url: req.url,
+      };
+    },
+    res(res) {
+      return {
+        statusCode: res.statusCode,
+      };
+    },
+  },
+  customSuccessMessage(req, res) {
+    return `${req.method} ${req.url} ${res.statusCode}`;
+  },
+  customErrorMessage(req, res) {
+    return `${req.method} ${req.url} ${res.statusCode}`;
+  },
   customLogLevel(_req, res, err) {
     if (res.statusCode >= 500 || err) return 'error';
     if (res.statusCode >= 400) return 'warn';

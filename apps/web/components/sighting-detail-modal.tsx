@@ -273,7 +273,7 @@ export function SightingDetailModal({
       setSightingTags(prev => prev.filter(id => id !== tagId));
       if (onUpdated) onUpdated();
     } catch {
-      alert('Failed to remove tag');
+      toast.error('Failed to remove tag. Please try again.');
     } finally {
       setTagLoading(null);
     }
@@ -291,7 +291,7 @@ export function SightingDetailModal({
       if (error.message && (error.message.includes('changed by someone else') || error.message.includes('CONFLICT_STALE_VERSION'))) {
         toast.error('Conflict: This sighting was updated by someone else. Please refresh to see the latest data.');
       } else {
-        alert('Failed to correct sighting');
+        toast.error('Failed to correct sighting. Please try again.');
       }
     } finally {
       setCorrecting(false);
@@ -306,7 +306,7 @@ export function SightingDetailModal({
       onClose(); // Close modal on success to see it in explorer as "processing"
     } catch (err) {
       console.error(err);
-      alert('Failed to rescan sighting');
+      toast.error('Failed to rescan sighting. Please try again.');
     } finally {
       setRescanning(false);
     }
@@ -372,13 +372,13 @@ export function SightingDetailModal({
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
       <DialogContent
         showCloseButton={false}
-        style={{ maxWidth: '56rem', width: '90vw' }}
-        className="block! p-0! bg-base! ring-0! overflow-hidden border border-border-subtle rounded-xl"
+        style={{ maxWidth: '58rem', width: '94vw' }}
+        className="block! p-0! bg-base! ring-0! overflow-hidden border border-border-subtle rounded-md"
       >
-        <div className="flex w-full h-[75vh] max-h-160">
+        <div className="flex flex-col md:flex-row w-full h-[90dvh] md:h-[78vh] max-h-180">
 
           {/* ── Image Panel ── */}
-          <div className="flex-1 bg-[#0a0a0a] relative overflow-hidden min-w-0 flex items-center justify-center p-3 select-none">
+          <div className="h-[38vh] md:h-auto md:flex-1 bg-[#0a0a0a] relative overflow-hidden min-w-0 shrink-0 md:shrink flex items-center justify-center p-2 sm:p-3 select-none">
             {mediaUrl ? (
               <div className="relative inline-flex items-center justify-center max-w-full max-h-full">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -386,7 +386,7 @@ export function SightingDetailModal({
                   key={mediaUrl} // Force re-render for transition
                   src={mediaUrl} 
                   alt="Sighting"
-                  className="max-w-full max-h-[72vh] w-auto h-auto object-contain rounded shadow-lg animate-in fade-in duration-300"
+                  className="max-w-full max-h-[35vh] md:max-h-[74vh] w-auto h-auto object-contain rounded-sm shadow-lg"
                 />
 
                 {/* Multi-species / Human / Vehicle detection bounding box overlay */}
@@ -483,9 +483,11 @@ export function SightingDetailModal({
 
             {/* Close button */}
             <button
+              type="button"
               onClick={onClose}
+              aria-label="Close modal"
               title="Close modal"
-              className="absolute top-4 right-4 h-8 w-8 rounded-full bg-black/50 hover:bg-black/70 text-white flex items-center justify-center transition-colors backdrop-blur-sm"
+              className="absolute top-3 right-3 h-8 w-8 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center transition-colors backdrop-blur-sm"
             >
               <X className="h-4 w-4" />
             </button>
@@ -493,10 +495,11 @@ export function SightingDetailModal({
             {/* Needs Review CTA */}
             {needsReview && (
               <button
+                type="button"
                 onClick={() => { onClose(); router.push('/review'); }}
-                className="absolute bottom-4 right-4 flex items-center gap-2 px-4 py-2 bg-warning text-white rounded-lg text-sm font-medium shadow-lg hover:bg-warning/90 transition-colors"
+                className="absolute bottom-3 right-3 flex items-center gap-1.5 px-3 py-1.5 bg-accent-amber-text text-white rounded-md text-xs sm:text-sm font-medium shadow-lg hover:bg-accent-amber-text/90 transition-colors"
               >
-                <ExternalLink className="h-4 w-4" /> Review This Image
+                <ExternalLink className="h-3.5 w-3.5" /> Review
               </button>
             )}
 
@@ -514,7 +517,7 @@ export function SightingDetailModal({
           </div>
 
           {/* ── Details Panel ── */}
-          <div className="w-96 md:w-105 shrink-0 flex flex-col bg-surface border-l border-border-subtle min-h-0">
+          <div className="flex-1 md:flex-none w-full md:w-96 lg:w-105 shrink-0 flex flex-col bg-surface border-t md:border-t-0 md:border-l border-border-subtle min-h-0">
             {/* Header */}
             <div className="p-4 border-b border-border-subtle">
               <div className="flex items-center justify-between gap-2 mb-1">
@@ -544,7 +547,7 @@ export function SightingDetailModal({
                   />
                 )}
                 {sighting.is_obfuscated && (
-                  <span className="inline-flex items-center gap-1 text-[10px] font-medium bg-amber-500/10 text-amber-500 dark:text-amber-400 border border-amber-500/20 px-2 py-0.5 rounded-full" title="Coordinates fuzzed for endangered species protection">
+                  <span className="inline-flex items-center gap-1 text-[10px] font-medium bg-accent-amber/12 text-accent-amber-text border border-accent-amber/30 px-2 py-0.5 rounded-sm" title="Coordinates fuzzed for endangered species protection">
                     <ShieldAlert className="w-3 h-3 shrink-0" /> Location Obfuscated
                   </span>
                 )}
@@ -571,7 +574,7 @@ export function SightingDetailModal({
 
             {/* Tabs */}
             <div className="p-2 border-b border-border-subtle shrink-0 bg-surface-sunken/40">
-              <div className="grid grid-cols-6 gap-1 p-1 bg-surface-sunken rounded-lg border border-border-subtle">
+              <div role="tablist" aria-label="Sighting details" className="grid grid-cols-6 gap-1 p-1 bg-surface-sunken rounded-md border border-border-subtle">
                 {([
                   { key: 'ai', label: 'AI', icon: BarChart2, tooltip: 'AI Species & MegaDetector' },
                   { key: 'comments', label: 'Chat', icon: MessageSquare, tooltip: 'Research Discussion' },
@@ -582,9 +585,12 @@ export function SightingDetailModal({
                 ] as const).map(({ key, label, icon: Icon, tooltip }) => (
                   <button
                     key={key}
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === key}
                     onClick={() => setActiveTab(key)}
                     title={tooltip}
-                    className={`flex flex-col items-center justify-center gap-1 py-1.5 px-0.5 rounded-md text-[10px] font-medium transition-all ${
+                    className={`flex flex-col items-center justify-center gap-1 py-1.5 px-0.5 rounded-sm text-[10px] font-medium transition-colors ${
                       activeTab === key
                         ? 'bg-surface text-accent-forest shadow-xs font-semibold'
                         : 'text-muted-foreground hover:text-foreground hover:bg-surface/50'
@@ -617,9 +623,9 @@ export function SightingDetailModal({
                               <div className="text-[10px] font-mono text-muted-foreground">{metadata.sequence.sequence_id?.slice(0, 20)}</div>
                             </div>
                           </div>
-                          <span className={`text-[10px] px-2 py-0.5 rounded-full font-medium border ${
+                          <span className={`text-[10px] px-2 py-0.5 rounded-sm font-medium border ${
                             metadata.sequence.is_independent 
-                              ? 'bg-amber-500/10 text-amber-500 dark:text-amber-400 border-amber-500/30 font-semibold' 
+                              ? 'bg-accent-amber/12 text-accent-amber-text border-accent-amber/30 font-semibold' 
                               : 'bg-surface text-muted-foreground border-border-subtle'
                           }`}>
                             {metadata.sequence.is_independent ? 'Independent Encounter' : 'Burst Sub-frame'}
@@ -653,11 +659,11 @@ export function SightingDetailModal({
                         <div className="flex items-center justify-between">
                           <div className="flex items-center gap-1.5">
                             {metadata.human_activity.type === 'vehicle' ? (
-                              <Truck className="h-4 w-4 text-sky-400" />
+                              <Truck className="h-4 w-4 text-accent-sky" />
                             ) : metadata.human_activity.type === 'both' ? (
-                              <Users className="h-4 w-4 text-purple-400" />
+                              <Users className="h-4 w-4 text-accent-forest" />
                             ) : (
-                              <Users className="h-4 w-4 text-amber-400" />
+                              <Users className="h-4 w-4 text-accent-amber-text" />
                             )}
                             <span className="text-xs font-semibold text-foreground">Human Activity Alert</span>
                           </div>
@@ -746,19 +752,21 @@ export function SightingDetailModal({
 
                           {canVerify && (
                             <div className="mt-4 pt-4 border-t border-border-subtle">
-                              <p className="text-xs font-semibold uppercase text-muted-foreground tracking-wider mb-2">Manual Correction</p>
+                              <Label htmlFor={`modal-correction-${sighting.id}`} className="text-xs font-semibold uppercase text-muted-foreground tracking-wider mb-2 block">Manual Correction</Label>
                               <div className="flex gap-2">
                                 <Input
+                                  id={`modal-correction-${sighting.id}`}
                                   placeholder="Correct species..."
                                   value={correction}
                                   onChange={e => setCorrection(e.target.value)}
+                                  onKeyDown={e => { if (e.key === 'Enter' && correction.trim()) handleCorrect(correction); }}
                                   className="h-8 text-xs"
                                 />
                                 <Button 
                                   size="sm" 
                                   onClick={() => handleCorrect(correction)}
                                   disabled={!correction.trim() || correcting}
-                                  className="bg-accent-forest hover:bg-accent-forest/90 text-white"
+                                  className="bg-accent-forest hover:bg-canopy-mid text-white"
                                 >
                                   {correcting ? 'Saving...' : 'Confirm'}
                                 </Button>
@@ -938,8 +946,10 @@ export function SightingDetailModal({
                     </div>
                     {isEditing ? (
                       <div className="space-y-2">
+                        <Label htmlFor={`modal-notes-${sighting.id}`} className="text-xs font-medium text-muted-foreground">Observation notes</Label>
                         <textarea
-                          className="w-full min-h-30 p-3 text-sm rounded-lg border border-input bg-surface-sunken resize-none focus:outline-none focus:ring-1 focus:ring-accent-forest"
+                          id={`modal-notes-${sighting.id}`}
+                          className="w-full min-h-30 p-3 text-sm rounded-md border border-input bg-surface-sunken resize-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-forest"
                           value={notes}
                           onChange={e => setNotes(e.target.value)}
                           placeholder="Add observational notes..."
@@ -1073,7 +1083,7 @@ export function SightingDetailModal({
                               {sighting.camera_id && (
                                 <p className="text-[10px] text-muted-foreground mt-0.5">
                                   Linked: {sighting.cameras?.name || 'Unknown Camera'}
-                                  {sighting.cameras?.is_demo && <span className="ml-1 text-accent-amber border border-accent-amber/30 px-1 rounded-sm">Demo</span>}
+                                  {sighting.cameras?.is_demo && <span className="ml-1 text-accent-amber-text border border-accent-amber/30 px-1 rounded-sm">Demo</span>}
                                 </p>
                               )}
                             </div>
@@ -1129,9 +1139,11 @@ export function SightingDetailModal({
                     {canEdit && (
                       <div className="pt-2 border-t border-border-subtle mt-2">
                         {availableTags.length > 0 ? (
-                          <div className="flex gap-2 items-center">
+                          <div className="space-y-1.5">
+                            <Label htmlFor={`modal-add-tag-${sighting.id}`} className="text-xs font-medium text-muted-foreground">Apply a tag</Label>
                             <select 
-                              className="flex-1 h-9 rounded-md border border-border-subtle bg-surface-sunken px-3 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-accent-forest"
+                              id={`modal-add-tag-${sighting.id}`}
+                              className="w-full h-9 rounded-md border border-border-subtle bg-surface-sunken px-3 py-1 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-forest"
                               onChange={(e) => {
                                 if (e.target.value) {
                                   handleAddTag(e.target.value);
@@ -1187,13 +1199,13 @@ export function SightingDetailModal({
                       <div className="relative pl-5 space-y-3.5 before:absolute before:left-2 before:top-2 before:bottom-2 before:w-0.5 before:bg-border-subtle">
                         {auditLogs.map((log) => {
                           const actionConfig: Record<string, { label: string; color: string }> = {
-                            verify_species: { label: 'Verified', color: 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20' },
-                            correct_species: { label: 'Species Corrected', color: 'bg-amber-500/10 text-amber-600 border-amber-500/20' },
-                            staff_triage: { label: 'Activity Triaged', color: 'bg-sky-500/10 text-sky-600 border-sky-500/20' },
-                            update_location: { label: 'Location Updated', color: 'bg-purple-500/10 text-purple-600 border-purple-500/20' },
-                            update_notes: { label: 'Notes Revised', color: 'bg-blue-500/10 text-blue-600 border-blue-500/20' },
-                            rescan_ml: { label: 'ML Rescanned', color: 'bg-orange-500/10 text-orange-600 border-orange-500/20' },
-                            auto_verify: { label: 'Auto Verified', color: 'bg-teal-500/10 text-teal-600 border-teal-500/20' },
+                            verify_species: { label: 'Verified', color: 'bg-accent-forest/10 text-accent-forest border-accent-forest/25' },
+                            correct_species: { label: 'Species Corrected', color: 'bg-accent-amber/12 text-accent-amber-text border-accent-amber/30' },
+                            staff_triage: { label: 'Activity Triaged', color: 'bg-accent-sky/12 text-accent-sky border-accent-sky/30' },
+                            update_location: { label: 'Location Updated', color: 'bg-accent-sky/12 text-accent-sky border-accent-sky/30' },
+                            update_notes: { label: 'Notes Revised', color: 'bg-surface-sunken text-foreground border-border-subtle' },
+                            rescan_ml: { label: 'ML Rescanned', color: 'bg-accent-amber/12 text-accent-amber-text border-accent-amber/30' },
+                            auto_verify: { label: 'Auto Verified', color: 'bg-accent-forest/10 text-accent-forest border-accent-forest/25' },
                           };
 
                           const conf = actionConfig[log.action] || { label: log.action.replace('_', ' '), color: 'bg-surface-sunken text-muted-foreground' };
@@ -1241,7 +1253,7 @@ export function SightingDetailModal({
               
               {needsReview && canVerify && (
                 <Button
-                  className="w-full bg-warning text-white hover:bg-warning/90 h-9 text-sm"
+                  className="w-full bg-accent-amber-text text-white hover:bg-accent-amber-text/90 h-9 text-sm"
                   onClick={() => { onClose(); router.push('/review'); }}
                 >
                   <ExternalLink className="h-4 w-4 mr-2" /> Review This Sighting

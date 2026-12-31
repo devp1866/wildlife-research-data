@@ -9,61 +9,62 @@ export default function AboutUsPage() {
   return (
     <ConditionalDashboardWrapper>
       <div className="min-h-screen bg-base">
-        <main className="max-w-4xl mx-auto py-16 px-6">
-          <div className="mb-12 text-center">
-            <div className="inline-block bg-accent-forest/10 border border-accent-forest/20 p-4 rounded-xl mb-6 shadow-lg shadow-accent-forest/5">
-              <h1 className="text-4xl md:text-5xl font-heading font-bold text-accent-forest tracking-tight">
-                About Wildlife Research Platform
-              </h1>
-            </div>
-            <p className="text-xl text-muted-foreground max-w-2xl mx-auto leading-relaxed">
-              A modern, high-performance platform for managing, classifying, and analyzing global camera trap data at an unprecedented scale.
+        <main className="max-w-4xl mx-auto py-10 sm:py-16 px-4 sm:px-6">
+          <div className="mb-10 text-center">
+            <p className="font-mono text-xs font-semibold uppercase tracking-wider text-accent-forest mb-2">
+              About the Platform
+            </p>
+            <h1 className="text-3xl sm:text-4xl md:text-5xl font-heading font-bold text-foreground tracking-tight mb-4">
+              Wildlife Research Data Platform
+            </h1>
+            <p className="sm:text-lg text-muted-foreground max-w-2xl mx-auto leading-relaxed">
+              A modern platform for managing, classifying, and analyzing global camera trap surveys at scale.
             </p>
           </div>
 
           <div className="max-w-none text-muted-foreground space-y-8">
-            <section className="bg-surface p-8 rounded-2xl border border-border-subtle shadow-sm">
-              <h2 className="text-2xl font-heading font-bold text-foreground mb-4">Our Mission</h2>
-              <p className="text-lg leading-relaxed">
+            <section className="bg-surface p-6 sm:p-8 rounded-md border border-border-subtle shadow-xs">
+              <h2 className="text-xl sm:text-2xl font-heading font-bold text-foreground mb-3">Our Mission</h2>
+              <p className="text-sm sm:text-base leading-relaxed">
                 Wildlife Research Platform was built to solve the scalability challenges faced by ecologists and researchers
                 handling massive volumes of camera trap imagery. By combining a distributed ML classification pipeline with
                 a high-performance, virtualized frontend, we enable rapid triage and verification of sightings, saving thousands of hours of manual labor.
               </p>
             </section>
 
-            <h3 className="text-2xl font-heading font-bold text-foreground mt-12 mb-6 text-center">Core Principles</h3>
+            <h3 className="text-xl sm:text-2xl font-heading font-bold text-foreground mt-10 mb-5 text-center">Core Principles</h3>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mt-6">
-              <div className="bg-surface border border-border-subtle p-8 rounded-2xl hover:border-accent-amber/50 transition-colors group">
-                <div className="h-12 w-12 bg-accent-amber/10 rounded-xl flex items-center justify-center mb-6 group-hover:scale-110 transition-transform">
-                  <ShieldAlert className="h-6 w-6 text-accent-amber" />
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5 mt-6">
+              <div className="bg-surface border border-border-subtle p-6 rounded-md hover:border-accent-amber/50 transition-colors">
+                <div className="h-10 w-10 bg-accent-amber/12 rounded-md flex items-center justify-center mb-4">
+                  <ShieldAlert className="h-5 w-5 text-accent-amber-text" />
                 </div>
-                <h4 className="text-xl font-semibold text-foreground mb-3">Data Integrity</h4>
-                <p className="leading-relaxed">We preserve the original state of all uploaded media and maintain a strict correction history for all ML verifications to ensure scientific integrity is never compromised.</p>
+                <h4 className="text-lg font-heading font-semibold text-foreground mb-2">Data Integrity</h4>
+                <p className="text-sm leading-relaxed">We preserve the original state of all uploaded media and maintain a strict append-only audit trail for all ML verifications to support scientific reproducibility.</p>
               </div>
 
-              <div className="bg-surface border border-border-subtle p-8 rounded-2xl hover:border-accent-forest/50 transition-colors group">
-                <div className="h-12 w-12 bg-accent-forest/10 rounded-xl flex items-center justify-center mb-6 group-hover:scale-110 transition-transform">
-                  <BookOpen className="h-6 w-6 text-accent-forest" />
+              <div className="bg-surface border border-border-subtle p-6 rounded-md hover:border-accent-forest/50 transition-colors">
+                <div className="h-10 w-10 bg-accent-forest/12 rounded-md flex items-center justify-center mb-4">
+                  <BookOpen className="h-5 w-5 text-accent-forest" />
                 </div>
-                <h4 className="text-xl font-semibold text-foreground mb-3">Open Collaboration</h4>
-                <p className="leading-relaxed">Built for teams and organizations. Granular role-based access control allows lead researchers, field technicians, and volunteers to collaborate safely.</p>
+                <h4 className="text-lg font-heading font-semibold text-foreground mb-2">Open Collaboration</h4>
+                <p className="text-sm leading-relaxed">Built for teams and organizations. Granular role-based access control allows lead researchers, field technicians, and volunteers to collaborate safely.</p>
               </div>
 
-              <div className="bg-surface border border-border-subtle p-8 rounded-2xl hover:border-blue-500/50 transition-colors group">
-                <div className="h-12 w-12 bg-blue-500/10 rounded-xl flex items-center justify-center mb-6 group-hover:scale-110 transition-transform">
-                  <Eye className="h-6 w-6 text-blue-500" />
+              <div className="bg-surface border border-border-subtle p-6 rounded-md hover:border-accent-sky/50 transition-colors">
+                <div className="h-10 w-10 bg-accent-sky/12 rounded-md flex items-center justify-center mb-4">
+                  <Eye className="h-5 w-5 text-accent-sky" />
                 </div>
-                <h4 className="text-xl font-semibold text-foreground mb-3">Advanced Vision AI</h4>
-                <p className="leading-relaxed">Integrating MegaDetector for precise bounding boxes and Google SpeciesNet for vast taxonomic classification, we automate the hardest parts of data review.</p>
+                <h4 className="text-lg font-heading font-semibold text-foreground mb-2">Advanced Vision AI</h4>
+                <p className="text-sm leading-relaxed">Integrating MegaDetector V6 for precise bounding boxes and Google SpeciesNet across 2,000+ labels to automate the hardest parts of data review.</p>
               </div>
 
-              <div className="bg-surface border border-border-subtle p-8 rounded-2xl hover:border-purple-500/50 transition-colors group">
-                <div className="h-12 w-12 bg-purple-500/10 rounded-xl flex items-center justify-center mb-6 group-hover:scale-110 transition-transform">
-                  <Globe className="h-6 w-6 text-purple-500" />
+              <div className="bg-surface border border-border-subtle p-6 rounded-md hover:border-accent-forest/50 transition-colors">
+                <div className="h-10 w-10 bg-canopy-mid/12 rounded-md flex items-center justify-center mb-4">
+                  <Globe className="h-5 w-5 text-accent-forest" />
                 </div>
-                <h4 className="text-xl font-semibold text-foreground mb-3">Global Impact</h4>
-                <p className="leading-relaxed">Whether you are tracking rhinos in the Serengeti or lions in Gir, our spatial analytics help you understand biodiversity across any biome.</p>
+                <h4 className="text-lg font-heading font-semibold text-foreground mb-2">Global Standards</h4>
+                <p className="text-sm leading-relaxed">Whether tracking corridors or monitoring biodiversity indices, exports follow TDWG Camtrap DP 1.0 and Darwin Core conventions.</p>
               </div>
             </div>
 
@@ -91,9 +92,9 @@ export default function AboutUsPage() {
         </main>
 
         <footer className="border-t border-border-subtle bg-surface py-10 mt-12">
-          <div className="container mx-auto px-6 text-center text-muted-foreground text-sm flex flex-col md:flex-row items-center justify-between gap-4">
-            <p>© {new Date().getFullYear()} WildlifeData. Built for wildlife research.</p>
-            <div className="flex gap-6 justify-center">
+          <div className="container mx-auto px-4 sm:px-6 text-center text-muted-foreground text-sm flex flex-col md:flex-row items-center justify-between gap-4">
+            <p>&copy; {new Date().getFullYear()} WildlifeData. Built for wildlife research.</p>
+            <div className="flex flex-wrap gap-x-6 gap-y-2 justify-center">
               <Link href="/about-us" className="hover:text-foreground transition-colors">About</Link>
               <Link href="/support" className="hover:text-foreground transition-colors">Support</Link>
               <Link href="/privacy" className="hover:text-foreground transition-colors">Privacy Policy</Link>

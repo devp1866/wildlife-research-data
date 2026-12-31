@@ -68,7 +68,6 @@ function AcceptInviteContent() {
     try {
       await api.post(`/invitations/${invite.id}/accept`);
       setDone('accepted');
-      // Redirect to dashboard after short delay
       setTimeout(() => router.push('/dashboard'), 2000);
     } catch (err: unknown) {
       const e = err as { response?: { data?: { error?: { message?: string } } } };
@@ -92,35 +91,34 @@ function AcceptInviteContent() {
   };
 
   return (
-    <div className="min-h-screen bg-base flex items-center justify-center p-4">
+    <div className="min-h-dvh bg-base bg-topo-pattern flex items-center justify-center p-4">
       <div className="w-full max-w-md">
-        {/* Logo */}
-        <div className="flex items-center justify-center gap-3 mb-8">
-          <div className="h-10 w-10 rounded-xl bg-accent-forest flex items-center justify-center">
+        <div className="flex items-center justify-center gap-2.5 mb-7">
+          <div className="h-9 w-9 rounded-md bg-accent-forest flex items-center justify-center shadow-xs">
             <TreePine className="h-5 w-5 text-white" />
           </div>
-          <span className="text-xl font-heading font-semibold text-primary">WildlifeData</span>
+          <span className="text-xl font-heading font-semibold text-foreground">WildlifeData</span>
         </div>
 
-        <div className="bg-surface border border-border-subtle rounded-xl p-8 shadow-sm">
+        <div className="bg-surface border border-border-subtle rounded-md p-6 sm:p-8 shadow-sm">
           {loading && (
-            <div className="flex flex-col items-center gap-4 py-4">
-              <Loader2 className="h-8 w-8 animate-spin text-accent-forest" />
+            <div className="flex flex-col items-center gap-3 py-6">
+              <Loader2 className="h-7 w-7 animate-spin text-accent-forest" />
               <p className="text-muted-foreground text-sm">Loading invitation...</p>
             </div>
           )}
 
           {error && !loading && (
-            <div className="flex flex-col items-center gap-4 py-4 text-center">
-              <XCircle className="h-12 w-12 text-error" />
+            <div role="alert" className="flex flex-col items-center gap-4 py-4 text-center">
+              <XCircle className="h-11 w-11 text-error" />
               <div>
-                <h2 className="font-heading font-semibold text-lg text-primary mb-2">Invitation Not Found</h2>
+                <h1 className="font-heading font-semibold text-lg text-foreground mb-1.5">Invitation Not Found</h1>
                 <p className="text-muted-foreground text-sm">{error}</p>
               </div>
               <Button
                 variant="outline"
                 onClick={() => router.push('/dashboard')}
-                className="border-border-subtle mt-2"
+                className="border-border-subtle mt-1"
               >
                 Go to Dashboard
               </Button>
@@ -128,72 +126,72 @@ function AcceptInviteContent() {
           )}
 
           {done === 'accepted' && (
-            <div className="flex flex-col items-center gap-4 py-4 text-center">
-              <CheckCircle2 className="h-12 w-12 text-accent-forest" />
+            <div role="status" className="flex flex-col items-center gap-3 py-4 text-center">
+              <CheckCircle2 className="h-11 w-11 text-accent-forest" />
               <div>
-                <h2 className="font-heading font-semibold text-lg text-primary mb-1">Welcome aboard!</h2>
+                <h1 className="font-heading font-semibold text-lg text-foreground mb-1">Welcome aboard</h1>
                 <p className="text-muted-foreground text-sm">
                   You&apos;ve joined <strong>{invite?.projects?.name || 'the project'}</strong> as {invite?.role?.replace('_', ' ')}.
                 </p>
-                <p className="text-xs text-muted-foreground mt-2">Redirecting to dashboard…</p>
+                <p className="text-xs text-muted-foreground mt-2">Redirecting to dashboard...</p>
               </div>
             </div>
           )}
 
           {done === 'rejected' && (
-            <div className="flex flex-col items-center gap-4 py-4 text-center">
-              <div className="h-12 w-12 rounded-full bg-surface-sunken flex items-center justify-center">
-                <XCircle className="h-8 w-8 text-muted-foreground" />
+            <div role="status" className="flex flex-col items-center gap-3 py-4 text-center">
+              <div className="h-11 w-11 rounded-md bg-surface-sunken flex items-center justify-center">
+                <XCircle className="h-7 w-7 text-muted-foreground" />
               </div>
               <div>
-                <h2 className="font-heading font-semibold text-lg text-primary mb-1">Invitation declined</h2>
+                <h1 className="font-heading font-semibold text-lg text-foreground mb-1">Invitation declined</h1>
                 <p className="text-muted-foreground text-sm">No membership was created.</p>
-                <p className="text-xs text-muted-foreground mt-2">Redirecting to dashboard…</p>
+                <p className="text-xs text-muted-foreground mt-2">Redirecting to dashboard...</p>
               </div>
             </div>
           )}
 
           {invite && !done && !error && (
             <div>
-              <h2 className="font-heading font-semibold text-xl text-primary mb-2">
+              <h1 className="font-heading font-semibold text-xl text-foreground mb-1.5">
                 Project Invitation
-              </h2>
-              <p className="text-muted-foreground text-sm mb-6">
+              </h1>
+              <p className="text-muted-foreground text-sm mb-5">
                 You have been invited to join a research project.
               </p>
 
-              <div className="bg-surface-sunken rounded-lg p-4 border border-border-subtle mb-6 space-y-3">
-                <div className="flex justify-between items-center">
+              <div className="bg-surface-sunken rounded-md p-4 border border-border-subtle mb-5 space-y-3">
+                <div className="flex flex-wrap justify-between items-center gap-2">
                   <span className="text-xs text-muted-foreground uppercase tracking-wider font-medium">Project</span>
-                  <span className="text-sm font-semibold text-primary">
+                  <span className="text-sm font-semibold text-foreground break-words">
                     {invite.projects?.name || '—'}
                   </span>
                 </div>
-                <div className="flex justify-between items-center">
+                <div className="flex flex-wrap justify-between items-center gap-2">
                   <span className="text-xs text-muted-foreground uppercase tracking-wider font-medium">Role</span>
                   <span className="text-sm font-semibold text-accent-forest capitalize">
                     {invite.role.replace('_', ' ')}
                   </span>
                 </div>
-                <div className="flex justify-between items-center">
+                <div className="flex flex-wrap justify-between items-center gap-2">
                   <span className="text-xs text-muted-foreground uppercase tracking-wider font-medium">Invited email</span>
-                  <span className="text-sm font-mono text-muted-foreground">{invite.email}</span>
+                  <span className="text-sm font-mono text-muted-foreground break-all">{invite.email}</span>
                 </div>
               </div>
 
-              <p className="text-xs text-muted-foreground mb-6">
-                Accepting this invitation will give you <strong>{invite.role.replace('_', ' ')}</strong> access
+              <p className="text-xs text-muted-foreground mb-5 leading-relaxed">
+                Accepting this invitation grants you <strong>{invite.role.replace('_', ' ')}</strong> access
                 to <strong>{invite.projects?.name || 'this project'}</strong>. You can leave the project at any time from Settings.
               </p>
 
-              <div className="flex gap-3">
+              <div className="flex flex-col sm:flex-row gap-2.5">
                 <Button
                   onClick={handleAccept}
                   disabled={acting !== null}
-                  className="flex-1 bg-accent-forest hover:bg-accent-forest/90 text-white"
+                  className="flex-1 bg-accent-forest hover:bg-canopy-mid text-white"
                 >
                   {acting === 'accept' ? (
-                    <><Loader2 className="h-4 w-4 mr-2 animate-spin" /> Joining…</>
+                    <><Loader2 className="h-4 w-4 mr-2 animate-spin" /> Joining...</>
                   ) : (
                     <><CheckCircle2 className="h-4 w-4 mr-2" /> Accept Invitation</>
                   )}
@@ -205,7 +203,7 @@ function AcceptInviteContent() {
                   className="flex-1 border-border-subtle text-foreground hover:bg-surface-sunken"
                 >
                   {acting === 'reject' ? (
-                    <><Loader2 className="h-4 w-4 mr-2 animate-spin" /> Declining…</>
+                    <><Loader2 className="h-4 w-4 mr-2 animate-spin" /> Declining...</>
                   ) : (
                     'Decline'
                   )}
@@ -222,7 +220,7 @@ function AcceptInviteContent() {
 export default function AcceptInvitePage() {
   return (
     <Suspense fallback={
-      <div className="min-h-screen bg-base flex items-center justify-center">
+      <div className="min-h-dvh bg-base flex items-center justify-center">
         <Loader2 className="h-8 w-8 animate-spin text-accent-forest" />
       </div>
     }>

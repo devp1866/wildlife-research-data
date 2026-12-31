@@ -11,6 +11,10 @@ import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle
+} from "@/components/ui/alert-dialog";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -154,8 +158,25 @@ const SightingCard = memo(function SightingCard({
   return (
     <div
       key={s.id}
+      role="button"
+      tabIndex={0}
+      aria-label={`${title}${displaySpecies ? `, ${displaySpecies}` : ''}`}
       draggable={!isSelectionMode}
       onDragStart={(e) => onDragStart(e, s.id)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          if (isSelectionMode) {
+            onToggleSelection(s.id);
+          } else {
+            const index = sightings.findIndex(x => x.id === s.id);
+            onSelect(s.id, s as unknown as Record<string, unknown>, {
+              clusterSightings: sightings.map(x => x.id),
+              currentIndex: index !== -1 ? index : 0,
+            });
+          }
+        }
+      }}
       onClick={() => {
         if (isSelectionMode) {
           onToggleSelection(s.id);
@@ -167,11 +188,9 @@ const SightingCard = memo(function SightingCard({
           });
         }
       }}
-      className={`border rounded-xl overflow-hidden transition-all cursor-pointer group relative bg-surface
-        ${isSelected ? 'border-accent-forest ring-2 ring-accent-forest/30 shadow-md' : 'border-border-subtle hover:border-accent-forest/40 hover:shadow-md'}
-        ${isSelectionMode ? '' : 'hover:-translate-y-0.5'}
+      className={`border rounded-md overflow-hidden transition-shadow cursor-pointer group relative bg-surface outline-none focus-visible:ring-2 focus-visible:ring-accent-forest
+        ${isSelected ? 'border-accent-forest ring-2 ring-accent-forest/30 shadow-md' : 'border-border-subtle hover:border-accent-forest/50 hover:shadow-sm'}
       `}
-      style={{ transition: 'transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease' }}
     >
       {isSelectionMode && (
         <div className="absolute top-2 left-2 z-10">
@@ -200,7 +219,8 @@ const SightingCard = memo(function SightingCard({
         )}
         {needsReview && !isSelectionMode && (
           <button
-            className="absolute bottom-2 right-2 z-20 opacity-0 group-hover:opacity-100 transition-opacity bg-warning/90 hover:bg-warning text-white text-[10px] px-2 py-0.5 rounded-full flex items-center gap-1 backdrop-blur-sm shadow-xs"
+            type="button"
+            className="absolute bottom-2 right-2 z-20 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100 transition-opacity bg-accent-amber-text hover:bg-accent-amber-text/90 text-white text-[10px] font-medium px-2 py-0.5 rounded-sm flex items-center gap-1 shadow-xs"
             onClick={(e) => { e.stopPropagation(); onGoToReview(); }}
           >
             <ExternalLink className="h-3 w-3" /> Review
@@ -244,10 +264,10 @@ const SightingCard = memo(function SightingCard({
         </div>
         <div className="flex items-center gap-1.5 mt-auto overflow-hidden">
           <HumanActivityBadge activity={s.metadata?.human_activity} />
-          {s.status === 'needs_review' && <Badge className="bg-warning/90 text-white border-none shadow-xs text-[10px] px-1.5 py-0 shrink-0">Needs Review</Badge>}
-          {s.status === 'auto_tagged' && <Badge className="bg-accent-forest/90 text-white border-none shadow-xs text-[10px] px-1.5 py-0 shrink-0">Auto Tagged</Badge>}
-          {s.status === 'verified' && <Badge className="bg-success/90 text-white border-none shadow-xs text-[10px] px-1.5 py-0 shrink-0">Verified</Badge>}
-          {(s.status === 'unprocessed' || s.status === 'processing') && <Badge className="bg-surface/80 text-muted-foreground border-border-subtle text-[10px] px-1.5 py-0 shrink-0">Processing...</Badge>}
+          {s.status === 'needs_review' && <Badge className="bg-accent-amber-text text-white border-none shadow-xs text-[10px] px-1.5 py-0 shrink-0">Needs Review</Badge>}
+          {s.status === 'auto_tagged' && <Badge className="bg-accent-forest text-white border-none shadow-xs text-[10px] px-1.5 py-0 shrink-0">Auto Tagged</Badge>}
+          {s.status === 'verified' && <Badge className="bg-success text-white border-none shadow-xs text-[10px] px-1.5 py-0 shrink-0">Verified</Badge>}
+          {(s.status === 'unprocessed' || s.status === 'processing') && <Badge className="bg-surface-sunken text-muted-foreground border-border-subtle text-[10px] px-1.5 py-0 shrink-0">Processing...</Badge>}
         </div>
       </div>
     </div>
@@ -289,20 +309,24 @@ function FolderNode({
         onDrop={(e) => canManageFolders && onDrop(e, folder.id)}
       >
         {/* Expand/collapse toggle */}
-        <div 
-          className="w-6 h-6 flex items-center justify-center cursor-pointer shrink-0 text-muted-foreground hover:text-foreground"
-          onClick={(e) => { e.stopPropagation(); if (hasChildren) onToggleExpand(folder.id); }}
-        >
-          {hasChildren ? (
-            isExpanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />
-          ) : (
-            <div className="w-4" />
-          )}
-        </div>
+        {hasChildren ? (
+          <button
+            type="button"
+            aria-label={isExpanded ? `Collapse ${folder.name}` : `Expand ${folder.name}`}
+            aria-expanded={isExpanded}
+            className="w-6 h-6 flex items-center justify-center shrink-0 text-muted-foreground hover:text-foreground rounded-sm"
+            onClick={(e) => { e.stopPropagation(); onToggleExpand(folder.id); }}
+          >
+            {isExpanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+          </button>
+        ) : (
+          <div className="w-6 shrink-0" />
+        )}
 
         {/* Folder button */}
-        <div 
-          className={`flex-1 flex items-center gap-2 py-1.5 px-2 cursor-pointer rounded-md transition-colors ${
+        <button
+          type="button"
+          className={`flex-1 flex items-center gap-2 py-1.5 px-2 rounded-md transition-colors text-left min-w-0 ${
             isActive ? 'bg-accent-forest text-white font-medium shadow-xs' : 'hover:bg-surface-sunken text-foreground'
           }`}
           onClick={() => onSelect(folder.id)}
@@ -310,24 +334,27 @@ function FolderNode({
           {isExpanded || isActive ? (
             <FolderOpen className={`h-4 w-4 shrink-0 ${isActive ? 'text-white' : 'text-accent-forest'}`} />
           ) : (
-            <Folder className={`h-4 w-4 shrink-0 ${isActive ? 'text-white' : 'text-accent-amber'}`} />
+            <Folder className={`h-4 w-4 shrink-0 ${isActive ? 'text-white' : 'text-accent-amber-text'}`} />
           )}
           <span className="text-sm truncate font-medium flex-1">{folder.name}</span>
           {count > 0 && (
-            <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded-full ${
-              isActive ? 'bg-white/20 text-white' : 'text-muted-foreground/70 bg-surface-sunken'
+            <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded-sm ${
+              isActive ? 'bg-white/20 text-white' : 'text-muted-foreground bg-surface-sunken'
             }`}>
               {count}
             </span>
           )}
-        </div>
+        </button>
 
         {/* Context menu */}
         {canManageFolders && (
           <DropdownMenu>
-            <DropdownMenuTrigger className={`inline-flex shrink-0 items-center justify-center rounded-md text-sm font-medium focus-visible:outline-none h-7 w-7 opacity-0 group-hover:opacity-100 transition-opacity ${
-              isActive ? 'text-white hover:bg-accent-forest/80' : 'text-muted-foreground hover:bg-surface-sunken'
-            } mr-1`}>
+            <DropdownMenuTrigger
+              aria-label={`Options for ${folder.name}`}
+              className={`inline-flex shrink-0 items-center justify-center rounded-md text-sm font-medium focus-visible:ring-2 focus-visible:ring-accent-forest h-7 w-7 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 transition-opacity ${
+                isActive ? 'text-white hover:bg-accent-forest/80' : 'text-muted-foreground hover:bg-surface-sunken'
+              } mr-1`}
+            >
               <MoreHorizontal className="h-4 w-4" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-48 bg-surface border-border-subtle">
@@ -391,6 +418,8 @@ export default function ExplorerPage() {
   const [activeConfidence, setActiveConfidence] = useState<string>('all');
   const [activeSort, setActiveSort] = useState<string>('date_desc');
   const [leftRailTab, setLeftRailTab] = useState<'folders' | 'settings'>('folders');
+  const [mobileRailOpen, setMobileRailOpen] = useState(false);
+  const [isBatchDeleteOpen, setIsBatchDeleteOpen] = useState(false);
   const [sightings, setSightings] = useState<SightingItem[]>(() => {
     if (projectId) return getQueryCache<SightingItem[]>(`sightings:${projectId}:root`) || [];
     return [];
@@ -643,10 +672,10 @@ export default function ExplorerPage() {
   }, [projectId, refreshSightings]);
 
   // Smart background live poller for jobs in progress (ensures seamless card updates even if WebSockets drop)
+  const hasActiveJobs = sightings.some(s => s.status === 'processing' || s.status === 'unprocessed');
+
   useEffect(() => {
-    if (!projectId) return;
-    const hasActiveJobs = sightings.some(s => s.status === 'processing' || s.status === 'unprocessed');
-    if (!hasActiveJobs) return;
+    if (!projectId || !hasActiveJobs) return;
 
     const timer = setInterval(() => {
       const camId = activeCamera === 'all' ? undefined : activeCamera;
@@ -676,7 +705,7 @@ export default function ExplorerPage() {
     }, 3000);
 
     return () => clearInterval(timer);
-  }, [projectId, sightings, activeFolder, activeTags, activeStatus, activeSort, activeCamera, activeLocationStatus, activeConfidence]);
+  }, [projectId, hasActiveJobs, activeFolder, activeTags, activeStatus, activeSort, activeCamera, activeLocationStatus, activeConfidence]);
 
   useEffect(() => {
     if (!projectId) return;
@@ -887,9 +916,15 @@ export default function ExplorerPage() {
     }
   };
 
-  const handleBatchDelete = async () => {
-    if (!projectId || !window.confirm(`Delete ${selectedSightings.length} sighting(s)? This cannot be undone.`)) return;
+  const handleBatchDelete = () => {
+    if (!projectId || selectedSightings.length === 0) return;
+    setIsBatchDeleteOpen(true);
+  };
+
+  const confirmBatchDelete = async () => {
+    if (!projectId || selectedSightings.length === 0) return;
     const toDelete = [...selectedSightings];
+    setIsBatchDeleteOpen(false);
     // Optimistic UI update: instantly drop from local sightings array
     setSightings(prev => prev.filter(s => !toDelete.includes(s.id)));
     setSelectedSightings([]);
@@ -1067,20 +1102,124 @@ export default function ExplorerPage() {
 
   if (!projectId) {
     return (
-      <div className="flex h-screen items-center justify-center bg-base text-foreground">
-        <div className="text-center space-y-3">
-          <FolderOpen className="h-16 w-16 text-muted-foreground/30 mx-auto" />
+      <div className="flex h-full items-center justify-center bg-base bg-topo-pattern text-foreground p-4">
+        <div className="text-center space-y-3 bg-surface border border-border-subtle rounded-md p-8 max-w-sm shadow-xs">
+          <FolderOpen className="h-12 w-12 text-muted-foreground/40 mx-auto" />
           <p className="text-lg font-heading font-semibold">No Project Selected</p>
-          <p className="text-sm text-muted-foreground">Select a project from the sidebar to explore sightings</p>
+          <p className="text-sm text-muted-foreground">Select a project from the sidebar to explore sightings.</p>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="flex h-screen overflow-hidden bg-base text-foreground">
-      {/* ── Left Rail: Folder Tree / Settings ── */}
-      <div className="w-64 shrink-0 border-r border-border-subtle bg-surface flex flex-col">
+    <div className="flex h-full overflow-hidden bg-base text-foreground relative">
+      {/* Mobile Left-Rail Drawer */}
+      {mobileRailOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Folders and settings"
+          className="fixed inset-0 z-50 md:hidden flex"
+        >
+          <div
+            aria-hidden="true"
+            onClick={() => setMobileRailOpen(false)}
+            className="fixed inset-0 bg-black/45"
+          />
+          <div className="relative z-10 w-72 max-w-[85vw] h-full bg-surface border-r border-border-subtle flex flex-col shadow-xl">
+            <div className="flex items-center justify-between px-3 h-12 border-b border-border-subtle shrink-0">
+              <span className="text-sm font-heading font-semibold">Folders &amp; Settings</span>
+              <button
+                type="button"
+                aria-label="Close folders panel"
+                onClick={() => setMobileRailOpen(false)}
+                className="h-8 w-8 inline-flex items-center justify-center rounded-md hover:bg-surface-sunken text-muted-foreground"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="flex border-b border-border-subtle h-11 shrink-0">
+              <button
+                type="button"
+                onClick={() => setLeftRailTab('folders')}
+                className={`flex-1 flex items-center justify-center gap-2 text-xs font-medium ${
+                  leftRailTab === 'folders'
+                    ? 'border-b-2 border-accent-forest text-foreground'
+                    : 'text-muted-foreground'
+                }`}
+              >
+                <Folder className="h-3.5 w-3.5" /> Folders
+              </button>
+              <button
+                type="button"
+                onClick={() => setLeftRailTab('settings')}
+                className={`flex-1 flex items-center justify-center gap-2 text-xs font-medium ${
+                  leftRailTab === 'settings'
+                    ? 'border-b-2 border-accent-forest text-foreground'
+                    : 'text-muted-foreground'
+                }`}
+              >
+                <Settings className="h-3.5 w-3.5" /> Settings
+              </button>
+            </div>
+            <ScrollArea className="flex-1">
+              {leftRailTab === 'folders' ? (
+                <div className="p-2 space-y-1">
+                  <button
+                    type="button"
+                    className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md text-sm transition-colors text-left ${
+                      !activeFolder
+                        ? 'bg-accent-forest text-white font-medium shadow-xs'
+                        : 'hover:bg-surface-sunken text-foreground'
+                    }`}
+                    onClick={() => { setActiveFolder(null); setMobileRailOpen(false); }}
+                  >
+                    <FolderOpen className={`h-4 w-4 shrink-0 ${!activeFolder ? 'text-white' : 'text-accent-amber-text'}`} />
+                    <span className="font-medium flex-1">All Sightings</span>
+                    <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded-sm ${!activeFolder ? 'bg-white/20 text-white' : 'text-muted-foreground bg-surface-sunken'}`}>{sightings.length}</span>
+                  </button>
+                  {folders.map(folder => (
+                    <FolderNode
+                      key={folder.id}
+                      folder={folder}
+                      activeFolder={activeFolder}
+                      expandedFolders={expandedFolders}
+                      onSelect={(id) => { setActiveFolder(id); setMobileRailOpen(false); }}
+                      onToggleExpand={toggleExpand}
+                      onCreateSubfolder={(parentId) => {
+                        setFolderToEdit(null);
+                        setNewFolderName("");
+                        setParentFolderId(parentId);
+                        setIsCreateFolderOpen(true);
+                        setMobileRailOpen(false);
+                      }}
+                      onRename={(f) => {
+                        setFolderToEdit(f);
+                        setNewFolderName(f.name);
+                        setParentFolderId(null);
+                        setIsCreateFolderOpen(true);
+                        setMobileRailOpen(false);
+                      }}
+                      onDelete={(id, name) => { setDeleteFolderDialog({ id, name }); setMobileRailOpen(false); }}
+                      onDragOver={(e, folderId) => handleDragOver(e, folderId)}
+                      onDrop={(e, folderId) => handleDropToFolder(e, folderId)}
+                      isDragOver={dragOverFolder === folder.id}
+                      folderCounts={folderCounts}
+                      canManageFolders={canManageFolders}
+                    />
+                  ))}
+                </div>
+              ) : (
+                <ProjectSettingsPanel />
+              )}
+            </ScrollArea>
+          </div>
+        </div>
+      )}
+
+      {/* ── Left Rail: Folder Tree / Settings (Desktop) ── */}
+      <div className="hidden md:flex w-60 lg:w-64 shrink-0 border-r border-border-subtle bg-surface flex-col">
         <div className="flex border-b border-border-subtle h-12">
           <button
             onClick={() => setLeftRailTab('folders')}
@@ -1192,12 +1331,23 @@ export default function ExplorerPage() {
       {/* ── Main Content ── */}
       <div className="flex-1 flex flex-col min-w-0 min-h-0 bg-base">
         {/* Top Bar - Primary Actions & Core Filters */}
-        <div className="h-14 border-b border-border-subtle bg-surface flex items-center justify-between gap-3 px-4 shrink-0">
-          {/* Left: View Filters & Sorting */}
-          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1">
+        <div className="border-b border-border-subtle bg-surface flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-2 shrink-0">
+          {/* Left: Mobile Folders toggle + View Filters & Sorting */}
+          <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setMobileRailOpen(true)}
+              className="md:hidden h-8 px-2.5 text-xs border-border-subtle bg-surface-sunken shrink-0"
+              aria-label="Open folders panel"
+            >
+              <Folder className="h-3.5 w-3.5 mr-1 text-accent-forest" />
+              Folders
+            </Button>
             {/* Filter by status */}
             <DropdownMenu>
-              <DropdownMenuTrigger title="Filter by status" className="inline-flex items-center gap-1.5 h-8 px-2.5 text-xs border border-border-subtle rounded-lg bg-surface-sunken hover:bg-surface transition-colors text-foreground focus:outline-none shrink-0 font-medium">
+              <DropdownMenuTrigger title="Filter by status" className="inline-flex items-center gap-1.5 h-8 px-2.5 text-xs border border-border-subtle rounded-md bg-surface-sunken hover:bg-surface transition-colors text-foreground focus-visible:ring-2 focus-visible:ring-ring shrink-0 font-medium">
                 <Filter className="h-3.5 w-3.5 text-accent-forest" /> 
                 <span className="capitalize">{activeStatus === 'all' ? 'Status: All' : activeStatus.replace('_', ' ')}</span>
               </DropdownMenuTrigger>
@@ -1489,7 +1639,7 @@ export default function ExplorerPage() {
             }, {});
             const stats = [
               { label: 'Total', value: sightings.length, className: 'text-foreground' },
-              counts['needs_review'] ? { label: 'Review', value: counts['needs_review'], className: 'text-warning' } : null,
+              counts['needs_review'] ? { label: 'Review', value: counts['needs_review'], className: 'text-accent-amber-text' } : null,
               counts['verified'] ? { label: 'Verified', value: counts['verified'], className: 'text-success' } : null,
               counts['auto_tagged'] ? { label: 'Auto', value: counts['auto_tagged'], className: 'text-accent-forest' } : null,
               (counts['processing'] || counts['unprocessed']) ? { label: 'Processing', value: (counts['processing'] || 0) + (counts['unprocessed'] || 0), className: 'text-muted-foreground' } : null,
@@ -1511,10 +1661,10 @@ export default function ExplorerPage() {
 
         {/* Dedicated Contextual Floating Selection Action Bar */}
         {selectedSightings.length > 0 && canManageFolders && (
-          <div className="mx-4 my-2 px-4 py-2.5 bg-canopy-deep text-white rounded-xl shadow-xl border border-white/10 flex items-center justify-between gap-4 animate-in fade-in slide-in-from-top-1 duration-150 shrink-0 z-30">
-            <div className="flex items-center gap-3">
+          <div className="mx-3 sm:mx-4 my-2 px-3 sm:px-4 py-2.5 bg-canopy-deep text-white rounded-md shadow-lg border border-white/10 flex flex-wrap items-center justify-between gap-2 shrink-0 z-30">
+            <div className="flex flex-wrap items-center gap-2.5">
               <div className="flex items-center gap-2">
-                <div className="h-6 w-6 rounded-md bg-accent-amber/20 text-accent-amber flex items-center justify-center">
+                <div className="h-6 w-6 rounded-sm bg-accent-amber-on-dark/20 text-accent-amber-on-dark flex items-center justify-center">
                   <CheckSquare className="h-4 w-4" />
                 </div>
                 <span className="text-sm font-semibold text-white">
@@ -1554,7 +1704,7 @@ export default function ExplorerPage() {
                 }}
                 className="h-7 text-xs border-white/20 bg-white/10 text-white hover:bg-white/20"
               >
-                <Tag className="h-3.5 w-3.5 mr-1.5 text-accent-amber" /> 
+                <Tag className="h-3.5 w-3.5 mr-1.5 text-accent-amber-on-dark" /> 
                 Tag ({selectedSightings.length})
               </Button>
 
@@ -1613,15 +1763,15 @@ export default function ExplorerPage() {
         )}
 
         {/* Sighting Grid */}
-        <div className="flex-1 min-h-0 overflow-y-auto scroll-smooth" ref={scrollElementRef} style={{ overflowAnchor: 'none' }}>
-          <div className="p-5">
+        <div className="flex-1 min-h-0 overflow-y-auto" ref={scrollElementRef} style={{ overflowAnchor: 'none' }}>
+          <div className="p-3 sm:p-5">
             {loading && sightings.length === 0 ? (
               <div 
                 style={{ gridTemplateColumns: `repeat(${gridCols}, minmax(0, 1fr))` }}
                 className="grid gap-4"
               >
                 {Array.from({length: 8}).map((_, i) => (
-                  <div key={i} className="rounded-xl border border-border-subtle overflow-hidden">
+                  <div key={i} className="rounded-md border border-border-subtle overflow-hidden">
                     <div className="aspect-4/3 bg-surface-sunken animate-pulse" />
                     <div className="p-3 space-y-2">
                       <div className="h-3 bg-surface-sunken rounded animate-pulse w-3/4" />
@@ -1631,19 +1781,43 @@ export default function ExplorerPage() {
                 ))}
               </div>
             ) : sightings.length === 0 ? (
-              <div className="flex flex-col items-center justify-center p-16 mt-8 bg-surface/50 border border-dashed border-border-subtle rounded-2xl">
-                <div className="h-16 w-16 bg-accent-forest/10 text-accent-forest rounded-2xl flex items-center justify-center mb-4">
-                  <ImageIcon className="h-8 w-8" />
+              <div className="flex flex-col items-center justify-center p-10 sm:p-16 mt-6 bg-surface bg-topo-pattern border border-dashed border-border-subtle rounded-md text-center">
+                <div className="h-14 w-14 bg-accent-forest/10 text-accent-forest rounded-md flex items-center justify-center mb-4">
+                  <ImageIcon className="h-7 w-7" />
                 </div>
                 <h3 className="text-lg font-heading font-semibold mb-2">No sightings found</h3>
-                <p className="text-muted-foreground text-center max-w-sm mb-6 text-sm">
-                  {activeFolder 
-                    ? "This folder is empty. Upload images or drag sightings here."
-                    : "Your project is empty. Upload trail camera images to get started."}
-                </p>
-                <Button onClick={() => setIsUploadModalOpen(true)} className="bg-accent-forest text-white hover:opacity-90">
-                  <UploadCloud className="h-4 w-4 mr-2" /> Upload Images
-                </Button>
+                {(activeStatus !== 'all' || activeCamera !== 'all' || activeLocationStatus !== 'all' || activeConfidence !== 'all' || activeTags.length > 0) ? (
+                  <>
+                    <p className="text-muted-foreground max-w-sm mb-5 text-sm">
+                      No sightings match your current filters. Reset filters to view all captures.
+                    </p>
+                    <Button
+                      variant="outline"
+                      onClick={() => {
+                        setActiveStatus('all');
+                        setActiveCamera('all');
+                        setActiveLocationStatus('all');
+                        setActiveConfidence('all');
+                        setActiveTags([]);
+                      }}
+                    >
+                      Reset Filters
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <p className="text-muted-foreground max-w-sm mb-5 text-sm">
+                      {activeFolder 
+                        ? "This folder is empty. Upload images or drag sightings here."
+                        : "Your project is empty. Upload camera trap images to get started."}
+                    </p>
+                    {canUpload && (
+                      <Button onClick={() => setIsUploadModalOpen(true)} className="bg-accent-forest text-white hover:bg-canopy-mid">
+                        <UploadCloud className="h-4 w-4 mr-2" /> Upload Images
+                      </Button>
+                    )}
+                  </>
+                )}
               </div>
             ) : (
               <div ref={gridContainerRef} style={{ height: `${rowVirtualizer.getTotalSize()}px`, width: '100%', position: 'relative' }}>
@@ -1713,8 +1887,8 @@ export default function ExplorerPage() {
           <DialogHeader><DialogTitle>New Field Note</DialogTitle></DialogHeader>
           <form onSubmit={handleCreateSighting} className="space-y-4">
             <div className="space-y-2">
-              <Label>Observation Notes</Label>
-              <Input value={newSightingNotes} onChange={e => setNewSightingNotes(e.target.value)} placeholder="Describe your observation..." required />
+              <Label htmlFor="manual-sighting-notes">Observation Notes</Label>
+              <Input id="manual-sighting-notes" value={newSightingNotes} onChange={e => setNewSightingNotes(e.target.value)} placeholder="Describe your observation..." required />
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setIsModalOpen(false)}>Cancel</Button>
@@ -1858,27 +2032,29 @@ export default function ExplorerPage() {
                 tags.map(t => {
                   const isChecked = selectedBulkTagIds.includes(t.id);
                   return (
-                    <div
+                    <label
                       key={t.id}
-                      onClick={() => {
-                        setSelectedBulkTagIds(prev =>
-                          isChecked ? prev.filter(id => id !== t.id) : [...prev, t.id]
-                        );
-                      }}
-                      className={`flex items-center justify-between p-2.5 rounded-lg border cursor-pointer transition-colors ${
+                      className={`flex items-center justify-between p-2.5 rounded-md border cursor-pointer transition-colors ${
                         isChecked 
                           ? 'bg-accent-forest/10 border-accent-forest text-foreground' 
                           : 'bg-surface-sunken border-border-subtle hover:border-border text-muted-foreground'
                       }`}
                     >
                       <div className="flex items-center gap-2.5">
-                        <Checkbox checked={isChecked} />
+                        <Checkbox
+                          checked={isChecked}
+                          onCheckedChange={() => {
+                            setSelectedBulkTagIds(prev =>
+                              isChecked ? prev.filter(id => id !== t.id) : [...prev, t.id]
+                            );
+                          }}
+                        />
                         <span className="text-sm font-medium">{t.name}</span>
                       </div>
                       <Badge variant="outline" className="text-[10px] uppercase font-mono">
                         {t.type || 'custom'}
                       </Badge>
-                    </div>
+                    </label>
                   );
                 })
               )}
@@ -1891,13 +2067,34 @@ export default function ExplorerPage() {
             <Button
               onClick={handleBulkTag}
               disabled={isBulkTagging || selectedBulkTagIds.length === 0}
-              className="bg-accent-forest hover:bg-accent-forest/90 text-white"
+              className="bg-accent-forest hover:bg-canopy-mid text-white"
             >
               {isBulkTagging ? 'Applying Tags...' : `Apply Tags (${selectedBulkTagIds.length})`}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* ── Batch Delete Sightings Confirmation Dialog ── */}
+      <AlertDialog open={isBatchDeleteOpen} onOpenChange={setIsBatchDeleteOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete {selectedSightings.length} sighting{selectedSightings.length === 1 ? '' : 's'}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This permanently removes the selected sightings and their stored media files. This action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={confirmBatchDelete}
+              className="bg-accent-rust hover:bg-accent-rust/90 text-white"
+            >
+              Delete Sightings
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

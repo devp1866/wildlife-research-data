@@ -1,14 +1,18 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { 
   Folder, FolderOpen, Plus, FileText, FileSpreadsheet, File as FileIcon, 
   MoreHorizontal, Edit, Trash, FolderPlus, ChevronRight, ChevronDown,
-  Download, Eye
+  Download, Eye, X, Loader2
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle
+} from "@/components/ui/alert-dialog";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { 
@@ -70,15 +74,23 @@ function FolderNode({
         onDragOver={(e) => onDragOver(e, folder.id)}
         onDrop={(e) => onDrop(e, folder.id)}
       >
-        <div 
-          className="w-6 h-6 flex items-center justify-center cursor-pointer shrink-0 text-muted-foreground hover:text-foreground"
-          onClick={(e) => { e.stopPropagation(); if (hasChildren) onToggleExpand(folder.id); }}
-        >
-          {hasChildren ? (isExpanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />) : <div className="w-4" />}
-        </div>
+        {hasChildren ? (
+          <button
+            type="button"
+            aria-label={isExpanded ? `Collapse ${folder.name}` : `Expand ${folder.name}`}
+            aria-expanded={isExpanded}
+            className="w-6 h-6 flex items-center justify-center shrink-0 text-muted-foreground hover:text-foreground rounded-sm"
+            onClick={(e) => { e.stopPropagation(); onToggleExpand(folder.id); }}
+          >
+            {isExpanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+          </button>
+        ) : (
+          <div className="w-6 shrink-0" />
+        )}
 
-        <div 
-          className={`flex-1 flex items-center gap-2 py-1.5 px-2 cursor-pointer rounded-md ${
+        <button
+          type="button"
+          className={`flex-1 flex items-center gap-2 py-1.5 px-2 rounded-md text-left min-w-0 ${
             isActive ? 'bg-accent-forest text-white' : 'hover:bg-surface-sunken text-foreground'
           }`}
           onClick={() => onSelect(folder.id)}
@@ -86,13 +98,16 @@ function FolderNode({
           {isExpanded || isActive ? (
             <FolderOpen className={`h-4 w-4 shrink-0 ${isActive ? 'text-white' : 'text-accent-forest'}`} />
           ) : (
-            <Folder className={`h-4 w-4 shrink-0 ${isActive ? 'text-white' : 'text-accent-amber'}`} />
+            <Folder className={`h-4 w-4 shrink-0 ${isActive ? 'text-white' : 'text-accent-amber-text'}`} />
           )}
           <span className="text-sm truncate font-medium">{folder.name}</span>
-        </div>
+        </button>
 
         <DropdownMenu>
-          <DropdownMenuTrigger className={`inline-flex shrink-0 items-center justify-center rounded-md text-sm font-medium focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50 h-7 w-7 opacity-0 group-hover:opacity-100 transition-opacity ${isActive ? 'text-white hover:bg-accent-forest/80' : 'text-muted-foreground hover:bg-surface-sunken'} mr-1`}>
+          <DropdownMenuTrigger
+            aria-label={`Folder options for ${folder.name}`}
+            className={`inline-flex shrink-0 items-center justify-center rounded-md text-sm font-medium focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 h-7 w-7 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 transition-opacity ${isActive ? 'text-white hover:bg-accent-forest/80' : 'text-muted-foreground hover:bg-surface-sunken'} mr-1`}
+          >
             <MoreHorizontal className="h-4 w-4" />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-48 bg-surface border-border-subtle">
@@ -153,6 +168,11 @@ export default function DocumentsPage() {
   
   const [isUploading, setIsUploading] = useState(false);
   const [uploadError, setUploadError] = useState('');
+  const [loadingDocs, setLoadingDocs] = useState(true);
+  const [docsError, setDocsError] = useState<string | null>(null);
+  const [mobileFoldersOpen, setMobileFoldersOpen] = useState(false);
+  const [docToDelete, setDocToDelete] = useState<DocumentItem | null>(null);
+  const docFileInputRef = useRef<HTMLInputElement>(null);
 
   // Dialogs
   const [folderDialog, setFolderDialog] = useState<{ isOpen: boolean; parentId?: string | null; editId?: string; version?: number }>({ isOpen: false });
@@ -183,6 +203,8 @@ export default function DocumentsPage() {
 
   const loadDocuments = useCallback(async () => {
     if (!activeProjectId) return;
+    setLoadingDocs(true);
+    setDocsError(null);
     try {
       const data = await fetchDocuments(
         activeProjectId, 
@@ -193,6 +215,9 @@ export default function DocumentsPage() {
       setDocuments(data);
     } catch (error) {
       console.error('Failed to load documents:', error);
+      setDocsError('Failed to load documents. Please try again.');
+    } finally {
+      setLoadingDocs(false);
     }
   }, [activeProjectId, activeFolder, activeSort]);
 
@@ -226,12 +251,15 @@ export default function DocumentsPage() {
   };
 
   const handleDeleteDocument = async (id: string) => {
-    if (!activeProjectId || !confirm('Are you sure you want to delete this document?')) return;
+    if (!activeProjectId) return;
+    setDocToDelete(null);
     try {
       await deleteDocument(activeProjectId, id);
+      toast.success('Document deleted');
       await loadDocuments();
     } catch (error) {
       console.error(error);
+      toast.error('Failed to delete document');
     }
   };
 
@@ -319,28 +347,94 @@ export default function DocumentsPage() {
     return <FileIcon className="h-10 w-10 text-muted-foreground" />;
   };
 
-  if (!activeProjectId) return <div className="p-8 flex justify-center items-center h-full">Select a project to view documents</div>;
+  if (!activeProjectId) {
+    return (
+      <div className="p-4 sm:p-8 bg-base bg-topo-pattern flex justify-center items-center h-full">
+        <div className="bg-surface border border-border-subtle rounded-md p-8 text-center max-w-sm shadow-xs">
+          <FileText className="h-10 w-10 text-muted-foreground/40 mx-auto mb-3" />
+          <h3 className="text-lg font-heading font-semibold mb-1">No Project Selected</h3>
+          <p className="text-sm text-muted-foreground">Select a project from the sidebar to view documents.</p>
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <div className="flex h-full bg-background overflow-hidden">
-      {/* Left Sidebar - Folder Tree */}
-      <div className="w-64 bg-surface border-r border-border-subtle flex flex-col h-full shrink-0">
+    <div className="flex h-full bg-base overflow-hidden relative">
+      {/* Mobile Folder Drawer */}
+      {mobileFoldersOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Document folders"
+          className="fixed inset-0 z-50 md:hidden flex"
+        >
+          <div aria-hidden="true" onClick={() => setMobileFoldersOpen(false)} className="fixed inset-0 bg-black/45" />
+          <div className="relative z-10 w-72 max-w-[85vw] h-full bg-surface border-r border-border-subtle flex flex-col shadow-xl">
+            <div className="p-3 border-b border-border-subtle flex items-center justify-between">
+              <h2 className="font-heading font-medium text-foreground text-sm">Folders</h2>
+              <div className="flex items-center gap-1">
+                <Button variant="ghost" size="icon" aria-label="New folder" onClick={() => { setFolderDialog({ isOpen: true }); setMobileFoldersOpen(false); }} className="h-8 w-8">
+                  <Plus className="h-4 w-4" />
+                </Button>
+                <Button variant="ghost" size="icon" aria-label="Close folders" onClick={() => setMobileFoldersOpen(false)} className="h-8 w-8">
+                  <X className="h-4 w-4" />
+                </Button>
+              </div>
+            </div>
+            <ScrollArea className="flex-1 p-3">
+              <button
+                type="button"
+                className={`w-full flex items-center gap-2 py-2 px-3 rounded-md mb-2 text-left ${
+                  activeFolder === null ? 'bg-accent-forest text-white' : 'hover:bg-surface-sunken text-foreground'
+                }`}
+                onClick={() => { setActiveFolder(null); setMobileFoldersOpen(false); }}
+              >
+                <Folder className={`h-4 w-4 ${activeFolder === null ? 'text-white' : 'text-accent-amber-text'}`} />
+                <span className="text-sm font-medium">All Documents</span>
+              </button>
+              <div className="space-y-1">
+                {folders.map(folder => (
+                  <FolderNode 
+                    key={folder.id} 
+                    folder={folder} 
+                    activeFolder={activeFolder}
+                    expandedFolders={expandedFolders}
+                    onSelect={(id) => { setActiveFolder(id); setMobileFoldersOpen(false); }}
+                    onToggleExpand={toggleFolderExpand}
+                    onCreateSubfolder={(parentId) => { setFolderDialog({ isOpen: true, parentId }); setMobileFoldersOpen(false); }}
+                    onRename={(f) => { setFolderDialog({ isOpen: true, editId: f.id, version: f.version }); setNewFolderName(f.name); setMobileFoldersOpen(false); }}
+                    onDelete={(id, name) => { setDeleteFolderDialog({ isOpen: true, id, name }); setMobileFoldersOpen(false); }}
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={() => {}}
+                    isDragOver={false}
+                  />
+                ))}
+              </div>
+            </ScrollArea>
+          </div>
+        </div>
+      )}
+
+      {/* Desktop Left Sidebar - Folder Tree */}
+      <div className="hidden md:flex w-60 lg:w-64 bg-surface border-r border-border-subtle flex-col h-full shrink-0">
         <div className="p-4 border-b border-border-subtle flex items-center justify-between">
           <h2 className="font-heading font-medium text-foreground">Folders</h2>
-          <Button variant="ghost" size="icon" onClick={() => setFolderDialog({ isOpen: true })} className="h-8 w-8 text-muted-foreground hover:text-foreground">
+          <Button variant="ghost" size="icon" aria-label="New folder" onClick={() => setFolderDialog({ isOpen: true })} className="h-8 w-8 text-muted-foreground hover:text-foreground">
             <Plus className="h-4 w-4" />
           </Button>
         </div>
         <ScrollArea className="flex-1 p-3">
-          <div 
-            className={`flex items-center gap-2 py-2 px-3 cursor-pointer rounded-md mb-2 ${
+          <button
+            type="button"
+            className={`w-full flex items-center gap-2 py-2 px-3 rounded-md mb-2 text-left ${
               activeFolder === null ? 'bg-accent-forest text-white' : 'hover:bg-surface-sunken text-foreground'
             }`}
             onClick={() => setActiveFolder(null)}
           >
-            <Folder className={`h-4 w-4 ${activeFolder === null ? 'text-white' : 'text-accent-amber'}`} />
+            <Folder className={`h-4 w-4 ${activeFolder === null ? 'text-white' : 'text-accent-amber-text'}`} />
             <span className="text-sm font-medium">All Documents</span>
-          </div>
+          </button>
           
           <div className="space-y-1">
             {folders.map(folder => (
@@ -366,10 +460,20 @@ export default function DocumentsPage() {
       {/* Main Content */}
       <div className="flex-1 flex flex-col h-full min-w-0 overflow-hidden">
         {/* Toolbar */}
-        <div className="h-16 border-b border-border-subtle bg-surface px-6 flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-4 overflow-x-auto">
+        <div className="min-h-14 border-b border-border-subtle bg-surface px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setMobileFoldersOpen(true)}
+              className="md:hidden h-9 text-xs border-border-subtle"
+              aria-label="Open folders panel"
+            >
+              <Folder className="h-3.5 w-3.5 mr-1.5 text-accent-forest" /> Folders
+            </Button>
             <DropdownMenu>
-              <DropdownMenuTrigger title="Sort" className="inline-flex items-center justify-center whitespace-nowrap rounded-md text-sm transition-colors focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50 border border-border-subtle bg-surface font-normal h-9 px-4 py-2 hover:bg-accent hover:text-accent-foreground">
+              <DropdownMenuTrigger title="Sort" className="inline-flex items-center justify-center whitespace-nowrap rounded-md text-sm transition-colors focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 border border-border-subtle bg-surface font-normal h-9 px-3 hover:bg-surface-sunken">
                 Sort: {activeSort.replace('_', ' ')}
                 <ChevronDown className="ml-2 h-4 w-4 text-muted-foreground" />
               </DropdownMenuTrigger>
@@ -383,32 +487,61 @@ export default function DocumentsPage() {
           </div>
 
           <div className="flex items-center gap-3 shrink-0">
-            {uploadError && <span className="text-sm text-accent-rust">{uploadError}</span>}
-            <div className="relative">
-              <input type="file" id="doc-upload" className="absolute inset-0 w-full h-full opacity-0 cursor-pointer" accept=".pdf,.xlsx,.xls,.docx,.doc,.csv,text/csv" onChange={handleFileUpload} disabled={isUploading} />
-              <Button disabled={isUploading} className="bg-accent-forest hover:bg-accent-forest/90 text-white">
-                {isUploading ? 'Uploading...' : 'Upload Document'}
-              </Button>
-            </div>
+            {uploadError && <span role="alert" className="text-xs text-accent-rust">{uploadError}</span>}
+            <input
+              ref={docFileInputRef}
+              type="file"
+              id="doc-upload"
+              className="sr-only"
+              accept=".pdf,.xlsx,.xls,.docx,.doc,.csv,text/csv"
+              onChange={handleFileUpload}
+              disabled={isUploading}
+            />
+            <Button
+              type="button"
+              disabled={isUploading}
+              onClick={() => docFileInputRef.current?.click()}
+              className="bg-accent-forest hover:bg-canopy-mid text-white h-9"
+            >
+              {isUploading ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" /> Uploading...</> : 'Upload Document'}
+            </Button>
           </div>
         </div>
 
         {/* Document Grid */}
-        <ScrollArea className="flex-1 p-6">
-          {documents.length === 0 ? (
-            <div className="flex flex-col items-center justify-center h-[50vh] text-center">
-              <div className="w-16 h-16 rounded-full bg-surface-sunken flex items-center justify-center mb-4 border border-border-subtle">
-                <FileText className="h-8 w-8 text-muted-foreground" />
+        <ScrollArea className="flex-1 p-4 sm:p-6">
+          {loadingDocs ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
+              {Array.from({ length: 6 }).map((_, i) => (
+                <div key={i} className="h-48 rounded-md border border-border-subtle bg-surface animate-pulse" />
+              ))}
+            </div>
+          ) : docsError ? (
+            <div role="alert" className="p-4 bg-error/10 border border-error/30 rounded-md text-error text-sm flex flex-wrap items-center justify-between gap-3">
+              <span>{docsError}</span>
+              <Button size="sm" variant="outline" onClick={loadDocuments} className="border-error/30 text-error hover:bg-error/10">Retry</Button>
+            </div>
+          ) : documents.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-16 px-4 text-center bg-surface bg-topo-pattern border border-dashed border-border-subtle rounded-md">
+              <div className="w-14 h-14 rounded-md bg-surface-sunken flex items-center justify-center mb-4 border border-border-subtle">
+                <FileText className="h-7 w-7 text-muted-foreground" />
               </div>
-              <h3 className="text-lg font-heading font-medium text-foreground mb-1">No documents here yet</h3>
-              <p className="text-muted-foreground max-w-sm mb-6">
-                Upload PDFs, Excel spreadsheets, or Word documents to keep your field notes and data organized.
+              <h3 className="text-lg font-heading font-semibold text-foreground mb-1">No documents here yet</h3>
+              <p className="text-sm text-muted-foreground max-w-sm mb-5">
+                Upload PDFs, CSVs, Excel spreadsheets, or Word documents to keep your field notes and data organized.
               </p>
+              <Button
+                type="button"
+                onClick={() => docFileInputRef.current?.click()}
+                className="bg-accent-forest hover:bg-canopy-mid text-white"
+              >
+                Upload Document
+              </Button>
             </div>
           ) : (
-            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4 pb-20">
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4 pb-20">
               {documents.map(doc => (
-                <div key={doc.id} className="group relative bg-surface border border-border-subtle rounded-md overflow-hidden hover:shadow-sm hover:border-accent-forest/50 transition-all flex flex-col h-48">
+                <div key={doc.id} className="group relative bg-surface border border-border-subtle rounded-md overflow-hidden hover:shadow-sm hover:border-accent-forest/50 transition-colors flex flex-col h-48">
                   {/* Dedicated Options Dropdown — isolated sibling to prevent any click bubbling into preview */}
                   <div
                     className="absolute top-2 right-2 z-20"
@@ -417,8 +550,8 @@ export default function DocumentsPage() {
                     <DropdownMenu>
                       <DropdownMenuTrigger 
                         title="Options" 
-                        aria-label="Document options"
-                        className="inline-flex items-center justify-center whitespace-nowrap rounded-md transition-colors focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50 h-8 w-8 bg-surface/90 hover:bg-surface border border-border-subtle shadow-sm text-foreground opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
+                        aria-label={`Options for ${doc.filename}`}
+                        className="inline-flex items-center justify-center whitespace-nowrap rounded-md transition-colors focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 h-8 w-8 bg-surface/95 hover:bg-surface border border-border-subtle shadow-xs text-foreground opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
                       >
                         <MoreHorizontal className="h-4 w-4" />
                       </DropdownMenuTrigger>
@@ -433,16 +566,21 @@ export default function DocumentsPage() {
                           <Edit className="h-4 w-4 mr-2" /> Rename
                         </DropdownMenuItem>
                         <DropdownMenuSeparator className="bg-border-subtle" />
-                        <DropdownMenuItem onClick={() => handleDeleteDocument(doc.id)} className="cursor-pointer text-accent-rust focus:text-accent-rust focus:bg-accent-rust/10">
+                        <DropdownMenuItem onClick={() => setDocToDelete(doc)} className="cursor-pointer text-accent-rust focus:text-accent-rust focus:bg-accent-rust/10">
                           <Trash className="h-4 w-4 mr-2" /> Delete
                         </DropdownMenuItem>
                       </DropdownMenuContent>
                     </DropdownMenu>
                   </div>
 
-                  <div className="flex-1 bg-surface-sunken/50 flex flex-col items-center justify-center p-4 cursor-pointer" onClick={() => handleViewDocument(doc)}>
+                  <button
+                    type="button"
+                    aria-label={`Open ${doc.filename}`}
+                    className="flex-1 w-full bg-surface-sunken/50 flex flex-col items-center justify-center p-4 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-forest"
+                    onClick={() => handleViewDocument(doc)}
+                  >
                     {getFileIcon(doc.file_type)}
-                  </div>
+                  </button>
                   
                   <div className="p-3 bg-surface border-t border-border-subtle flex flex-col justify-between shrink-0 h-16">
                     <h4 className="text-sm font-medium text-foreground truncate" title={doc.filename}>{doc.filename}</h4>
@@ -549,6 +687,26 @@ export default function DocumentsPage() {
           </div>
         </DialogContent>
       </Dialog>
+
+      <AlertDialog open={!!docToDelete} onOpenChange={(open) => !open && setDocToDelete(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete document?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Are you sure you want to permanently delete <strong className="text-foreground">{docToDelete?.filename}</strong>? This action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => docToDelete && handleDeleteDocument(docToDelete.id)}
+              className="bg-accent-rust hover:bg-accent-rust/90 text-white"
+            >
+              Delete Document
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

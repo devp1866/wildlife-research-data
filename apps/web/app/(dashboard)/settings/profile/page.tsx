@@ -115,30 +115,42 @@ export default function ProfileSettingsPage() {
     }
   };
 
-  if (loading) return <div>Loading...</div>;
+  if (loading) {
+    return (
+      <div className="max-w-2xl space-y-4 animate-pulse">
+        <div className="h-7 w-44 bg-surface-sunken rounded-md" />
+        <div className="h-52 bg-surface border border-border-subtle rounded-md" />
+        <div className="h-24 bg-surface border border-border-subtle rounded-md" />
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-2xl">
       <h2 className="text-xl font-heading font-semibold mb-6">Profile Settings</h2>
 
       {message && (
-        <div className={`p-4 rounded-md mb-6 ${message.type === 'success' ? 'bg-success/10 text-success' : 'bg-error/10 text-error'}`}>
+        <div
+          role={message.type === 'error' ? 'alert' : 'status'}
+          className={`p-3.5 text-sm rounded-md mb-6 border ${message.type === 'success' ? 'bg-success/10 border-success/25 text-success' : 'bg-error/10 border-error/25 text-error'}`}
+        >
           {message.text}
         </div>
       )}
 
-      <form onSubmit={handleSave} className="space-y-6 bg-surface border border-border-subtle rounded-xl p-6">
-        <div className="space-y-2">
-          <Label>Email (Read-only)</Label>
-          <Input value={email} disabled className="bg-surface-sunken opacity-60" />
+      <form onSubmit={handleSave} className="space-y-5 bg-surface border border-border-subtle rounded-md p-5 sm:p-6">
+        <div className="space-y-1.5">
+          <Label htmlFor="profile-email">Email (Read-only)</Label>
+          <Input id="profile-email" value={email} disabled className="bg-surface-sunken opacity-70" />
         </div>
 
-        <div className="space-y-2">
-          <Label>Display Name</Label>
+        <div className="space-y-1.5">
+          <Label htmlFor="profile-display-name">Display Name</Label>
           <Input
+            id="profile-display-name"
             value={displayName}
             onChange={(e) => setDisplayName(e.target.value)}
-            placeholder="John Doe"
+            placeholder="Jane Doe"
           />
         </div>
 
@@ -149,12 +161,12 @@ export default function ProfileSettingsPage() {
 
       <div className="mt-8 border-t border-border-subtle pt-8">
         <h3 className="text-lg font-heading font-semibold mb-4">Security</h3>
-        <div className="bg-surface border border-border-subtle rounded-xl p-6 flex items-center justify-between">
+        <div className="bg-surface border border-border-subtle rounded-md p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <h4 className="font-medium">Password</h4>
-            <p className="text-sm text-muted-foreground mt-1">Send a password reset email to {email}</p>
+            <p className="text-sm text-muted-foreground mt-1 break-all">Send a password reset email to {email}</p>
           </div>
-          <Button variant="outline" onClick={handlePasswordReset}>
+          <Button variant="outline" onClick={handlePasswordReset} className="shrink-0">
             Reset Password
           </Button>
         </div>
@@ -164,7 +176,7 @@ export default function ProfileSettingsPage() {
       <div className="mt-8 border-t border-border-subtle pt-8 space-y-4">
         <h3 className="text-lg font-heading font-semibold">Privacy &amp; Data Rights (GDPR / DPDP)</h3>
 
-        <div className="bg-surface border border-border-subtle rounded-xl p-6 flex items-center justify-between gap-4">
+        <div className="bg-surface border border-border-subtle rounded-md p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <h4 className="font-medium">Export My Personal Data</h4>
             <p className="text-sm text-muted-foreground mt-1">
@@ -177,7 +189,7 @@ export default function ProfileSettingsPage() {
           </Button>
         </div>
 
-        <div className="bg-surface border border-error/30 rounded-xl p-6 flex items-center justify-between gap-4">
+        <div className="bg-surface border border-error/30 rounded-md p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <h4 className="font-medium text-error">Delete My Account</h4>
             <p className="text-sm text-muted-foreground mt-1">

@@ -2,6 +2,7 @@
 
 import { useState, useEffect, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import Link from 'next/link';
 import { supabase } from '@/lib/supabase-client';
 import { safeRedirectPath } from '@/lib/utils';
 import { TreePine, Loader2, ShieldCheck } from 'lucide-react';
@@ -24,7 +25,6 @@ function VerifyMFAContent() {
       // Get the TOTP factor that needs to be verified
       const { data, error } = await supabase.auth.mfa.listFactors();
       if (error || !data?.totp?.length) {
-        // No 2FA factor — redirect to intended destination
         router.push(redirectTo);
         return;
       }
@@ -66,56 +66,68 @@ function VerifyMFAContent() {
   };
 
   return (
-    <div className="min-h-screen bg-base flex items-center justify-center p-4">
+    <div className="min-h-dvh bg-base bg-topo-pattern flex items-center justify-center p-4">
       <div className="w-full max-w-sm">
-        {/* Logo */}
-        <div className="flex items-center justify-center gap-3 mb-8">
-          <div className="h-10 w-10 rounded-xl bg-accent-forest flex items-center justify-center">
+        <div className="flex items-center justify-center gap-2.5 mb-7">
+          <div className="h-9 w-9 rounded-md bg-accent-forest flex items-center justify-center shadow-xs">
             <TreePine className="h-5 w-5 text-white" />
           </div>
-          <span className="text-xl font-heading font-semibold text-primary">WildlifeData</span>
+          <span className="text-xl font-heading font-semibold text-foreground">WildlifeData</span>
         </div>
 
-        <div className="bg-surface border border-border-subtle rounded-xl p-8 shadow-sm text-center">
-          <div className="h-14 w-14 rounded-full bg-accent-forest/10 flex items-center justify-center mx-auto mb-4">
-            <ShieldCheck className="h-7 w-7 text-accent-forest" />
+        <div className="bg-surface border border-border-subtle rounded-md p-6 sm:p-8 shadow-sm">
+          <div className="h-12 w-12 rounded-md bg-accent-forest/10 flex items-center justify-center mx-auto mb-4">
+            <ShieldCheck className="h-6 w-6 text-accent-forest" />
           </div>
-          <h1 className="font-heading font-semibold text-xl text-primary mb-2">
+          <h1 className="font-heading font-semibold text-xl text-foreground mb-1.5 text-center">
             Two-Factor Verification
           </h1>
-          <p className="text-muted-foreground text-sm mb-6">
+          <p className="text-muted-foreground text-sm mb-6 text-center">
             Open your authenticator app and enter the 6-digit code for WildlifeData.
           </p>
 
           <form onSubmit={handleVerify} className="space-y-4">
-            <div>
-              <Label htmlFor="mfa-code" className="sr-only">Verification Code</Label>
+            <div className="space-y-1.5 text-left">
+              <Label htmlFor="mfa-code" className="text-sm font-medium text-foreground">
+                6-digit verification code
+              </Label>
               <Input
                 id="mfa-code"
                 value={code}
-                onChange={e => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                 placeholder="000000"
                 maxLength={6}
                 autoComplete="one-time-code"
                 inputMode="numeric"
-                className="font-mono tracking-[0.5em] text-center text-lg bg-surface-sunken border-border-subtle focus-visible:ring-accent-forest"
+                className="h-11 font-mono tracking-[0.4em] text-center text-lg bg-surface-sunken border-border-subtle"
                 autoFocus
               />
-              {error && <p className="text-xs text-error mt-2">{error}</p>}
+              {error && (
+                <p role="alert" className="text-xs text-error bg-error/10 border border-error/25 rounded-md p-2.5 mt-2">
+                  {error}
+                </p>
+              )}
+              {code.length < 6 && !error && (
+                <p className="text-xs text-muted-foreground">Enter all 6 digits to continue.</p>
+              )}
             </div>
 
             <Button
               type="submit"
               disabled={code.length < 6 || loading}
-              className="w-full bg-accent-forest hover:bg-accent-forest/90 text-white"
+              className="w-full h-10 bg-accent-forest hover:bg-canopy-mid text-white"
             >
               {loading ? (
-                <><Loader2 className="h-4 w-4 mr-2 animate-spin" /> Verifying…</>
+                <><Loader2 className="h-4 w-4 mr-2 animate-spin" /> Verifying...</>
               ) : (
-                'Verify'
+                'Verify code'
               )}
             </Button>
           </form>
+        </div>
+
+        <div className="mt-6 text-center text-xs text-muted-foreground">
+          <Link href="/login" className="hover:text-foreground transition-colors">&larr; Back to sign in</Link>
         </div>
       </div>
     </div>
@@ -125,7 +137,7 @@ function VerifyMFAContent() {
 export default function VerifyMFAPage() {
   return (
     <Suspense fallback={
-      <div className="min-h-screen bg-base flex items-center justify-center">
+      <div className="min-h-dvh bg-base flex items-center justify-center">
         <Loader2 className="h-8 w-8 animate-spin text-accent-forest" />
       </div>
     }>

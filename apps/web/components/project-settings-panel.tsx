@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { AlertTriangle, Trash } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
 import { updateProject, deleteProject } from "@/lib/api";
+import { toast } from "sonner";
 
 export function ProjectSettingsPanel() {
   const { activeProject, refreshProjects, setActiveProjectId, projects } = useProject();
@@ -75,7 +76,7 @@ export function ProjectSettingsPanel() {
       await refreshProjects();
       setShowDeleteDialog(false);
     } catch (error: unknown) {
-      alert((error as Error).message || 'Failed to delete project');
+      toast.error((error as Error).message || 'Failed to delete project');
     } finally {
       setDeleting(false);
     }
@@ -84,7 +85,10 @@ export function ProjectSettingsPanel() {
   return (
     <div className="p-4 flex flex-col gap-6">
       {message && (
-        <div className={`p-3 text-sm rounded-md ${message.type === 'success' ? 'bg-success/10 text-success' : 'bg-error/10 text-error'}`}>
+        <div
+          role={message.type === 'error' ? 'alert' : 'status'}
+          className={`p-3 text-sm rounded-md border ${message.type === 'success' ? 'bg-success/10 border-success/25 text-success' : 'bg-error/10 border-error/25 text-error'}`}
+        >
           {message.text}
         </div>
       )}
@@ -123,7 +127,7 @@ export function ProjectSettingsPanel() {
             id="empty-frame"
             value={emptyFramePolicy}
             onChange={e => setEmptyFramePolicy(e.target.value)}
-            className="flex h-10 w-full rounded-md border border-border-subtle bg-surface-sunken px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+            className="flex h-9 w-full rounded-md border border-border-subtle bg-surface-sunken px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
             disabled={!canEditSettings}
           >
             <option value="keep">Keep empty frames</option>
@@ -165,8 +169,9 @@ export function ProjectSettingsPanel() {
                 along with all sightings, tags, folders, and associated data.
               </DialogDescription>
               <div className="space-y-2 py-4">
-                <Label>Type <span className="font-mono font-bold">{activeProject.name}</span> to confirm</Label>
+                <Label htmlFor="delete-project-confirm">Type <span className="font-mono font-bold">{activeProject.name}</span> to confirm</Label>
                 <Input 
+                  id="delete-project-confirm"
                   value={deleteConfirm} 
                   onChange={e => setDeleteConfirm(e.target.value)} 
                   placeholder={activeProject.name}
